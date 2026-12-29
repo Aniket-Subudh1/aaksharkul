@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import mongoose, { type AnyKeys, type Types } from 'mongoose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { writeAudit } from '@/lib/audit';
+import { buildKey } from '@/lib/domain/uploads';
 import { requireViewer, setWorkspace, signIn } from '@/lib/auth/session';
 import * as activity from '@/lib/data/activity';
 import * as announcements from '@/lib/data/announcements';
@@ -77,6 +78,7 @@ import * as studentIds from '@/lib/data/student-ids';
 import * as testHome from '@/lib/data/test-home';
 import * as testLinks from '@/lib/data/test-links';
 import * as testPeople from '@/lib/data/test-people';
+import * as uploads from '@/lib/data/uploads';
 import * as users from '@/lib/data/users';
 import * as video from '@/lib/data/video';
 import * as workspaces from '@/lib/data/workspaces';
@@ -106,6 +108,7 @@ import { Term } from '@/lib/models/term';
 import { SeriesResult } from '@/lib/models/series-result';
 import { TestLink } from '@/lib/models/test-link';
 import { TestSeries } from '@/lib/models/test-series';
+import { Upload } from '@/lib/models/upload';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { mailQueue } from '@/lib/queue';
@@ -206,6 +209,11 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       title: 'Introduction',
       url: 'https://example.com',
       published: true,
+    });
+    const upload = await Upload.create({
+      key: buildKey(made.id, 'lesson-video', id(offering), id(shared), crypto.randomUUID(), 'video/mp4'),
+      ...{ offeringId: offering._id, userId: shared._id, mark: 'c'.repeat(64), fileName: `${name}.mp4` },
+      ...{ contentType: 'video/mp4', size: 9, uploadId: 'stopped', startedAt: new Date() },
     });
     const assessment = await makeAssessment({ offeringId: offering._id, title: 'Quiz 1', createdBy: teacher._id });
     const submission = await Submission.create({
@@ -407,6 +415,7 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       offering,
       enrolment,
       lesson,
+      upload,
       assessment,
       series: testSeries,
       submission,
@@ -1315,6 +1324,21 @@ const TABLE: Record<string, Entry> = {
     b: (c) => testPeople.studentsNamed([id(c.B.studentMember)], [c.B.student.email]),
   },
   'test-links.getLinkLanding': { skip: 'a test’s public link: found by its token, any workspace (tests.test.ts)' },
+  'uploads.acceptFile': { skip: pure },
+  'uploads.fitsToday': { skip: 'the workspace’s count of the day, in Redis by workspace (uploads.test.ts)' },
+  'uploads.startVideo': {
+    b: async (c) => {
+      const file = { fileName: 'a.mp4', contentType: 'video/mp4', size: 9, mark: 'a'.repeat(64) };
+      return uploads.startVideo(await viewer(), { offeringId: id(c.B.offering), ...file });
+    },
+  },
+  'uploads.videoLinks': { b: async (c) => uploads.videoLinks(await viewer(), c.B.upload.key, [1]) },
+  'uploads.finishVideo': { b: async (c) => uploads.finishVideo(await viewer(), c.B.upload.key) },
+  'uploads.dropVideo': { b: async (c) => uploads.dropVideo(await viewer(), c.B.upload.key) },
+  'uploads.listStopped': {
+    a: (c) => uploads.listStopped(id(c.A.offering)),
+    b: (c) => uploads.listStopped(id(c.B.offering)),
+  },
   'users.getPendingSignup': { skip: 'a sign-up’s code, before there is any workspace (signup.test.ts)' },
   'users.getGithubLink': { a: () => users.getGithubLink() },
   'users.getPhoneSharing': { a: () => users.getPhoneSharing() },
@@ -1437,6 +1461,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   'test-home': testHome,
   'test-links': testLinks,
   'test-people': testPeople,
+  uploads,
   users,
   video,
   workspaces,

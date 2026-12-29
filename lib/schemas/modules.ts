@@ -131,7 +131,7 @@ export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
     settings: [],
     // Snapshots are deleted on time whatever the modules (03 §5.10); the console's daily counts cover every workspace, and
     // so does the one queue of hand-ins from the edge. M21: an order that was paid is given, whatever the workspace sells
-    // by now.
+    // by now. M22b: and what no lesson holds or plays is cleared away, as storage is paid for whatever the modules.
     jobs: [
       'send',
       'fanout',
@@ -149,21 +149,16 @@ export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
       'storePayouts',
       'accessNotice',
       'refundWorkspace',
+      'uploadSweep',
+      'releaseFiles',
+      'deletePackage',
     ],
   },
   courses: {
     menu: ['/courses'],
     tabs: ['overview', 'content', 'people'],
     settings: ['lessons', 'video'],
-    jobs: [
-      'packageLesson',
-      'deletePackage',
-      'packageSweep',
-      'expireTags',
-      'releaseFiles',
-      'courseCompletion',
-      'runInvite',
-    ],
+    jobs: ['packageLesson', 'packageSweep', 'expireTags', 'courseCompletion', 'runInvite'],
   },
   assessments: {
     menu: [],

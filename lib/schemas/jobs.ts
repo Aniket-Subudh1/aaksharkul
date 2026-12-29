@@ -39,6 +39,7 @@ export const JOB_NAMES = {
     'packageSweep',
     'expireTags',
     'releaseFiles',
+    'uploadSweep',
     'runInvite',
     'storeFulfil',
     'storeSweep',
@@ -153,6 +154,10 @@ export type ExpireTagsJob = z.infer<typeof ExpireTagsJob>;
 // `compute/releaseFiles` (M23, INS-02): the files a lesson let go: its own, its frame, its picture and its notes.
 export const ReleaseFilesJob = z.object({ keys: z.array(fileKey).min(1).max(20) });
 export type ReleaseFilesJob = z.infer<typeof ReleaseFilesJob>;
+
+// `compute/uploadSweep` (M22b, VID-13): daily, the videos that were sent and that no lesson took.
+export const UploadSweepJob = z.object({});
+export type UploadSweepJob = z.infer<typeof UploadSweepJob>;
 
 // `compute/runInvite` (M23, INS-03): a list of students into a run. The rows travel here and are kept nowhere else.
 export const RunInviteJob = z.object({

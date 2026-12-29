@@ -44,6 +44,7 @@ import { Offering } from '@/lib/models/offering';
 import { Setting } from '@/lib/models/setting';
 import { Submission } from '@/lib/models/submission';
 import { TestFile } from '@/lib/models/test-file';
+import { Upload } from '@/lib/models/upload';
 import { Workspace } from '@/lib/models/workspace';
 import { XLSX_TYPE } from '@/lib/schemas/assessment';
 import { computeQueue, mailQueue, mediaQueue, nearRedis, redis } from '@/lib/queue';
@@ -53,6 +54,7 @@ import {
   makeAssessment,
   makeCourse,
   makeOffering,
+  makeUpload,
   makeUser,
   newId,
   signInAs,
@@ -141,10 +143,10 @@ const progressOf = (lessonId: Types.ObjectId, studentId: Types.ObjectId) =>
 describe('createUpload', () => {
   const upload = (contextId: string, over: Record<string, unknown> = {}) =>
     createUpload({
-      purpose: 'lesson-video',
+      purpose: 'lesson-doc',
       contextId,
-      fileName: 'a.mp4',
-      contentType: 'video/mp4',
+      fileName: 'a.pdf',
+      contentType: 'application/pdf',
       size: 1_000,
       ...over,
     });
@@ -154,13 +156,13 @@ describe('createUpload', () => {
     await signInAs(w.faculty);
     const key = `rl:upload-day:${TEST_WORKSPACE_ID}:${Math.floor(Date.now() / 86_400_000)}`;
     try {
-      await nearRedis().set(key, 48_500_000_000);
-      expect(await upload(w.offeringId, { size: 2_000_000_000 })).toMatchObject({
+      await nearRedis().set(key, 49_970_000_000);
+      expect(await upload(w.offeringId, { size: 40_000_000 })).toMatchObject({
         code: 'RATE_LIMITED',
-        message: 'This file does not fit in today’s uploads: 48.5 GB of 50 GB are used. Try again tomorrow.',
+        message: expect.stringMatching(/^This file does not fit in today’s uploads: .* of 50 GB are used\. Try again/),
       });
       // What was refused is not counted, and a smaller file fits, to the last byte.
-      expect(await upload(w.offeringId, { size: 1_500_000_000 })).toMatchObject({ ok: true });
+      expect(await upload(w.offeringId, { size: 30_000_000 })).toMatchObject({ ok: true });
       expect(Number(await nearRedis().get(key))).toBe(50_000_000_000);
       expect(await upload(w.offeringId, { size: 1 })).toMatchObject({ code: 'RATE_LIMITED' });
       const quiz = await makeAssessment({ offeringId: w.offering._id, createdBy: w.faculty._id });
@@ -183,9 +185,9 @@ describe('createUpload', () => {
     expect(result).toMatchObject({ ok: true });
     if (!result.ok) return;
     expect(result.data.key).toMatch(
-      new RegExp(`^${TEST_WORKSPACE_ID}/lesson-video/${w.offeringId}/${w.faculty._id}/[\\w-]+\\.mp4$`),
+      new RegExp(`^${TEST_WORKSPACE_ID}/lesson-doc/${w.offeringId}/${w.faculty._id}/[\\w-]+\\.pdf$`),
     );
-    expect(presignUpload).toHaveBeenLastCalledWith(result.data.key, 'video/mp4', 1_000);
+    expect(presignUpload).toHaveBeenLastCalledWith(result.data.key, 'application/pdf', 1_000);
   });
 
   it('refuses students, the wrong type, an oversized file and purposes of later milestones', async () => {
@@ -198,22 +200,13 @@ describe('createUpload', () => {
       ok: false,
       code: 'VALIDATION',
     });
-    expect(await upload(w.offeringId, { size: 2_000_000_001 })).toMatchObject({ ok: false, code: 'VALIDATION' });
-    expect(
-      await upload(w.offeringId, { purpose: 'lesson-doc', contentType: 'application/pdf', size: 60_000_000 }),
-    ).toMatchObject({
+    expect(await upload(w.offeringId, { size: 60_000_000 })).toMatchObject({
       ok: false,
       code: 'VALIDATION',
       message: 'This file is larger than 50 MB.',
     });
-    expect(await upload(w.offeringId, { purpose: 'submission', contentType: 'application/pdf' })).toMatchObject({
-      ok: false,
-      code: 'FORBIDDEN',
-    });
-    expect(await upload(String(newId()), { purpose: 'syllabus', contentType: 'application/pdf' })).toMatchObject({
-      ok: false,
-      code: 'FORBIDDEN',
-    });
+    expect(await upload(w.offeringId, { purpose: 'submission' })).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+    expect(await upload(String(newId()), { purpose: 'syllabus' })).toMatchObject({ ok: false, code: 'FORBIDDEN' });
   });
 });
 
@@ -288,14 +281,7 @@ describe('createLesson', () => {
   it('stores a draft video with its uploaded key and queues one data-saver copy', async () => {
     const w = await world();
     await signInAs(w.faculty);
-    const key = buildKey(
-      TEST_WORKSPACE_ID,
-      'lesson-video',
-      w.offeringId,
-      String(w.faculty._id),
-      crypto.randomUUID(),
-      'video/mp4',
-    );
+    const { key } = await makeUpload({ offeringId: w.offering._id, userId: w.faculty._id, size: 2_048 });
     const file = { key, fileName: '../Week 1: intro.mp4', contentType: 'video/mp4', size: 2_048, durationSec: 754 };
     const note = buildKey(
       TEST_WORKSPACE_ID,
@@ -690,16 +676,16 @@ describe('a student’s steps on the People tab', () => {
 });
 
 describe('lesson media (M03b)', () => {
-  const upload = (
-    w: Awaited<ReturnType<typeof world>>,
-    purpose: 'lesson-video' | 'lesson-doc' | 'lesson-thumb',
-    over = {},
-  ) => {
-    const type = { 'lesson-video': 'video/mp4', 'lesson-doc': 'application/pdf', 'lesson-thumb': 'image/jpeg' }[
-      purpose
-    ];
+  const upload = (w: Awaited<ReturnType<typeof world>>, purpose: 'lesson-doc' | 'lesson-thumb') => {
+    const type = { 'lesson-doc': 'application/pdf', 'lesson-thumb': 'image/jpeg' }[purpose];
     const key = buildKey(TEST_WORKSPACE_ID, purpose, w.offeringId, String(w.faculty._id), crypto.randomUUID(), type);
-    return JSON.stringify({ key, fileName: `file.${type.split('/')[1]}`, contentType: type, size: 10, ...over });
+    return JSON.stringify({ key, fileName: `file.${type.split('/')[1]}`, contentType: type, size: 10 });
+  };
+  const sentVideo = async (w: Awaited<ReturnType<typeof world>>, durationSec: number) => {
+    const { key, fileName, contentType, size } = await makeUpload({
+      ...{ offeringId: w.offering._id, userId: w.faculty._id },
+    });
+    return JSON.stringify({ key, fileName, contentType, size, durationSec });
   };
 
   it('replaces a document always and a video only until a student watched it, queuing the new file', async () => {
@@ -716,7 +702,7 @@ describe('lesson media (M03b)', () => {
     expect(await replaceLessonFile(ref(pdf._id, 'document[]', upload(w, 'lesson-doc')))).toMatchObject({ ok: true });
     expect(await letGo()).toContainEqual(later('lesson-doc/a/b/old.pdf'));
 
-    const next = upload(w, 'lesson-video', { durationSec: 300 });
+    const next = await sentVideo(w, 300);
     expect(await replaceLessonFile(ref(video._id, 'video[]', next))).toMatchObject({ ok: true });
     const saved = await Lesson.findById(video._id).lean();
     const key = JSON.parse(next).key;
@@ -726,6 +712,13 @@ describe('lesson media (M03b)', () => {
     expect(saved?.frameKey ?? null).toBeNull();
     expect(await mediaQueue().getJob(`pack-${fileUuid(key)}-v1`)).toBeTruthy();
     expect(await letGo()).toContainEqual(later(video.fileKey, 'lesson-video/a/b/old-frame.jpg'));
+    // M22b: a video that is not whole, or that nobody sent, takes nobody's place.
+    const half = await sentVideo(w, 300);
+    await Upload.updateOne({ key: JSON.parse(half).key }, { $set: { wholeAt: null } });
+    expect(await replaceLessonFile(ref(video._id, 'video[]', half))).toMatchObject({
+      ...{ ok: false, code: 'VALIDATION', fieldErrors: { 'video[]': ['Upload the file again.'] } },
+    });
+    expect(await Lesson.findById(video._id).lean()).toEqual(saved);
 
     await LessonProgress.create({
       lessonId: video._id,
@@ -733,9 +726,7 @@ describe('lesson media (M03b)', () => {
       studentId: w.student._id,
       watchedSec: 12,
     });
-    expect(
-      await replaceLessonFile(ref(video._id, 'video[]', upload(w, 'lesson-video', { durationSec: 9 }))),
-    ).toMatchObject({
+    expect(await replaceLessonFile(ref(video._id, 'video[]', await sentVideo(w, 9)))).toMatchObject({
       ok: false,
       code: 'CONFLICT',
     });

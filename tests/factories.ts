@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import mongoose, { Types, type AnyKeys } from 'mongoose';
 import { Assessment, type AssessmentDoc } from '@/lib/models/assessment';
 import { Course, type CourseDoc } from '@/lib/models/course';
@@ -7,10 +8,12 @@ import { Offering, type OfferingDoc } from '@/lib/models/offering';
 import { Paper, type PaperDoc } from '@/lib/models/paper';
 import { Program, type ProgramDoc } from '@/lib/models/program';
 import { Role } from '@/lib/models/role';
+import { Upload, type UploadDoc } from '@/lib/models/upload';
 import { User, type UserDoc } from '@/lib/models/user';
 import { loadViewer, signIn, signInAt, type Viewer } from '@/lib/auth/session';
 import { giveIds } from '@/lib/data/student-ids';
 import { workspacesOf } from '@/lib/data/workspaces';
+import { buildKey } from '@/lib/domain/uploads';
 import type { PresetKey } from '@/lib/schemas/permissions';
 import { acrossWorkspaces } from '@/lib/tenancy';
 import { MAIN_HOST, switchBrowser } from './next-request';
@@ -152,6 +155,17 @@ export async function paperFields(assessmentId: Types.ObjectId, items: readonly 
   const fields: AnyKeys<PaperDoc> = { assessmentId, hash: String(newId()), items };
   const kept = await Paper.create(fields);
   return { paperId: kept._id, paper: items.map((item) => ({ _id: item._id })) };
+}
+
+// M22b: a lesson's video that the store has all of and no lesson took yet.
+export function makeUpload(over: Pick<UploadDoc, 'offeringId' | 'userId'> & AnyKeys<UploadDoc>) {
+  const [offeringId, userId, id] = [String(over.offeringId), String(over.userId), crypto.randomUUID()];
+  const now = new Date();
+  return Upload.create({
+    key: buildKey(TEST_WORKSPACE_ID, 'lesson-video', offeringId, userId, id, 'video/mp4'),
+    ...{ mark: randomBytes(32).toString('hex'), fileName: 'lecture.mp4', contentType: 'video/mp4', size: 5_000 },
+    ...{ startedAt: now, wholeAt: now, ...over },
+  });
 }
 
 export function enroll(offeringId: Types.ObjectId, studentId: Types.ObjectId, status: 'active' | 'dropped' = 'active') {

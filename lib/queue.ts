@@ -56,6 +56,7 @@ import type {
   TestStatsJob,
   JOB_NAMES,
   JobName,
+  UploadSweepJob,
 } from '@/lib/schemas/jobs';
 
 // MOB-08: the mail queue carries every message that leaves the LMS, push to the student app included.
@@ -125,6 +126,7 @@ type ComputeData =
   | PackageSweepJob
   | ExpireTagsJob
   | ReleaseFilesJob
+  | UploadSweepJob
   | RunInviteJob
   | StoreFulfilJob
   | StoreSweepJob
@@ -202,15 +204,14 @@ export function mediaQueue(): MediaQueue {
   return globalForQueue.media;
 }
 
-// M22 (VID-01, VID-07): one job for a file and a ladder, however many lessons hold the file. A new upload's goes before
-// every one the sweep adds (`behind`). An id that is known already adds nothing, so a job that ended while its lesson
-// still waits makes way first; one that failed for a video that plays by another ladder stays failed.
+// M22 (VID-01, VID-07): one job for a file and a ladder, however many lessons hold the file. The one for a lesson just made
+// goes before every one the sweep adds (`behind`). An id that is known already adds nothing, so a job that ended while
+// a lesson waits makes way first; one that failed for a video that plays by another ladder stays failed.
 export async function queuePackage(job: PackageLessonJob, behind?: { waiting: boolean }): Promise<void> {
   const jobId = `pack-${fileUuid(job.fileKey)}-${job.ladder}`;
-  if (behind) {
-    const known = await mediaQueue().getJob(jobId);
-    if (known && ((await known.isCompleted()) || (behind.waiting && (await known.isFailed())))) await known.remove();
-  }
+  const known = await mediaQueue().getJob(jobId);
+  const again = behind?.waiting ?? true;
+  if (known && ((await known.isCompleted()) || (again && (await known.isFailed())))) await known.remove();
   await mediaQueue().add('packageLesson', job, { jobId, ...(behind && { priority: 10 }) });
 }
 

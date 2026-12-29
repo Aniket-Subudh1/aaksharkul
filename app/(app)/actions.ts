@@ -2,31 +2,25 @@
 
 import { action } from '@/lib/action';
 import { requireBuilder, requireCourseEditor, requireTeach } from '@/lib/auth/access';
+import { acceptFile, fitsToday } from '@/lib/data/uploads';
 import { db } from '@/lib/db';
 import { buildKey } from '@/lib/domain/uploads';
 import { AppError } from '@/lib/errors';
-import { formatBytes } from '@/lib/format';
 import { presignUpload } from '@/lib/integrations/storage';
 import { Assessment } from '@/lib/models/assessment';
 import { Course } from '@/lib/models/course';
 import { Submission } from '@/lib/models/submission';
-import { limit, tally } from '@/lib/rate-limit';
+import { limit } from '@/lib/rate-limit';
 import { PROCTOR_LIMITS } from '@/lib/schemas/assessment';
-import { CreateUpload, UPLOAD_PURPOSES, WORKSPACE_DAY_BYTES } from '@/lib/schemas/uploads';
+import { CreateUpload } from '@/lib/schemas/uploads';
 import { workspaceInScope } from '@/lib/tenancy';
 
-// The server decides the key and returns a 5-minute presigned PUT; the browser sends the bytes to storage.
+// The server decides the key and returns a 5-minute presigned PUT; the browser sends the bytes to storage. A lesson's
+// video goes in parts instead (M22b: `app/api/uploads`).
 export const createUpload = action({ input: CreateUpload, can: 'member' }, async (input, viewer) => {
-  const rule = UPLOAD_PURPOSES[input.purpose];
-  if (!rule.contentTypes.some((type) => type === input.contentType)) {
-    throw new AppError('VALIDATION', `This file type cannot be uploaded here. Choose a ${rule.accepts} file.`);
-  }
-  if (input.size > rule.maxBytes) {
-    throw new AppError('VALIDATION', `This file is larger than ${formatBytes(rule.maxBytes)}.`);
-  }
+  acceptFile(input.purpose, input);
   // "who may upload".
   switch (input.purpose) {
-    case 'lesson-video':
     case 'lesson-doc':
     case 'lesson-thumb':
       // M14 (ROL-04): a teaching assistant adds lessons too; M20: so does whoever builds the course.
@@ -76,19 +70,9 @@ export const createUpload = action({ input: CreateUpload, can: 'member' }, async
       throw new AppError('FORBIDDEN', 'You do not have access to this action.');
   }
   if (input.purpose !== 'proctor-snapshot') await limit('upload', viewer.id, 60, 60 * 60_000);
+  // The answers and the photos of a test are never refused for the day's limit.
+  if (input.purpose !== 'proctor-snapshot' && input.purpose !== 'submission') await fitsToday(input.size);
   const workspaceId = await workspaceInScope();
-  // M26 (LCH-06): what one workspace uploads in a day has a limit, as storage is paid for by all. The answers and the
-  // photos of a test are never refused for it.
-  if (input.purpose !== 'proctor-snapshot' && input.purpose !== 'submission') {
-    const day = 24 * 60 * 60_000;
-    if ((await tally('upload-day', workspaceId, day, input.size)) > WORKSPACE_DAY_BYTES) {
-      const used = await tally('upload-day', workspaceId, day, -input.size);
-      throw new AppError(
-        'RATE_LIMITED',
-        `This file does not fit in today’s uploads: ${formatBytes(used)} of ${formatBytes(WORKSPACE_DAY_BYTES)} are used. Try again tomorrow.`,
-      );
-    }
-  }
   const key = buildKey(workspaceId, input.purpose, input.contextId, viewer.id, crypto.randomUUID(), input.contentType);
   return { key, url: await presignUpload(key, input.contentType, input.size) };
 });

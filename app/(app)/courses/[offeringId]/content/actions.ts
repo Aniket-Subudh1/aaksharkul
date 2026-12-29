@@ -2,7 +2,7 @@
 
 import { cacheTags } from '@/lib/cache-tags';
 import { refresh, updateTag } from 'next/cache';
-import mongoose, { Types } from 'mongoose';
+import mongoose, { Types, type ClientSession } from 'mongoose';
 import { action, refreshPage } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
 import {
@@ -33,6 +33,7 @@ import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
 import { LessonQuestion } from '@/lib/models/lesson-question';
 import { Offering } from '@/lib/models/offering';
+import { Upload } from '@/lib/models/upload';
 import { queueCourseCompletion, queuePackage, queuePackageCleanup, queueRelease } from '@/lib/queue';
 import { limit } from '@/lib/rate-limit';
 import {
@@ -77,7 +78,7 @@ async function nextLessonOrder(offeringId: string, moduleId: string) {
   return (last?.order ?? 0) + 1;
 }
 
-const FIELD = { 'lesson-video': 'video[]', 'lesson-doc': 'document[]', 'lesson-thumb': 'thumb[]' } as const;
+const FIELD = { 'lesson-doc': 'document[]', 'lesson-thumb': 'thumb[]' } as const;
 
 // A key is accepted only under <purpose>/<this offering>/<this viewer>/.
 function ownUpload(
@@ -104,6 +105,19 @@ const notesOf = (files: UploadedFile[], offeringId: string, viewerId: string) =>
     const note = ownUpload(file, 'lesson-doc', offeringId, viewerId, 'notes[]');
     return { key: note.fileKey, fileName: note.fileName, size: note.size };
   });
+
+// M22b (VID-12): a lesson takes a video only by the record of its upload, which says that the store has all of it. In the
+// transaction that writes the lesson, so that the file cannot be cleared away in between.
+async function takeVideo(file: UploadedFile, offeringId: string, viewerId: string, session: ClientSession) {
+  const taken = await Upload.findOneAndUpdate(
+    { key: file.key, offeringId, userId: viewerId, wholeAt: { $ne: null } },
+    { $set: { takenAt: new Date() } },
+    { session, projection: { contentType: 1, size: 1 } },
+  ).lean();
+  if (!taken) throw new AppError('VALIDATION', 'Upload the file again.', { 'video[]': ['Upload the file again.'] });
+  const { contentType, size } = taken;
+  return { fileKey: file.key, fileName: sanitizeFileName(file.fileName), contentType, size };
+}
 
 // M22 (VID-01): a new video waits for its package, made by what the workspace asks for now.
 async function newStream() {
@@ -474,10 +488,13 @@ export const createLesson = action({ input: CreateLesson, can: 'member', module:
         'video[]': ['This video could not be read. Export it again as MP4 and upload that file.'],
       });
     }
-    const own = ownUpload(file, 'lesson-video', input.offeringId, viewer.id);
+    const { durationSec } = file;
     const stream = await newStream();
-    await Lesson.create({ ...base, ...own, durationSec: file.durationSec, stream });
-    await queuePackage({ fileKey: own.fileKey, ladder: stream.ladder });
+    await mongoose.connection.transaction(async (session) => {
+      const own = await takeVideo(file, input.offeringId, viewer.id, session);
+      await Lesson.create([{ ...base, ...own, durationSec, stream }], { session });
+    });
+    await queuePackage({ fileKey: file.key, ladder: stream.ladder });
   }
   updateTag(cacheTags.content(input.offeringId));
   refresh();
@@ -541,13 +558,17 @@ export const replaceLessonFile = action(
           'Students have started watching this video, so it cannot be replaced. Add a new lesson and unpublish this one.',
         );
       }
-      const next = ownUpload(file, 'lesson-video', input.offeringId, viewer.id);
+      const { durationSec } = file;
       const stream = await newStream();
-      await Lesson.updateOne(
-        { _id: lesson._id },
-        { $set: { ...next, durationSec: file.durationSec, stream }, $unset: { frameKey: 1 } },
-      );
-      await queuePackage({ fileKey: next.fileKey, ladder: stream.ladder });
+      await mongoose.connection.transaction(async (session) => {
+        const next = await takeVideo(file, input.offeringId, viewer.id, session);
+        await Lesson.updateOne(
+          { _id: lesson._id },
+          { $set: { ...next, durationSec, stream }, $unset: { frameKey: 1 } },
+          { session },
+        );
+      });
+      await queuePackage({ fileKey: file.key, ladder: stream.ladder });
       if (lesson.fileKey) await queuePackageCleanup(lesson.fileKey);
     }
     await queueRelease(old);

@@ -40,7 +40,7 @@ import { closeRoom, muteMicrophone, roomPeople, setRights, tell } from '@/lib/in
 import { runProgram } from '@/lib/integrations/code-runner';
 import { paperOf, readOnce } from '@/lib/data/papers';
 import { awaitsSittings } from '@/lib/data/sittings';
-import { deleteObjects } from '@/lib/integrations/storage';
+import { deleteObjects, dropParts } from '@/lib/integrations/storage';
 import { formatDateTime } from '@/lib/format';
 import { log } from '@/lib/log';
 import { Assessment } from '@/lib/models/assessment';
@@ -57,6 +57,7 @@ import { NO_ID } from '@/lib/models/tenant';
 import { TestGrant } from '@/lib/models/test-grant';
 import { TestSeries } from '@/lib/models/test-series';
 import { TestStats } from '@/lib/models/test-stats';
+import { Upload } from '@/lib/models/upload';
 import { User } from '@/lib/models/user';
 import {
   computeQueue,
@@ -66,6 +67,7 @@ import {
   queuePackage,
   queueInternalMarks,
   queueLiveFinalize,
+  queueRelease,
   queueSeriesSummary,
   queueTestTomorrow,
   queueTestStats,
@@ -111,6 +113,7 @@ import {
   StoreSweepJob,
   AccessNoticeJob,
   RefundWorkspaceJob,
+  UploadSweepJob,
 } from '@/lib/schemas/jobs';
 import { ALL_RIGHTS, breakoutRoomName } from '@/lib/schemas/live';
 import { SETTINGS } from '@/lib/schemas/settings';
@@ -144,6 +147,7 @@ type ComputeData =
   | LiveControlJob
   | AssessmentSweepJob
   | PackageSweepJob
+  | UploadSweepJob
   | ExpireTagsJob
   | ProctorRetentionJob
   | GradeCodeJob
@@ -1014,14 +1018,43 @@ async function packageSweep(): Promise<void> {
 }
 
 // `compute/releaseFiles` (M23, INS-02): of the files a lesson let go, those that no lesson of the workspace holds any
-// more. A video's pieces go by `media/deletePackage`, which asks the same.
+// more. A video's pieces go by `media/deletePackage`, which asks the same. M22b: a video goes with its record, and only
+// if no lesson took it since the lessons were asked.
 async function releaseFiles({ keys }: ReleaseFilesJob): Promise<void> {
+  const videos = await Upload.find({ key: { $in: keys } }, { key: 1, takenAt: 1 }).lean();
   const held = await Promise.all([
     Lesson.distinct('fileKey', { fileKey: { $in: keys } }),
     Lesson.distinct('thumbKey', { thumbKey: { $in: keys } }),
     Lesson.distinct('attachments.key', { 'attachments.key': { $in: keys } }),
   ]);
-  await deleteObjects(filesToDelete(keys, held.flat()));
+  const free = filesToDelete(keys, held.flat());
+  const taken: string[] = [];
+  for (const { _id, key, takenAt } of videos.filter((video) => free.includes(video.key))) {
+    const { deletedCount } = await Upload.deleteOne({ _id, takenAt });
+    if (deletedCount === 0) taken.push(key);
+  }
+  await deleteObjects(filesToDelete(free, taken));
+}
+
+// The daily scheduler `uploadSweep` (M22b, VID-13): the videos that no lesson took. What is not whole after a week goes
+// with its record, as the store lets go of its parts by then. A whole one goes after two days, by `releaseFiles`, which
+// asks the lessons too: a record that is wrong deletes nothing.
+async function uploadSweep(now: Date): Promise<void> {
+  const daysAgo = (days: number) => new Date(now.getTime() - days * 24 * 60 * 60_000);
+  const unused = Upload.find(
+    { takenAt: null, startedAt: { $lt: daysAgo(2) } },
+    { key: 1, uploadId: 1, startedAt: 1, wholeAt: 1 },
+  )
+    .lean()
+    .cursor();
+  for await (const { _id, key, uploadId, startedAt, wholeAt } of unused) {
+    if (wholeAt) {
+      if (wholeAt < daysAgo(2)) await queueRelease([key]);
+    } else if (startedAt < daysAgo(7)) {
+      if (uploadId) await dropParts(key, uploadId);
+      await Upload.deleteOne({ _id, uploadId, wholeAt: null });
+    }
+  }
 }
 
 // M19: the scheduled sweeps run once per active workspace; a scheduler's own run (no workspace) adds those jobs.
@@ -1033,6 +1066,7 @@ const SWEEPS: ReadonlySet<ComputeName> = new Set([
   'engagementNightly',
   'activityDay',
   'packageSweep',
+  'uploadSweep',
 ]);
 
 async function run(job: Job<ComputeData, void, ComputeName>): Promise<void> {
@@ -1145,6 +1179,10 @@ async function runIn(job: Job<ComputeData, void, ComputeName>): Promise<void> {
   }
   if (job.name === 'expireTags') return expireTags(ExpireTagsJob.parse(job.data).tags);
   if (job.name === 'releaseFiles') return releaseFiles(ReleaseFilesJob.parse(job.data));
+  if (job.name === 'uploadSweep') {
+    UploadSweepJob.parse(job.data);
+    return uploadSweep(new Date());
+  }
   if (job.name === 'runInvite') {
     return runInvite(RunInviteJob.parse(job.data), job.attemptsMade + 1 >= (job.opts.attempts ?? 1));
   }

@@ -335,13 +335,14 @@ From M19: workspace roles and permissions (`lib/schemas/permissions.ts`) replace
 
 ### 4.3 Route handlers
 
-Only for callers outside our UI. Each answers with a status, never `ActionResult`: read the raw body once, verify a signature before parsing, validate with Zod, answer fast and enqueue the rest, never return internal error text.
+For callers outside our UI, and for what of our own cannot be an action (its row says why). Each answers with a status, never `ActionResult`: read the raw body once, verify a signature before parsing, validate with Zod, answer fast and enqueue the rest, never return internal error text.
 
 | Route | Method | Caller | Auth | Answers | Effect |
 |---|---|---|---|---|---|
 | `/api/health` | GET | Load balancer, uptime monitor | none | `200 { ok, mongo, redis, mongoMs, redisMs }`; `503` naming the failing part | Pings MongoDB and Redis with a 2 s timeout; nothing else |
 | `/api/health/platform?key=` | GET | The monitor outside (M26 P4) | `HEALTH_KEY`, compared in constant time | `200 { ok: true, problems: [] }`; `503 { ok: false, problems }`, one line each; `404` without the key, or where none is set | What is wrong (`platformProblems`, `lib/domain/health.ts`): a queue without a worker or standing still, failed jobs, errors, an order or a complaint that waits, a full disk. It names no person and no workspace. The same lines are on `/platform/health` |
 | `/api/beacon` | POST | `sendBeacon` | session | `204`, `400`, `401`, `404`, `429` | `Beacon` (`lib/schemas/content.ts`): `{ kind: 'video', lessonId, ranges ≤ 50 }` or `{ kind: 'live', sessionId, focusedSec ≤ 120 }`; updates progress, focus and daily engagement counters |
+| `/api/uploads` (M22b) | POST | The browser that sends a lesson's video | session | `200`: `{ key, left }` after `start` and `finish`, `{ urls }` after `links`, `{}` after `drop`; `400`, `401`, `403`, `404`, `409`, `429`, `502`, each with `{ message }` | One step of an upload in parts (`UploadStep`; `lib/data/uploads.ts`); each asks again whether the person builds the course. Not an action: an upload may run for hours, a page opened before a deploy can no longer call one, and each action makes the browser forget the pages it holds |
 | `/api/files/[...key]` | GET | Links, `<video>`, `<img>` | session | `302` to a presigned GET with `Cache-Control: private, max-age=300`; `404` | Re-checks §4.4's download rule on every request. A lesson's video is served to no one, its frame alone (M22) |
 | `/api/covers/[listingId]` (M21) | GET | `<img>` on the pages that sell | none | `302` to a presigned GET with `Cache-Control: public, max-age=300`; `404` | The cover of a page on sale, of a workspace that is active and sells; of no other (`coverFor`) |
 | `/explore/go/[listingId]` (M21) | GET | A card of the marketplace | none | `302` to the page on its workspace's address with `?m=<sealed note>`, through `/hop` there for someone signed in on the main site; `302` to `/explore` for a page not on sale | The address comes from the listing's own workspace, never from the request (`marketLink`). `proxy.ts` keeps the note in the address's cookie `aak_market` and drops `m` |
@@ -353,14 +354,14 @@ Only for callers outside our UI. Each answers with a status, never `ActionResult
 | `/api/webhooks/mail` (M26) | POST | Amazon SNS, for Amazon SES | Its signature over the message's fields, by a certificate fetched from Amazon alone, and our own topic (`MAIL_TOPIC_ARN`) | `200`; `401` when it is not theirs or not our topic; `404` without a topic; `500` when a write fails, so it is sent again | An address that bounced for good is marked on its memberships; one that called an e-mail spam gets no more reminders (`lib/data/bounces.ts`) |
 | `/api/webhooks/github` | POST | GitHub App | `X-Hub-Signature-256` | `200`; `401` bad signature; `404` when GitHub is not set up | A push to a linked repository queues `sync/githubProject` |
 | `/api/auth/github/callback` | GET | GitHub OAuth | session and sealed `state` (or a sealed app `state` alone) | `302` to `/profile?github=<result>` | Links the GitHub account after checking `sessionVersion` |
-| `/api/exports/internal-marks` | GET | An admin's browser | session, admin | `200 text/csv` attachment; `400` with a plain reason; `404` otherwise | The internal marks file (§4.8), the one handler our UI calls: a generated download cannot be an action |
+| `/api/exports/internal-marks` | GET | An admin's browser | session, admin | `200 text/csv` attachment; `400` with a plain reason; `404` otherwise | The internal marks file (§4.8). Our own UI calls it: a generated download cannot be an action |
 | `/api/mobile/v1/*` (64 routes) | as listed | The student app | bearer token (sign-in and passwords excepted) | JSON; errors `{ code, message, fieldErrors? }` with §4.1's statuses | The same DAL functions and writes as the page each mirrors (`lib/mobile/route.ts`) |
 
 From M19: the mobile token carries its workspace, and each callback finds its workspace as `milestones/M19-workspaces.md` §9 lists.
 
-### 4.4 Upload purposes and limits — `lib/schemas/uploads.ts`, `createUpload` in `app/(app)/actions.ts`
+### 4.4 Upload purposes and limits — `lib/schemas/uploads.ts`, `createUpload` in `app/(app)/actions.ts`, `lib/data/uploads.ts`
 
-The server builds the key, `<workspaceId>/<purpose>/<contextId>/<userId>/<uuid>.<ext>`, with the extension from the content type, never the file name; `createUpload` answers `{ key, url }` (a presigned PUT).
+The server builds the key, `<workspaceId>/<purpose>/<contextId>/<userId>/<uuid>.<ext>`, with the extension from the content type, never the file name; `createUpload` answers `{ key, url }` (a presigned PUT). A lesson's video goes in parts through `/api/uploads` instead (M22b §4).
 
 | Purpose | Who may upload | Types | Max | Who may download (`/api/files`) |
 |---|---|---|---|---|
@@ -378,7 +379,7 @@ The server builds the key, `<workspaceId>/<purpose>/<contextId>/<userId>/<uuid>.
 | `invoice` (M21) | Nobody: the `storeInvoice` job | PDF | 5 MB | The key the document itself names (`invoices.fileKey`): whoever paid, in whatever workspace they are signed in, and the superadmin. Not the workspace that sold: the invoice is between the buyer and the platform |
 | `live-recording` | Nobody: LiveKit Egress | MP4 | 20 GB | A saved recording: whoever reaches the class; a meeting's hosts and members |
 
-"Staff of a class" are admins, its teachers and assistants, and whoever oversees its department. An action that consumes an upload accepts the key only if its purpose, context and user (`parseKey`) are its own; `/api/files` refuses a key of another workspace. A display name passes through `sanitizeFileName` (`lib/domain/uploads.ts`: no separators or control characters, ≤ 120).
+"Staff of a class" are admins, its teachers and assistants, and whoever oversees its department. An action that consumes an upload accepts the key only if its purpose, context and user (`parseKey`) are its own, and a lesson's video only by the record of its upload, which says that the store has all of it and what type and size it is (`takeVideo`); `/api/files` refuses a key of another workspace. A display name passes through `sanitizeFileName` (`lib/domain/uploads.ts`: no separators or control characters, ≤ 120).
 
 ### 4.5 Jobs — `lib/queue.ts`, `lib/schemas/jobs.ts`, `worker/`
 
@@ -395,7 +396,7 @@ Queues, their jobs and the schedulers: `02-ARCHITECTURE.md` §11. Concurrency pe
 | `mail/send` | `mail-<ref>`: `mail-reset-<userId>-<minute>`, `mail-invite-<userId>-<minute>`, `mail-otp-<otpId>-<ms>`, `mail-test-invite-<linkId>-<base64url email>-<day>`, `mail-plan-<offeringId>-<version>-<studentId>`, `mail-meeting-…` per recipient |
 | `mail/fanout` | `<kind>-<id>[-<version>]`, such as `invitation-<firstUserId>-<minute>`; M20's `announce-<announcementId>`, whose e-mails are `mail-ann-<announcementId>-<studentId>`; M20b's `test-given-<assessmentId>-<time>`, whose e-mails are `mail-test-given-<assessmentId>-<userId>`, `test-chance-<chanceId>`, which sends no e-mail, and `test-tomorrow-<assessmentId>`, whose e-mails are `mail-test-tomorrow-<assessmentId>-<userId>` |
 | `mail/push`, `mail/pushSend` | none; then `push-<pushJobId>-<n>` |
-| `media/packageLesson`, `media/deletePackage` (M22) | `pack-<file uuid>-<ladder>`, one however many lessons hold the file, behind new uploads (priority 10) when the hourly `compute/packageSweep` adds it; `unpack-<file uuid>-<ms>`, 12 hours after a lesson stopped playing the file or the ladder |
+| `media/packageLesson`, `media/deletePackage` (M22) | `pack-<file uuid>-<ladder>`, one however many lessons hold the file, behind new uploads (priority 10) when the hourly `compute/packageSweep` adds it; one that ended makes way when a lesson waits for its file again; `unpack-<file uuid>-<ms>`, 12 hours after a lesson stopped playing the file or the ladder |
 | `compute/expireTags` (M22) | none: the cache marks a worker away from the site cannot reach |
 | `compute/releaseFiles` (M23) | `release-<file uuid>-<ms>`, ten minutes after a lesson let its files go |
 | `compute/runInvite` (M23) | `invite-<inviteId>`; removed as soon as it ends, as it carries the people of a list |
@@ -545,8 +546,9 @@ From M19: every tenant-owned record carries `workspaceId`; a query outside `with
 | `test-invite` | user | 20 per day, ≤ 500 addresses each | Test invitations |
 | `test-correct` (M20b) | test | 20 per day | Putting a question right, and taking that back |
 | `series` (M20b) | workspace | 50 per day | New test series |
-| `upload`; `snapshot` | user | 60 per hour; 4 per minute (and 240 an attempt) | `createUpload`; camera snapshots, not counted in `upload` |
-| `upload-day` | workspace | 50 GB a day (`WORKSPACE_DAY_BYTES`), of the sizes asked for | `createUpload` (M26); never a test's answers or photos |
+| `upload`; `snapshot` | user | 60 per hour; 4 per minute (and 240 an attempt) | `createUpload`, and a video that begins (`startVideo`, M22b); camera snapshots, not counted in `upload` |
+| `upload-step` (M22b) | user | 600 per hour | The steps of a video's upload (`/api/uploads`): 10 GB takes about 15 |
+| `upload-day` | workspace | 50 GB a day (`WORKSPACE_DAY_BYTES`), of the sizes asked for | `createUpload` (M26) and `startVideo` (M22b); never a test's answers or photos |
 | `autosave`, `proctor`, `monitor-message` | user | 60, 30 and 30 per minute | Saving answers; proctoring beats; live monitor messages |
 | `code-run-wait`, `code-run` | user | 1 per `runCooldownSec`; 200 per hour (and each question's run limit) | Running code |
 | `test-file` | user | 10 per hour | Files made from results |
@@ -559,7 +561,7 @@ Staff sending a password link (`sendResetLink`, admin and support) is not limite
 
 ### 5.4 Uploads and downloads
 
-- The bucket is private: no public ACL or policy. Its CORS rule allows `GET`, `PUT`, `HEAD` from `APP_URL` and, from M19 T7b, from every workspace's address, `<scheme>://*.<SITE_DOMAIN>[:port]` (`scripts/s3-setup.ts`; R2 takes one `*`, which matches any name under the domain but not the domain itself). A presigned PUT lives 300 s, bound to the content type and size; a presigned GET 600 s; `/api/files` re-checks access on every request and a browser may reuse its redirect for 300 s.
+- The bucket is private: no public ACL or policy. Its CORS rule allows `GET`, `PUT`, `HEAD` from `APP_URL` and, from M19 T7b, from every workspace's address, `<scheme>://*.<SITE_DOMAIN>[:port]` (`scripts/s3-setup.ts`; R2 takes one `*`, which matches any name under the domain but not the domain itself). A presigned PUT lives 300 s, bound to the content type and size; the link for a video's part 6 hours, bound to that part and its size (M22b); a presigned GET 600 s; `/api/files` re-checks access on every request and a browser may reuse its redirect for 300 s.
 - Pictures are JPEG, PNG or WebP, never SVG, which can carry script; the browser re-encodes them as JPEG and the server still accepts only picture types.
 - Downloads send `Content-Disposition: inline; filename="<ASCII>"; filename*=UTF-8''<encoded name>`. User files are never served from the app's own origin.
 - M20b: `/api/files` and `/api/beacon` answer 404 for what belongs to a module the workspace does not have, as its page does: a syllabus, a cover and a lesson's files need `courses`; an answer's file, a camera snapshot and a results file need their assessment's module (`assessmentModule`: `assessments` for a course's, `tests` for a test on its own); a recording needs `live`; a lesson's beacon `courses` and a class's `live`. The public check of a certificate, `/v/<code>`, asks no module (M20b Q7).

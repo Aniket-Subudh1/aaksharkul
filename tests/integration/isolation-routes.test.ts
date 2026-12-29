@@ -46,6 +46,7 @@ vi.mock('@/lib/integrations/storage', () => ({
   presignUpload: vi.fn(async (key: string) => `https://storage.test/put/${key}`),
   presignDownload: vi.fn(async (key: string) => `https://storage.test/get/${key}`),
   presignMany: vi.fn(async (keys: string[]) => keys.map((key) => `https://storage.test/get/${key}`)),
+  startParts: vi.fn(async () => 'an-upload'),
 }));
 vi.mock('@/lib/integrations/live', () => ({
   joinToken: vi.fn(async ({ userId }: { userId: string }) => ({ serverUrl: 'wss://live.test', token: `t-${userId}` })),
@@ -352,6 +353,14 @@ const ROUTES: Record<string, Entry> = {
   },
   'GET reminders/[token]': { skip: 'the link of one membership’s own e-mail (reminders.test.ts)' },
   'POST reminders/[token]': { skip: 'the link of one membership’s own e-mail (reminders.test.ts)' },
+  'POST uploads': {
+    at: 'owner',
+    a: 200,
+    body: (s) => ({
+      ...{ step: 'start', offeringId: s.offeringId, fileName: 'l.mp4', contentType: 'video/mp4', size: 9 },
+      mark: 'a'.repeat(64),
+    }),
+  },
   'GET video/[lessonId]/[playlist]': {
     at: 'student',
     a: 200,

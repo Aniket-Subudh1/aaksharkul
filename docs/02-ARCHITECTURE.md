@@ -167,6 +167,7 @@ Paths are exact. A milestone that adds a folder adds it here in the same commit.
 2. The action authorizes the purpose for that context, checks the type and size, builds the key `<workspaceId>/<purpose>/<contextId>/<userId>/<uuid>.<ext>` (the workspace prefix from M19) and returns a presigned PUT valid five minutes.
 3. The browser PUTs the file straight to R2, then submits its form with the key.
 4. The consuming action checks that the key's workspace, purpose, context and user match before storing it.
+   A lesson's video, up to 10 GB, goes in parts of 16 MiB instead (M22b): `POST /api/uploads` begins it or goes on with it, gives a link for each part, and joins them once the store itself says that all are there. Its record (`uploads`) says whose it is, and a lesson takes it only by that record.
 5. A download goes through `GET /api/files/<key>`: authorize (the key's workspace must be the viewer's; batches of a course share their lessons' files, so a lesson's file opens for whoever may open any lesson that holds it, M23) and answer a 302 to a presigned GET valid ten minutes. File bytes never pass through Next.js. Video playback changes in M22 (§12.2).
 
 ### 5.4 The beacon
@@ -479,7 +480,7 @@ Built in M20 (SMP-01). Research: `multi-tenant-architecture-and-roles.md` §5.
 | Queue | Jobs | Concurrency per process | Producers |
 |---|---|---|---|
 | `mail` | `send`, `fanout`, `push`, `pushSend` | 10 | sign-in and sign-up codes, invitations, notices, announcements (M20), receipts (M21) |
-| `compute` | `finalizeLiveSession`, `liveSweep`, `liveControl`, `assessmentSweep`, `proctorRetention`, `gradeCode`, `testStats`, `moveRecords`, `makeTestFile`, `draftQuestions`, `internalMarks`, `internalMarksNightly`, `lockOffering`, `gradeSheets`, `attainment`, `engagementSnapshot`, `engagementNightly`, `activityDay` (a sweep, every 30 minutes), `platformDay` (at :10 and :40), `remark`, `seriesSummary` (M20b), `packageSweep`, `expireTags` (M22), `releaseFiles`, `runInvite`, `reminderCheck`, `reminderDigest` (M23), `packPaper`, `takenOut`, `ingestSittings` (M20c), `storeFulfil`, `storeSweep`, `storeInvoice`, `storeRefund`, `storePayouts` (M21; the platform's own, in no workspace), `courseCertificate` (M21; only where the workspace has `store`) | 4 | actions, schedulers, webhooks |
+| `compute` | `finalizeLiveSession`, `liveSweep`, `liveControl`, `assessmentSweep`, `proctorRetention`, `gradeCode`, `testStats`, `moveRecords`, `makeTestFile`, `draftQuestions`, `internalMarks`, `internalMarksNightly`, `lockOffering`, `gradeSheets`, `attainment`, `engagementSnapshot`, `engagementNightly`, `activityDay` (a sweep, every 30 minutes), `platformDay` (at :10 and :40), `remark`, `seriesSummary` (M20b), `packageSweep`, `expireTags` (M22), `uploadSweep` (M22b), `releaseFiles`, `runInvite`, `reminderCheck`, `reminderDigest` (M23), `packPaper`, `takenOut`, `ingestSittings` (M20c), `storeFulfil`, `storeSweep`, `storeInvoice`, `storeRefund`, `storePayouts` (M21; the platform's own, in no workspace), `courseCertificate` (M21; only where the workspace has `store`) | 4 | actions, schedulers, webhooks |
 | `sync` | `githubProject`, `githubNightly` | 2, and at most one new job a second | actions, scheduler |
 | `media` | `packageLesson`, `deletePackage` (M22) | 1, CPU-bound; a machine other than the site's serves it (`WORKER_QUEUES`), and more machines serve it faster | lesson upload, `packageSweep` |
 
@@ -494,6 +495,7 @@ Schedulers, registered by `worker/index.ts` with `upsertJobScheduler` in `Asia/K
 | `engagementNightly` | `30 2 * * *` | snapshots engagement for every active run | `engagement` |
 | `githubNightly` | `30 1 * * *` | syncs every active GitHub project | `projects` |
 | `packageSweep` (M22) | `20 * * * *` | queues the videos that wait with no job to make them, and those to make again after 720p is turned on, behind new uploads | `courses` |
+| `uploadSweep` (M22b) | `0 4 * * *` | videos that were sent and that no lesson took: what is not whole after a week goes with its record; a whole one goes after two days, by `releaseFiles`, which asks the lessons too | `core`: storage is paid for whatever the modules, so `releaseFiles` and `deletePackage` run too |
 | `storeSweep` (M21) | `*/15 * * * *` | the orders a payment's confirmation never reached: asks the gateway about one that waits (at a quarter hour, 1, 6, 24 and 48 hours, and once more before giving it up at 72), and gives one that was paid and not given; a sale given over an hour ago that still has no invoice is queued for one, and a refund the gateway has not confirmed in an hour is asked about, or sent again if it never was. Its own run reads only the ids of the workspaces that have such an order, and queues a job for each | `core`: a learner who paid is given what they bought whatever the workspace sells by then |
 | `reminderCheck` (M23) | `*/5 * * * *` | the notices of classes that start within 15 minutes and of tests that opened. Its own run reads only the ids of what is due, and queues a job for each workspace that has some | `live`, `assessments`, `tests` |
 | `reminderDigest` (M23) | `0 7 * * *` | one e-mail for each run with a class or a test that day; found as the check's | `live`, `assessments`, `tests` |
@@ -515,7 +517,7 @@ Rules:
 
 ### 12.1 Files
 
-Presigned PUT and GET as in §5.3; keys begin with the workspace id; type and size limits per purpose (03 §4.4, §5.4). A lesson's file is deleted ten minutes after a lesson let it go, and only if no other lesson holds it (`releaseFiles`, M23). Per-workspace storage is counted when a file is stored, because R2 offers no cheap count per prefix (M26, LCH-07). From M19b the store on the server is R2, read by presigned links from its own address (D33).
+Presigned PUT and GET as in §5.3; keys begin with the workspace id; type and size limits per purpose (03 §4.4, §5.4). A lesson's file is deleted ten minutes after a lesson let it go, and only if no other lesson holds it (`releaseFiles`, M23). Every video file has a record from its first part on (`uploads`, M22b), so one that no lesson took is found and goes as well (`uploadSweep`). Per-workspace storage is counted when a file is stored, because R2 offers no cheap count per prefix (M26, LCH-07). From M19b the store on the server is R2, read by presigned links from its own address (D33).
 
 ### 12.2 Recorded video
 

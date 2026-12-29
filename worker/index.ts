@@ -26,6 +26,8 @@ const SCHEDULE = [
   ['engagementNightly', '30 2 * * *'],
   // M22 (VID-07): the videos whose package is missing or not what the workspace asks for.
   ['packageSweep', '20 * * * *'],
+  // M22b (VID-13): the videos that were sent and that no lesson took.
+  ['uploadSweep', '0 4 * * *'],
   // T9: the daily summaries charts read, every half hour; the platform's ten minutes after the workspaces'.
   ['activityDay', '*/30 * * * *'],
   ['platformDay', '10,40 * * * *'],

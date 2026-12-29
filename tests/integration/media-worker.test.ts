@@ -260,7 +260,30 @@ describe('what can go wrong', () => {
     await VideoPackage.create({ fileKey, ladder: 'v1', prefix: 'p/', master: '#EXTM3U', rungs, bytes: 1 });
     await make(fileKey);
     expect(downloads).toBe(0);
-    expect((await lessonOf(lesson._id))?.stream).toEqual({ ladder: 'v1', status: 'ready', heights: [240] });
+    // Its picture too, as the lesson may be a new one for a file that was sent before (M22b).
+    expect(await lessonOf(lesson._id)).toMatchObject({
+      frameKey: fileKey.replace('.mp4', '-frame.jpg'),
+      stream: { ladder: 'v1', status: 'ready', heights: [240] },
+    });
+  });
+
+  // M22b (VID-13): nobody would find them again, and they would be paid for every month.
+  it('leaves no piece behind when they cannot all be stored, and makes them all at the next try', async () => {
+    const fileKey = keyOf('halfway');
+    objects.set(fileKey, clip('320x180', 13));
+    const lesson = await addLesson(fileKey);
+    let stored = 0;
+    onUpload = async (key) => {
+      if (key.endsWith('.m4s') && ++stored === 2) throw new Error('The store is not answering.');
+    };
+    await expect(make(fileKey)).rejects.toThrow('The store is not answering.');
+    expect(stored).toBeGreaterThan(2);
+    expect([piecesOf(fileKey), await packages(fileKey)]).toEqual([[], []]);
+    onUpload = undefined;
+    await Lesson.updateOne({ _id: lesson._id }, { $set: { 'stream.status': 'pending' } });
+    await make(fileKey);
+    expect((await lessonOf(lesson._id))?.stream?.status).toBe('ready');
+    expect(piecesOf(fileKey)).toHaveLength(4);
   });
 });
 
@@ -324,6 +347,24 @@ describe('the hourly look for videos to make (VID-07)', () => {
     await addLesson(fileKey);
     await sweep();
     expect(await queued()).toEqual([idOf(fileKey, 'v1')]);
+    media.resume();
+  });
+
+  // M22b: the same file chosen again after its making failed, which the teacher was asked to do.
+  it('tries a failed one again for a lesson just made, and not for one that plays by another ladder', async () => {
+    const fileKey = keyOf('failed-once');
+    objects.set(fileKey, Buffer.from('not a real mp4'));
+    await addLesson(fileKey);
+    await mediaQueue().add('packageLesson', { fileKey, ladder: 'v1' }, { jobId: idOf(fileKey, 'v1'), attempts: 1 });
+    media.resume();
+    const state = async () => (await mediaQueue().getJob(idOf(fileKey, 'v1')))?.getState();
+    await vi.waitFor(async () => expect(await state()).toBe('failed'), { timeout: 5_000 });
+    await media.pause();
+    await queuePackage({ fileKey, ladder: 'v1' }, { waiting: false });
+    expect(await state()).toBe('failed');
+    await queuePackage({ fileKey, ladder: 'v1' });
+    expect(await state()).toBe('waiting');
+    await mediaQueue().drain(true);
     media.resume();
   });
 

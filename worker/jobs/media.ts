@@ -96,17 +96,23 @@ async function makePackage({ fileKey, ladder }: PackageLessonJob, durationSec: n
     const rungs = await Promise.all(heights.map(async (h) => ({ name: `${h}p`, text: await read(`${h}p.m3u8`) })));
     const keys = packageKeys({ prefix, rungs });
     let bytes = 0;
-    for (let i = 0; i < keys.length; i += UPLOADS_AT_ONCE) {
-      const sizes = await Promise.all(
-        keys.slice(i, i + UPLOADS_AT_ONCE).map(async (key) => {
+    try {
+      for (let i = 0; i < keys.length; i += UPLOADS_AT_ONCE) {
+        const some = keys.slice(i, i + UPLOADS_AT_ONCE).map(async (key) => {
           const piece = join(pieces, key.slice(prefix.length));
           await uploadFromFile(key, piece, 'video/mp4');
           return (await stat(piece)).size;
-        }),
-      );
-      bytes += sizes.reduce((sum, size) => sum + size, 0);
+        });
+        // All of them have ended, one way or the other, before any is cleared away.
+        await Promise.allSettled(some);
+        bytes += (await Promise.all(some)).reduce((sum, size) => sum + size, 0);
+      }
+      await VideoPackage.create({ fileKey, ladder, prefix, master, rungs, bytes });
+    } catch (error) {
+      // M22b (VID-13): the next try, if there is one, makes them all again.
+      if (!(await VideoPackage.exists({ fileKey, ladder }))) await deleteObjects(keys);
+      throw error;
     }
-    await VideoPackage.create({ fileKey, ladder, prefix, master, rungs, bytes });
     return { prefix, rungs };
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -114,7 +120,7 @@ async function makePackage({ fileKey, ladder }: PackageLessonJob, durationSec: n
 }
 
 // M22 (VID-01): the lessons play the new package only once it is whole; until then they wait, or play the one they had.
-// A try that comes after a crash finds what was made and only finishes.
+// A try that comes after a crash finds what was made and only finishes, as does one for a file that was sent before.
 async function packageLesson(job: PackageLessonJob): Promise<void> {
   const { fileKey, ladder } = job;
   const lesson = await Lesson.findOne({ kind: 'video', fileKey }, { durationSec: 1 }).lean();
@@ -124,7 +130,7 @@ async function packageLesson(job: PackageLessonJob): Promise<void> {
     (await makePackage(job, lesson.durationSec ?? 0));
   if (!made) return;
   const heights = made.rungs.map(({ name }) => Number.parseInt(name, 10));
-  const lessons = await keep(fileKey, { stream: { ladder, status: 'ready', heights } });
+  const lessons = await keep(fileKey, { frameKey: frameKeyOf(fileKey), stream: { ladder, status: 'ready', heights } });
   if (lessons.length === 0) {
     await deleteObjects(packageKeys(made));
     await VideoPackage.deleteOne({ fileKey, ladder });
