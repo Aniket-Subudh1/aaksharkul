@@ -149,7 +149,7 @@ async function buyer(details: { phone?: string; state?: string } | null = { phon
 }
 
 const pay = (page: { slug: string }, over: Record<string, string> = {}) =>
-  placeOrder(form({ slug: page.slug, consent: 'true', ...over }));
+  placeOrder(form({ slug: page.slug, consent: 'true', adult: 'true', ...over }));
 const orderOf = (buyerId: Types.ObjectId, listingId: string) =>
   Order.find({ buyerId, listingId }).sort({ _id: 1 }).lean();
 const audits = async (entityId: Types.ObjectId | string | undefined) =>
@@ -843,6 +843,13 @@ describe('placing an order to pay (J2)', () => {
       code: 'VALIDATION',
       fieldErrors: { consent: ['Agree to continue.'] },
     });
+    // M26 P6: whoever pays says they are 18 or older; the browser asks it, and the server holds to it.
+    for (const adult of [undefined, 'false']) {
+      expect(await placeOrder(form({ slug: page.slug, consent: 'true', ...(adult && { adult }) }))).toMatchObject({
+        code: 'VALIDATION',
+        fieldErrors: { adult: ['Only someone who is 18 or older can buy.'] },
+      });
+    }
     await buyer(null);
     expect(await pay(page)).toMatchObject({ fieldErrors: { phone: ['Enter your 10-digit mobile number.'] } });
     await buyer({ phone: '919876543210' });
@@ -872,9 +879,11 @@ describe('an order of nothing to pay (J4)', () => {
   it('enrols at once in a free course: no gateway, no line in the ledger, and the course itself as the next page', async () => {
     const page = await onSale({ price: 0 });
     const person = await buyer();
-    expect(await pay(page)).toEqual({ ok: true, data: { next: `/courses/${page.runId}` } });
+    // Nobody is asked how old they are where nothing is sold.
+    expect(await pay(page, { adult: 'false' })).toEqual({ ok: true, data: { next: `/courses/${page.runId}` } });
     const [order] = await orderOf(person._id, page.id);
     expect(order).toMatchObject({ amount: 0, price: 0, gst: 0, fee: 0, share: 0, status: 'fulfilled' });
+    expect(order?.consent).not.toHaveProperty('adult');
     expect(order?.paidAt).toBeInstanceOf(Date);
     expect(order?.fulfilledAt).toBeInstanceOf(Date);
     expect(order?.gateway).toBeUndefined();

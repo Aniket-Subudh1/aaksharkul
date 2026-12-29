@@ -57,6 +57,8 @@ async function payFor(page: Page, title: string, typed: () => void = () => {}) {
   typed();
   await page.getByLabel('State').selectOption('OD');
   typed();
+  await page.getByRole('checkbox', { name: 'I am 18 or older' }).check();
+  typed();
   await page.getByRole('checkbox', { name: /I agree/ }).check();
   typed();
   await page.locator('[data-checkout] button[type=submit], form button[type=submit]').last().click();
@@ -158,7 +160,7 @@ test('AC-M21-23: from signing up to a course on sale takes at most nine typed en
   expect(entries).toBeLessThanOrEqual(9);
 });
 
-test('J2: a new learner buys through the teacher’s own link with six typed entries', async ({ browser }) => {
+test('J2: a new learner buys through the teacher’s own link with seven entries', async ({ browser }) => {
   const page = await buyerPage(browser);
   let entries = 0;
   const typed = () => void (entries += 1);
@@ -167,7 +169,7 @@ test('J2: a new learner buys through the teacher’s own link with six typed ent
   await page.getByRole('link', { name: 'Buy for ₹499' }).first().click();
   await signInToBuy(page, MEERA, 'Meera Joshi', typed);
   await payFor(page, 'Physics Basics', typed);
-  expect(entries).toBe(6);
+  expect(entries).toBe(7);
   await page.getByRole('link', { name: 'Start learning' }).click();
   await expect(page).toHaveURL(new RegExp(`^${SHOP}/courses/[0-9a-f]{24}`));
   await expect(page.getByRole('heading', { name: 'Physics Basics' })).toBeVisible();
@@ -203,6 +205,48 @@ test('J3: a learner the marketplace brought buys, and the sale is the marketplac
   const row = seller.getByRole('row', { name: /Kabir Sahu/ });
   await expect(row).toContainText('Marketplace');
   await expect(row).toContainText('₹338.30');
+});
+
+test('M26 P6: whoever pays is 18 or older; on a phone, a parent buys for a child, who opens the course', async ({
+  browser,
+}) => {
+  const page = await buyerPage(browser);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${SHOP}/c/physics-basics`);
+  await page.getByRole('link', { name: 'Buy for ₹499' }).first().click();
+  await signInToBuy(page, `parent.${run}@buyers.example.test`, 'Sunita Rao');
+  const parentBuys = page.getByText('For someone under 18, a parent or guardian buys it', { exact: false });
+  await expect(parentBuys).toBeVisible();
+  await page.getByLabel('Phone number').fill('9876543210');
+  await page.getByLabel('State').selectOption('OD');
+  await page.getByRole('checkbox', { name: /I agree/ }).check();
+  await page.getByRole('checkbox', { name: 'This is for someone else' }).check();
+  await expect(parentBuys).toBeHidden();
+  const child = `child.${run}@buyers.example.test`;
+  await page.getByLabel('Their e-mail, or their ID').fill(child);
+  // Without the tick nothing is ordered: the form stays where it is.
+  await page.getByRole('button', { name: /^Pay ₹/ }).click();
+  await expect(page).toHaveURL(/\/buy/);
+  await page.getByRole('checkbox', { name: 'I am 18 or older' }).check();
+  await page.getByRole('button', { name: /^Pay ₹/ }).click();
+  await page.waitForURL(/\/pay\//);
+  await page.getByRole('button', { name: /^Pay ₹/ }).click();
+  await expect(page.getByRole('heading', { name: 'Done. Physics Basics is theirs now.' })).toBeVisible({
+    timeout: 30_000,
+  });
+
+  const theirs = await (await browser.newContext()).newPage();
+  const since = Date.now() - 1_000;
+  await theirs.goto(`${SHOP}/login`);
+  await theirs.getByLabel('E-mail', { exact: true }).fill(child);
+  await theirs.getByRole('button', { name: 'Send me a code' }).click();
+  await theirs.getByLabel('Code', { exact: true }).fill(await addressCode(child, SHOP_NAME, since));
+  await theirs.getByRole('button', { name: 'Sign in' }).click();
+  await theirs.getByLabel('Your name').fill('Aarav Rao');
+  await theirs.getByRole('button', { name: 'Continue' }).click();
+  await theirs.waitForURL(`${SHOP}/home`);
+  await theirs.goto(`${SHOP}/courses`);
+  await expect(theirs.getByRole('link', { name: 'Physics Basics' }).first()).toBeVisible();
 });
 
 test('J4: a free course enrols without the gateway', async ({ browser }) => {

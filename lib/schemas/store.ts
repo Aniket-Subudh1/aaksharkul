@@ -243,6 +243,8 @@ export const PlaceOrder = z
     slug: pageSlug,
     coupon: blankIsMissing(couponCode),
     consent: z.stringbool({ error: 'Agree to continue.' }).refine((agreed) => agreed, 'Agree to continue.'),
+    // M26 P6: asked where the page has a price. A parent buys for a child, as for someone else.
+    adult: z.stringbool().default(false),
     // STO-22: who will learn. For someone else, their e-mail, or their ID at the workspace.
     who: z.enum(['me', 'other']).default('me'),
     typed: z.string().trim().max(254, most(254)).default(''),

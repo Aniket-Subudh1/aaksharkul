@@ -109,7 +109,7 @@ async function waiting() {
   await User.updateOne({ _id: person._id }, { $set: { phone: '919876543210', state: 'OD' } });
   await signInAtAddress(person, slug);
   browser.ip = `${NETWORK}.${i % 250}`;
-  const placed = await placeOrder(form({ slug: page.slug, consent: 'true' }));
+  const placed = await placeOrder(form({ slug: page.slug, consent: 'true', adult: 'true' }));
   if (!placed.ok) throw new Error(`no order: ${placed.message}`);
   const order = await Order.findOne({ buyerId: person._id, listingId: page._id }).lean();
   if (!order?.gateway?.orderId) throw new Error('the order has no gateway order');

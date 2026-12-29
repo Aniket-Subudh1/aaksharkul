@@ -66,8 +66,8 @@ export type NewOrder = {
   buyer: { id: string; name: string; email: string; state: StateCode };
   learnerId: string;
   coupon: { id: string; code: string; percent: number } | null;
-  // The versions of the policies the buyer ticked.
-  consent: { terms: number; refunds: number; privacy: number };
+  // The versions of the policies the buyer ticked, and that they are 18 or older.
+  consent: { terms: number; refunds: number; privacy: number; adult?: true };
   // When the marketplace brought this browser here, and since when the buyer has been of this workspace.
   broughtAt: Date | null;
   studentSince: Date | null;

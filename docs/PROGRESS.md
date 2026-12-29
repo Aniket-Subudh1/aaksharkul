@@ -5275,3 +5275,15 @@ Part 1 of the launch, on the plan the owner approved that day.
 **Open questions** — None new.
 
 **Verification** — `content`, `proctoring` and `assessments` integration tests pass: 48.5 GB used and 2 GB more is refused with the reason, 1.5 GB fits to the last byte, and a student's answer goes up when nothing else does. Types and lint clean.
+
+### 2026-12-29 · M26/P6 · Claude Code
+
+**Changed** — The checkout (`checkout-form.tsx`, `actions.ts` of `app/(public)/school/[workspace]/c/[slug]/buy/`): where there is a price, a tick "I am 18 or older", with a line that a parent or guardian buys for someone under 18. The server refuses without it. `lib/schemas/store.ts`, `lib/data/orders.ts`, `lib/models/order.ts` (`consent.adult`, on orders from now on). Tests: `store-checkout`, `store-orders`, `store-refunds`, `tests/e2e/store.spec.ts` (a parent on a phone buys for a child, who opens the course), `tests/e2e/ux.spec.ts`. Documents: `docs/milestones/M21-store.md` (J2, §5, §8, Q8), `docs/milestones/M26-launch.md` (§3.4), this file.
+
+**Not done** — Nobody's age is asked anywhere else, and no parent is asked to agree: M26's part 2.
+
+**Assumptions** — A page that is free asks nothing. A page with a price asks also when a coupon takes all of it off.
+
+**Open questions** — None new. M21 Q8 is settled (D35).
+
+**Verification** — The store's integration tests pass, the tick left out and refused among them. Browser: `store.spec.ts` 13 pass, the parent's journey new, and the UX walk of whoever buys. The checkout looked at on 390 and 1366 px.

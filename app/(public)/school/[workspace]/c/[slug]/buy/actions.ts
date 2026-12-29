@@ -85,7 +85,7 @@ export const checkCoupon = publicAction(CheckCoupon, async ({ workspace, course,
 // Places the order and says where to go next: the payment page on the main site, by a sealed link that names this
 // order for half an hour; or, with nothing to pay, the thing itself, already theirs.
 export const placeOrder = action({ input: PlaceOrder, can: 'account' }, async (input, viewer) => {
-  const { slug, coupon: code, who, typed } = input;
+  const { slug, coupon: code, adult, who, typed } = input;
   const workspace = await atAddress(viewer);
   await limit('order', viewer.id, 10, HOUR);
   await limit('order-ip', await clientIp(), 30, HOUR);
@@ -93,6 +93,7 @@ export const placeOrder = action({ input: PlaceOrder, can: 'account' }, async (i
   await db();
   const page = await pageOnSale(slug);
   if (!page) throw new AppError('CLOSED', 'This page is no longer on sale.');
+  if (page.price > 0 && !adult) throw fieldError('adult', 'Only someone who is 18 or older can buy.');
   if (!viewer.email) throw new AppError('CONFLICT', 'Sign in with your e-mail to buy.');
   const now = new Date();
   // STO-22 (J14): whoever pays may buy it for someone else, by their e-mail or their ID here.
@@ -131,6 +132,7 @@ export const placeOrder = action({ input: PlaceOrder, can: 'account' }, async (i
       terms: policies.terms.version,
       refunds: policies.refunds.version,
       privacy: policies.privacy.version,
+      ...(adult && { adult }),
     },
     broughtAt: await readArrival(jar.get(arrivalCookie().name)?.value, workspace.id),
     studentSince: membership?.createdAt ?? null,

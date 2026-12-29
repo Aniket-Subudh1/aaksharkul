@@ -188,6 +188,20 @@ export function CheckoutForm({
                 </button>
               ))}
           </div>
+          {!free && (
+            <div className="grid gap-1.5">
+              <label className="flex min-h-6 items-start gap-2.5 text-[0.9375rem]">
+                <Checkbox name="adult" value="true" required className="mt-0.5" />
+                <span>I am 18 or older</span>
+              </label>
+              <FieldErrors name="adult" />
+              {!gift && (
+                <p className="text-muted-foreground text-[0.8125rem]">
+                  For someone under 18, a parent or guardian buys it and ticks “This is for someone else”.
+                </p>
+              )}
+            </div>
+          )}
           <div className="grid gap-1.5">
             <label className="flex min-h-6 items-start gap-2.5 text-[0.9375rem]">
               <Checkbox name="consent" value="true" required className="mt-0.5" />

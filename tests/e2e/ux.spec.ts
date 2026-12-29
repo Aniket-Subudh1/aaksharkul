@@ -373,6 +373,7 @@ const ROLES: [string, (page: Page) => Promise<string>, RegExp | null, string?][]
       await page.getByLabel('Their e-mail, or their ID').fill('someone.else@buyers.example.test');
       await page.getByLabel('Phone number').fill('9876543210');
       await page.getByLabel('State').selectOption('OD');
+      await page.getByRole('checkbox', { name: 'I am 18 or older' }).check();
       await page.getByRole('checkbox', { name: /I agree/ }).check();
       await page.getByRole('button', { name: /^Pay ₹/ }).click();
       await page.waitForURL(/\/pay\//);

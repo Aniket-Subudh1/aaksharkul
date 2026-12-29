@@ -89,13 +89,15 @@ const orderSchema = new Schema(
       ),
       default: undefined,
     },
-    // The versions of the policies the buyer ticked.
+    // The versions of the policies the buyer ticked, and that they said they are 18 or older (M26 P6: asked since then,
+    // and only where there was a price).
     consent: {
       type: new Schema(
         {
           terms: { type: Number, required: true },
           refunds: { type: Number, required: true },
           privacy: { type: Number, required: true },
+          adult: { type: Boolean },
           at: { type: Date, required: true },
         },
         { _id: false },
