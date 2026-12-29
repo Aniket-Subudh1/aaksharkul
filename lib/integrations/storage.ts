@@ -5,11 +5,18 @@ import { stat } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import {
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
+  CreateMultipartUploadCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   ListObjectsV2Command,
+  ListPartsCommand,
   PutObjectCommand,
   S3Client,
+  UploadPartCommand,
+  type S3ClientConfig,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { env } from '@/lib/env';
@@ -18,9 +25,11 @@ import { log } from '@/lib/log';
 
 let client: S3Client | undefined;
 let backupClient: S3Client | undefined;
+let partsClient: S3Client | undefined;
 
-const clientWith = (accessKeyId: string, secretAccessKey: string) =>
+const clientWith = (accessKeyId: string, secretAccessKey: string, more: S3ClientConfig = {}) =>
   new S3Client({
+    ...more,
     region: env().S3_REGION,
     endpoint: env().S3_ENDPOINT,
     forcePathStyle: env().S3_FORCE_PATH_STYLE,
@@ -72,6 +81,101 @@ export async function presignUpload(key: string, contentType: string, size: numb
     );
   } catch (error) {
     integrationFailure('presignUpload', { key, contentType, size }, error);
+  }
+}
+
+// M22b (VID-12): a video in parts, each sent by the browser with a link of its own. When a link is signed there is no body
+// to read, and the library would put the checksum of an empty one into it.
+function partsS3(): S3Client {
+  const { S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY } = env();
+  partsClient ??= clientWith(S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, { requestChecksumCalculation: 'WHEN_REQUIRED' });
+  return partsClient;
+}
+
+const isNamed = (error: unknown, name: string) => error instanceof Error && error.name === name;
+
+// Answers the store's own name for the upload. What is not joined within a week the store lets go by itself.
+export async function startParts(key: string, contentType: string): Promise<string> {
+  try {
+    const { UploadId } = await partsS3().send(
+      new CreateMultipartUploadCommand({ Bucket: env().S3_BUCKET, Key: key, ContentType: contentType }),
+    );
+    if (!UploadId) throw new Error('The store named no upload.');
+    return UploadId;
+  } catch (error) {
+    integrationFailure('startParts', { key, contentType }, error);
+  }
+}
+
+// Six hours: some of the parts asked for together wait for the ones before them, on a slow line for long. A link lets
+// through its own part alone, at exactly its size.
+export async function presignParts(
+  key: string,
+  uploadId: string,
+  parts: readonly { part: number; bytes: number }[],
+): Promise<string[]> {
+  try {
+    const of = { Bucket: env().S3_BUCKET, Key: key, UploadId: uploadId };
+    return await Promise.all(
+      parts.map(({ part, bytes }) =>
+        getSignedUrl(partsS3(), new UploadPartCommand({ ...of, PartNumber: part, ContentLength: bytes }), {
+          expiresIn: 6 * 60 * 60,
+        }),
+      ),
+    );
+  } catch (error) {
+    integrationFailure('presignParts', { key, parts: parts.length }, error);
+  }
+}
+
+export type StoredPart = { part: number; bytes: number; tag: string };
+
+// The parts the store has, up to 1,000; null when it knows no such upload: joined, dropped, or left for over a week.
+export async function listParts(key: string, uploadId: string): Promise<StoredPart[] | null> {
+  try {
+    const { Parts = [] } = await partsS3().send(
+      new ListPartsCommand({ Bucket: env().S3_BUCKET, Key: key, UploadId: uploadId }),
+    );
+    return Parts.flatMap(({ PartNumber: part, Size: bytes, ETag: tag }) =>
+      part && bytes && tag ? [{ part, bytes, tag }] : [],
+    );
+  } catch (error) {
+    if (isNamed(error, 'NoSuchUpload')) return null;
+    integrationFailure('listParts', { key }, error);
+  }
+}
+
+export async function joinParts(key: string, uploadId: string, parts: readonly StoredPart[]): Promise<void> {
+  try {
+    await partsS3().send(
+      new CompleteMultipartUploadCommand({
+        ...{ Bucket: env().S3_BUCKET, Key: key, UploadId: uploadId },
+        MultipartUpload: {
+          Parts: parts.toSorted((a, b) => a.part - b.part).map(({ part, tag }) => ({ PartNumber: part, ETag: tag })),
+        },
+      }),
+    );
+  } catch (error) {
+    integrationFailure('joinParts', { key, parts: parts.length }, error);
+  }
+}
+
+export async function dropParts(key: string, uploadId: string): Promise<void> {
+  try {
+    await partsS3().send(new AbortMultipartUploadCommand({ Bucket: env().S3_BUCKET, Key: key, UploadId: uploadId }));
+  } catch (error) {
+    if (!isNamed(error, 'NoSuchUpload')) integrationFailure('dropParts', { key }, error);
+  }
+}
+
+// How large a file is; null when there is none.
+export async function headSize(key: string): Promise<number | null> {
+  try {
+    const { ContentLength } = await s3().send(new HeadObjectCommand({ Bucket: env().S3_BUCKET, Key: key }));
+    return ContentLength ?? null;
+  } catch (error) {
+    if (isNamed(error, 'NotFound')) return null;
+    integrationFailure('headSize', { key }, error);
   }
 }
 
@@ -164,7 +268,7 @@ export async function deleteObjects(keys: string[], target: StorageTarget = 'app
 }
 
 // Worker and scripts only (transcode, the database's copies). Both stream through the disk: a lecture original can be
-// 2 GB.
+// 10 GB.
 export async function downloadToFile(key: string, path: string, target: StorageTarget = 'app'): Promise<void> {
   const { s3: store, bucket } = bucketOf(target);
   try {

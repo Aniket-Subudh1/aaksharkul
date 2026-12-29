@@ -79,7 +79,7 @@ At the end: every uploaded video is packaged as HLS at 240p, 360p and 480p, and 
 | The beacon answers 204; only an enrolled student of a non-draft run records progress; limit 120 per 10 min per user | `app/api/beacon/route.ts:82`, `:96-100`, `:159` |
 | `/api/files` answers a 302 to a presigned GET of 600 s with `Cache-Control: private, max-age=300`; for `lesson-video` it serves `fileKey`, `lowKey` and `frameKey` to staff and to learners of published lessons | `app/api/files/[...key]/route.ts:33-37`, `:74-95`; `lib/integrations/storage.ts:58-72` |
 | Keys are `<purpose>/<contextId>/<userId>/<uuid>.<ext>`; derived files sit beside the original (`-480p.mp4`, `-frame.jpg`) | `lib/domain/uploads.ts:14-15`, `:41-44`. M19 puts the workspace id in front (`02-ARCHITECTURE.md` §5.3) |
-| `lesson-video` uploads: MP4 or WebM, at most 2 GB | `lib/schemas/uploads.ts:22` |
+| `lesson-video` uploads: MP4 or WebM, at most 2 GB (since M22b also MOV, 10 GB, in parts) | `lib/schemas/uploads.ts:22` |
 | Lesson fields: `fileKey`, `durationSec`, `lowKey`, `transcode` (`pending`, `ready`, `failed`), `frameKey`, `thumbKey` | `lib/models/lesson.ts:19-31` |
 | Progress rows: merged ranges, `watchedSec`, `progressPct`, `lastBeaconAt` | `lib/models/lesson-progress.ts:3-22` |
 | The lesson tree is cached (`'use cache'`, `facts`, tag `content:<offeringId>`) and carries `transcode` | `lib/data/content.ts:46-91` |
@@ -534,7 +534,7 @@ Why each choice:
 - **6-second segments**, as the research's cost model assumes. Shorter segments mean more requests and R2 reads; longer ones mean slower quality changes.
 - **One keyframe per segment** (`-force_key_frames` by time, `-sc_threshold 0`): the same boundaries in every rung, so a quality change lands cleanly. A keyframe costs a lot at 186 kbps; one per segment, not one every 2 s, keeps the low rungs sharp (inference).
 - **At most 30 fps**: a 60 fps screen recording would spend the low rungs' bits on frames; slower sources keep their rate (measured).
-- **One pass**: the original (up to 2 GB, `uploads.ts:22`) is decoded once for all rungs; measured 0.49 CPU-seconds per second of video.
+- **One pass**: the original (up to 10 GB since M22b) is decoded once for all rungs; measured 0.49 CPU-seconds per second of video.
 - **Audio in every segment**: one request per piece (600 an hour). Separate audio would double the requests and R2 reads.
 
 ### 10.2 Quality and data (VID-02)
@@ -690,7 +690,7 @@ Indexes: §5.1 and §5.2. Each is checked with `explain()` in T4 and T5.
 | Three renditions at their caps (720p off) | (250 + 450 + 670) kbps = 1,370 kbps × 0.00045 | **0.6165 GB** (upper bound) | $0.0092 | $0.0114 |
 | Four renditions at their caps | (250 + 450 + 670 + 1,400) kbps = 2,770 kbps × 0.00045 | **1.2465 GB** (upper bound) | $0.0187 | $0.0231 |
 | The same, measured on synthetic 1080p | 11.1 MB in 61.5 s × 3,600 / 61.5 | about 0.65 GB | $0.0098 | $0.0120 |
-| Original, in ordinary storage (D36) | as uploaded (≤ 2 GB a file) | e.g. 1 GB | $0.015 | $0.0185 |
+| Original, in ordinary storage (D36) | as uploaded (≤ 10 GB a file since M22b) | e.g. 1 GB | $0.015 | $0.0185 |
 
 The research's model stores "1.5 GB an hour (original plus renditions)" (`video-live-and-hosting-cost.md` §6). At its own bitrates the renditions alone reach 1.25 GB, so with any original the model's storage line is low; measured lecture content sits well below the caps. M26 recomputes the line from real packages (`videoPackages.bytes`, LCH-07).
 

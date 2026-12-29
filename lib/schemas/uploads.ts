@@ -20,13 +20,19 @@ export type UploadPurpose = z.infer<typeof uploadPurpose>;
 
 const PICTURE = ['image/jpeg', 'image/png', 'image/webp'];
 
-// M26 (LCH-06): what one workspace may upload in a day: 25 videos of the largest size.
+// M26 (LCH-06): what one workspace may upload in a day: five videos of the largest size.
 export const WORKSPACE_DAY_BYTES = 50_000_000_000;
 
 // `accepts` is what the upload box tells the person choosing a file. A purpose with `image` is a picture the
 // browser crops to that size and turns into a JPEG before it uploads; never an SVG, which can carry script.
 export const UPLOAD_PURPOSES = {
-  'lesson-video': { contentTypes: ['video/mp4', 'video/webm'], maxBytes: 2_000_000_000, accepts: 'MP4 or WebM video' },
+  // M22b (VID-12): what phones and screen recorders make. Our server makes every one of them anew for watching, and the
+  // file goes to storage in parts (`UploadStep`), not by `createUpload`.
+  'lesson-video': {
+    contentTypes: ['video/mp4', 'video/quicktime', 'video/webm'],
+    maxBytes: 10_000_000_000,
+    accepts: 'MP4, MOV or WebM video',
+  },
   'lesson-doc': { contentTypes: ['application/pdf'], maxBytes: 50_000_000, accepts: 'PDF' },
   'lesson-thumb': {
     contentTypes: PICTURE,
@@ -85,12 +91,39 @@ export const CreateUpload = z.object({
 });
 export type CreateUpload = z.infer<typeof CreateUpload>;
 
-// What `FileUpload` writes into its hidden input once the browser has finished the PUT.
-export const UploadedFile = z.object({
-  key: z.string().trim().min(1).max(500),
+const uploadKey = z.string().trim().min(1).max(500);
+
+// M22b (VID-12): the four steps by which a lesson's video goes to storage in parts (`/api/uploads`). `start` begins it,
+// or goes on with one that stopped; `links` gives a link for each of some parts; `finish` joins them once none is
+// missing, and says which are; `drop` forgets it. `mark` tells a file chosen again from another: a digest of its size
+// and of its first, middle and last megabyte.
+export const LINKS_AT_ONCE = 48;
+export const StartVideo = z.object({
+  offeringId: objectId,
   fileName: z.string().trim().min(1).max(240),
   contentType: z.string().trim().min(1).max(120),
-  size: z.coerce.number().int().positive().max(2_000_000_000),
+  size: z.number().int().positive(),
+  mark: z.string().regex(/^[\da-f]{64}$/),
+});
+export type StartVideo = z.infer<typeof StartVideo>;
+export const UploadStep = z.discriminatedUnion('step', [
+  StartVideo.extend({ step: z.literal('start') }),
+  z.object({
+    step: z.literal('links'),
+    key: uploadKey,
+    parts: z.array(z.number().int().positive()).min(1).max(LINKS_AT_ONCE),
+  }),
+  z.object({ step: z.literal('finish'), key: uploadKey }),
+  z.object({ step: z.literal('drop'), key: uploadKey }),
+]);
+export type UploadStep = z.infer<typeof UploadStep>;
+
+// What `FileUpload` writes into its hidden input once the browser has sent the file.
+export const UploadedFile = z.object({
+  key: uploadKey,
+  fileName: z.string().trim().min(1).max(240),
+  contentType: z.string().trim().min(1).max(120),
+  size: z.coerce.number().int().positive().max(UPLOAD_PURPOSES['lesson-video'].maxBytes),
   durationSec: z.coerce.number().int().positive().max(86_400).optional(),
 });
 export type UploadedFile = z.infer<typeof UploadedFile>;

@@ -8,9 +8,13 @@ import {
   frameKeyOf,
   lessonTitle,
   parseKey,
+  partCount,
+  partRange,
+  partsLeft,
   sanitizeFileName,
   videoKeysOf,
 } from './uploads';
+import { UPLOAD_PURPOSES } from '@/lib/schemas/uploads';
 
 const ctx = '507f1f77bcf86cd799439011';
 const uid = '507f191e810c19729de860ea';
@@ -19,6 +23,7 @@ const ws = '6b22cfebb9ae413251542c9a';
 describe('uploads', () => {
   it('takes the extension from the content type', () => {
     expect(extFor('video/mp4')).toBe('mp4');
+    expect(extFor('video/quicktime')).toBe('mov');
     expect(extFor('application/pdf')).toBe('pdf');
     expect(() => extFor('text/html')).toThrow();
   });
@@ -49,7 +54,9 @@ describe('uploads', () => {
     const key = `lesson-video/${ctx}/${uid}/abc-123.webm`;
     expect(frameKeyOf(key)).toBe(`lesson-video/${ctx}/${uid}/abc-123-frame.jpg`);
     expect(videoKeysOf(frameKeyOf(key))).toContain(key);
-    expect(videoKeysOf(frameKeyOf(key.replace('webm', 'mp4')))).toContain(key.replace('webm', 'mp4'));
+    for (const ext of ['mp4', 'mov']) {
+      expect(videoKeysOf(frameKeyOf(key.replace('webm', ext)))).toContain(key.replace('webm', ext));
+    }
     expect(fileUuid(key)).toBe('abc-123');
     expect(extFor('image/webp')).toBe('webp');
   });
@@ -97,5 +104,51 @@ describe('uploads', () => {
   ])('lets go of files when %s', (_, released, held, gone) => {
     const key = (name: string) => `${ws}/lesson-video/${ctx}/${uid}/${name}`;
     expect(filesToDelete(released.map(key), held.map(key))).toEqual(gone.map(key));
+  });
+});
+
+// M22b (VID-12), worked by hand: a part is 16 × 1,024 × 1,024 = 16,777,216 bytes.
+describe('a video in parts', () => {
+  it.each([
+    [1, 1, 1],
+    [16_777_216, 1, 16_777_216],
+    [16_777_217, 2, 1],
+    [40_000_000, 3, 6_445_568],
+    // 596 × 16,777,216 = 9,999,220,736.
+    [10_000_000_000, 597, 779_264],
+  ])('cuts %i bytes into %i, the last of %i', (size, parts, last) => {
+    expect(partCount(size)).toBe(parts);
+    const { start, end } = partRange(size, parts);
+    expect([end - start, end]).toEqual([last, size]);
+  });
+
+  it('lays the parts end to end', () => {
+    expect([1, 2, 3].map((part) => partRange(40_000_000, part))).toEqual([
+      { start: 0, end: 16_777_216 },
+      { start: 16_777_216, end: 33_554_432 },
+      { start: 33_554_432, end: 40_000_000 },
+    ]);
+  });
+
+  it('fits the largest video into one answer of the store, which lists 1,000 parts', () => {
+    expect(partCount(UPLOAD_PURPOSES['lesson-video'].maxBytes)).toBeLessThanOrEqual(1_000);
+  });
+
+  it('asks again for every part that is missing or not of its exact size', () => {
+    const size = 40_000_000;
+    expect(partsLeft(size, [])).toEqual([1, 2, 3]);
+    expect(partsLeft(size, [{ part: 2, bytes: 16_777_216 }])).toEqual([1, 3]);
+    expect(
+      partsLeft(size, [
+        { part: 3, bytes: 6_445_568 },
+        { part: 1, bytes: 16_777_216 },
+        { part: 2, bytes: 16_777_215 },
+      ]),
+    ).toEqual([2]);
+    const whole = [1, 2, 3].map((part) => {
+      const { start, end } = partRange(size, part);
+      return { part, bytes: end - start };
+    });
+    expect(partsLeft(size, whole)).toEqual([]);
   });
 });

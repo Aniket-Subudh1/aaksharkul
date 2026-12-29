@@ -17,7 +17,7 @@ vi.mock('@/lib/env', () => ({
   }),
 }));
 
-const { presignDownload, presignMany } = await import('./storage');
+const { presignDownload, presignMany, presignParts } = await import('./storage');
 
 async function dispositionOf(fileName: string) {
   const url = new URL(await presignDownload('lesson-video/a/b/c.mp4', fileName));
@@ -90,6 +90,28 @@ describe('presignMany', () => {
     vi.useRealTimers();
     expect(ours.origin + ours.pathname).toBe(theirs.origin + theirs.pathname);
     expect(Object.fromEntries(ours.searchParams)).toEqual(Object.fromEntries(theirs.searchParams));
+  });
+});
+
+describe('presignParts', () => {
+  // M22b (VID-12), as R2 was seen to take them: the size is part of the signature, so a part of another one is refused; and
+  // no checksum is, as the library knows none when it signs and would put in that of an empty body.
+  it('gives each part a link of its own, for exactly its size and for six hours', async () => {
+    const links = await presignParts('w/lesson-video/o/u/a.mov', 'the-upload', [
+      { part: 1, bytes: 16_777_216 },
+      { part: 3, bytes: 6_445_568 },
+    ]);
+    const asked = links.map((link) => new URL(link));
+    expect(asked.map((link) => link.origin + link.pathname)).toEqual(
+      Array(2).fill('http://storage.test/lms/w/lesson-video/o/u/a.mov'),
+    );
+    const said = (name: string) => asked.map((link) => link.searchParams.get(name));
+    expect(said('partNumber')).toEqual(['1', '3']);
+    expect(said('uploadId')).toEqual(['the-upload', 'the-upload']);
+    expect(said('X-Amz-Expires')).toEqual(['21600', '21600']);
+    expect(said('X-Amz-SignedHeaders')).toEqual(['content-length;host', 'content-length;host']);
+    expect(links.join()).not.toMatch(/checksum/i);
+    expect(new Set(said('X-Amz-Signature')).size).toBe(2);
   });
 });
 

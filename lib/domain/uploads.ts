@@ -9,6 +9,7 @@ const EXTENSIONS: Record<string, string> = {
   'image/webp': 'webp',
   'text/csv': 'csv',
   'video/mp4': 'mp4',
+  'video/quicktime': 'mov',
   'video/webm': 'webm',
 };
 
@@ -53,7 +54,7 @@ export function frameKeyOf(fileKey: string): string {
 
 // The keys a frame's video may have, as a lesson is found by its video's key and not by its frame's.
 export function videoKeysOf(frameKey: string): string[] {
-  return ['mp4', 'webm'].map((ext) => frameKey.replace(/-frame\.jpg$/, `.${ext}`));
+  return ['mp4', 'mov', 'webm'].map((ext) => frameKey.replace(/-frame\.jpg$/, `.${ext}`));
 }
 
 // The upload's own id: the last part of its key without the extension. One media job per file.
@@ -67,6 +68,26 @@ export function filesToDelete(released: readonly string[], held: readonly string
   const family = (key: string) => fileUuid(key).replace(/-frame$/, '');
   const kept = new Set(held.map(family));
   return [...new Set(released)].filter((key) => !kept.has(family(key)));
+}
+
+// M22b (VID-12): a video goes to storage in parts of 16 MiB, so a broken connection costs at most the parts on their way.
+// The largest file, 10 GB, has 597: the store lists up to 1,000 in one answer.
+const PART_BYTES = 16 * 1024 * 1024;
+
+export const partCount = (size: number) => Math.ceil(size / PART_BYTES);
+
+// Where a part lies in its file. Parts are counted from 1; the last one is the rest.
+export function partRange(size: number, part: number): { start: number; end: number } {
+  return { start: (part - 1) * PART_BYTES, end: Math.min(part * PART_BYTES, size) };
+}
+
+// The parts still to be sent, by what the store says it has: a part counts only at its exact size.
+export function partsLeft(size: number, stored: readonly { part: number; bytes: number }[]): number[] {
+  const there = new Map(stored.map(({ part, bytes }) => [part, bytes]));
+  return Array.from({ length: partCount(size) }, (_, i) => i + 1).filter((part) => {
+    const { start, end } = partRange(size, part);
+    return there.get(part) !== end - start;
+  });
 }
 
 // Where the thumbnail frame is taken: a tenth into the video, at least 1 s in, never past its last second.

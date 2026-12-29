@@ -48,6 +48,7 @@ import { TestGrant } from '@/lib/models/test-grant';
 import { TestLink } from '@/lib/models/test-link';
 import { TestSeries } from '@/lib/models/test-series';
 import { TestStats } from '@/lib/models/test-stats';
+import { Upload } from '@/lib/models/upload';
 import { User } from '@/lib/models/user';
 import { VideoPackage } from '@/lib/models/video-package';
 import { Workspace } from '@/lib/models/workspace';
@@ -115,6 +116,7 @@ const models = [
   Course,
   CurriculumEntry,
   Lesson,
+  Upload,
   VideoPackage,
   LessonProgress,
   Offering,

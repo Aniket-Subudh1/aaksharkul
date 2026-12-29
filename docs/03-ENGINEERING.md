@@ -32,7 +32,7 @@ Install exact versions (`npm install --save-exact`). Before you use an API you h
 | `iron-session` | 9.0.1 | Sealed cookies and tokens | `lib/auth/`, `lib/mobile/` | ESM only. Sealed data is JSON: store numbers, not `Date`s. |
 | `@node-rs/argon2` | 2.2.2 | Password hashing | `lib/auth/password.ts` | Native; already in Next's built-in server-external list. |
 | `bullmq`, `ioredis` | 6.9.6, 6.0.0 | Queues and schedulers; Redis | `lib/queue.ts`, `worker/`; ioredis also `cache-handler.mjs` | `import { Redis } from 'ioredis'`. Every `Worker` and `QueueEvents` gets its own connection with `maxRetriesPerRequest: null`. `upsertJobScheduler(id, { pattern, tz }, template)`. Job ids: §4.5. |
-| `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner` | 3.1149.0 | Object storage | `lib/integrations/storage.ts`, `scripts/s3-setup.ts` | `forcePathStyle` for RustFS (`S3_FORCE_PATH_STYLE`). `presignMany` signs one link with it and repeats the signature itself for a video's other pieces: the library takes eight times as long for 600. |
+| `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner` | 3.1149.0 | Object storage | `lib/integrations/storage.ts`, `scripts/s3-setup.ts` | `forcePathStyle` for RustFS (`S3_FORCE_PATH_STYLE`). `presignMany` signs one link with it and repeats the signature itself for a video's other pieces: the library takes eight times as long for 600. The links for a video's parts are signed by a client with `requestChecksumCalculation: 'WHEN_REQUIRED'` (M22b): there is no body when a link is signed, and the library would put the checksum of an empty one into it. |
 | `nodemailer` | 10.6.11 | SMTP | `lib/integrations/mail.ts` | Read the v10 README before changing it. |
 | `openai` | 7.27.0 | AI suggestions | `lib/integrations/ai.ts` | `client.responses.parse({ model, instructions, input, max_output_tokens, text: { format: zodTextFormat(Schema, name) } })` gives `output_parsed`, null when the answer does not fit; `zodTextFormat` from `openai/helpers/zod`. |
 | `octokit` | 5.0.5 | GitHub App, OAuth, webhooks | `lib/integrations/github.ts` | `new App({ appId, privateKey, oauth, webhooks })`. |
@@ -364,9 +364,9 @@ The server builds the key, `<workspaceId>/<purpose>/<contextId>/<userId>/<uuid>.
 
 | Purpose | Who may upload | Types | Max | Who may download (`/api/files`) |
 |---|---|---|---|---|
-| `lesson-video` | `requireInstructor` on the class | MP4, WebM | 2 GB | No one: it plays in pieces (`/api/video`). Its frame: staff of the class; its learners once the lesson is published |
-| `lesson-doc` | `requireInstructor` | PDF | 50 MB | The same (a lesson's file or its notes) |
-| `lesson-thumb` | `requireInstructor` | JPEG, PNG, WebP | 2 MB, cropped to 1280 × 720 | The same |
+| `lesson-video` | `requireBuilder` on the class | MP4, MOV, WebM | 10 GB, in parts (M22b) | No one: it plays in pieces (`/api/video`). Its frame: staff of the class; its learners once the lesson is published |
+| `lesson-doc` | `requireBuilder` | PDF | 50 MB | The same (a lesson's file or its notes) |
+| `lesson-thumb` | `requireBuilder` | JPEG, PNG, WebP | 2 MB, cropped to 1280 × 720 | The same |
 | `offering-cover` | `requireTeach` | JPEG, PNG, WebP | 2 MB, 1600 × 640 | Whoever reaches the class |
 | `workspace-logo` (M20) | `workspace.settings`, the workspace as context | JPEG, PNG, WebP | 1 MB, cut to 512 × 512 | Anyone signed in to the workspace, through `/api/files`; anyone, through `/api/address/logo` at the workspace's address (a link of ten minutes) |
 | `syllabus` | `requireCourseEditor` | PDF | 20 MB | Any staff role; a learner of a class of that course |

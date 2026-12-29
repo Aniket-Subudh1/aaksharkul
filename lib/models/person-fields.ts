@@ -42,4 +42,5 @@ export const NOT_MOVED: Readonly<Record<string, string>> = {
   'Membership.userId': 'the two memberships are changed when the move is confirmed',
   'TestStats.leaderboard.studentId': 'worked out again from the hand-ins',
   'SeriesResult.studentId': 'worked out again from the hand-ins',
+  'Upload.userId': 'a teacher’s, who sent the video; the file’s own name carries the account',
 };
