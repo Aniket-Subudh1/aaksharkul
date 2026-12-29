@@ -105,9 +105,9 @@ environment:
 3. The service: `npx wrangler deploy --config edge/wrangler.jsonc`, with, as its bucket (`SHEETS`), the server's own
    `S3_BUCKET`: the server puts the papers there and reads the sheets. Then its address, once: a custom domain
    (`sit.<the domain>`), in the dashboard under Workers & Pages → the service → Settings → Domains & Routes, or by
-   `PUT accounts/<id>/workers/domains`. Cloudflare makes the record and the certificate. Whether a later
-   `wrangler deploy` keeps a custom domain that the settings file does not name is unverified: ask the address after
-   each deploy of the service (a stranger gets 403).
+   `PUT accounts/<id>/workers/domains`. Cloudflare makes the record and the certificate. A later
+   `wrangler deploy` keeps it, though the settings file does not name it (seen on 29 Dec 2026). Ask the address after
+   each deploy of the service all the same (a stranger gets 403).
 4. The key it shares with our server, 32 characters or more, typed or piped and never printed: `npx wrangler secret put
    EDGE_TICKET_KEY --config edge/wrangler.jsonc`. For some seconds after it is set, a call may still be refused.
    The attempts' ids and the papers' locks are worked out from it, and a paper already packed is not locked again by
