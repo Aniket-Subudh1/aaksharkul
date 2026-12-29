@@ -5342,3 +5342,19 @@ Part 1 of the launch, on the plan the owner approved that day.
 - `step.js` on this laptop with two processes and the load database: 10 and 40 pages a second held, 1,200 past the bar and named so. With a stand-in for the real site that answers in 2.4 s it ended after 4 s of the 80 it had.
 - `seed-load.ts` refuses another host without `--allow-host`, one that is not the address's own, and a database not named `*_load`. Its refusal of a remote database that holds people was not tried: there is none to try it on.
 - `npm run build` and `npm run check:bundle` → exit 0, clean.
+
+### 2026-12-29 · M26, the first deploy that failed · Claude Code
+
+**Changed** — `app/api/health/platform/route.ts`: it waits for a visitor (`connection()`) before it reads the settings. `infra/README.md` (Deploying, step 1), this file.
+
+**Not done** — Nothing left out.
+
+**Assumptions** — None.
+
+**Open questions** — None new.
+
+**Verification**
+
+- On the owner's word `9fc28b3` was pushed. The live-class server deployed it; the main server's build failed, and it went on with `a8a8538`. The build calls a `GET` route once, and this one read the settings, which the server gives no build. `npm run build` on the laptop had passed because `.env.local` was there.
+- A copy of `9fc28b3` without settings fails to build with the same error; with the change it builds.
+- `platform-health` 7 pass. Types and lint clean but for one old warning.

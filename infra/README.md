@@ -47,7 +47,8 @@ set on each, are in `infra/servers.local.md`.
 When the owner says "deploy", any agent does this, from the owner's laptop:
 
 1. On `main`, the work committed: `npm run check` and `npm run build` pass, and `npm run test:integration` too if the
-   server side changed since it last ran.
+   server side changed since it last ran. The build is made in a copy of the commit without any `.env*` file: the server
+   gives a build no settings, and the laptop's own hide a route that reads them while it is built.
 2. `git push origin main`. That is the deploy: within a minute the main server's timer builds that commit beside the
    running release.
 3. Follow it on the main server (its SSH command is in `infra/servers.local.md`): `sudo journalctl -fu
