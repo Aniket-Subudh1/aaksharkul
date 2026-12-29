@@ -36,7 +36,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M23b Large live classes | Not started | Begun when a school wants to pay for live classes (D34) |
 | M24 University pack | Not started | |
 | M25 Own domain and site builder | Not started | |
-| M26 Hardening and launch | In progress: part 1 | Split in two by the owner on 29 Dec 2026 (D35). Part 1, ready to sell (M26 §3.4), comes before M24: P0, P2 and P4 to P8 done that day, not deployed. P1 and P3 (copies) wait for the first real customer, on the owner's word; P9 (mail from our domain) and the monitor for his consoles; P10 (the load night) for his word and a larger database plan; P11 is the walk of Gate A |
+| M26 Hardening and launch | In progress: part 1 | Split in two by the owner on 29 Dec 2026 (D35). Part 1, ready to sell (M26 §3.4), comes before M24: P0, P2 and P4 to P8 done and live that day (`ac177ce`). P1 and P3 (copies) wait for the first real customer, on the owner's word; P9 (mail from our domain) and the monitor for his consoles; P10 (the load night) for his word and a larger database plan; P11 is the walk of Gate A |
 
 ## 3. Open questions
 
@@ -5358,3 +5358,20 @@ Part 1 of the launch, on the plan the owner approved that day.
 - On the owner's word `9fc28b3` was pushed. The live-class server deployed it; the main server's build failed, and it went on with `a8a8538`. The build calls a `GET` route once, and this one read the settings, which the server gives no build. `npm run build` on the laptop had passed because `.env.local` was there.
 - A copy of `9fc28b3` without settings fails to build with the same error; with the change it builds.
 - `platform-health` 7 pass. Types and lint clean but for one old warning.
+
+### 2026-12-29 · M26, the deploy · Claude Code
+
+**Changed** — On the main server, before the push: `HEALTH_KEY` made there and added to `app.env` (the one before kept as `app.env.before-health`). `ac177ce` pushed, which both servers deployed. In this repository: this file (§2).
+
+**Not done** — No monitor asks the new address yet, and `MAIL_TOPIC_ARN` is not set, so bounces are not heard: both wait for the owner. Nothing was opened signed in on the live site. That a forged `X-Forwarded-For` is not believed was read in `infra/caddy.json`, which overwrites it, and not tried from outside: the calls made for it were refused as incomplete before any limit. It stays for the walk of Gate A.
+
+**Assumptions** — None.
+
+**Open questions** — None new.
+
+**Verification**
+
+- `deployed ac177ce` on the main server, and the live-class server runs it: workers and web processes active, no restart and no error since they started.
+- `/api/health/platform`: 404 without the key and with a wrong one; with it, asked from the server, `{"ok":true,"problems":[]}` in 0.16 s. So each of the four queues has a worker that reports, on both servers.
+- `/api/webhooks/mail` answers 404 while no topic is set.
+- From outside: `/api/health` is `"ok":true`; both sign-in pages and every file they name answer 200; `/people`, `/purchases` and `/platform/health` send a stranger to sign in; the test service refuses a stranger; `live.` answers `OK`.
