@@ -5412,3 +5412,18 @@ Cloudflare's bill for December reached $14.80 with almost no use. $9.92 of it wa
 - `deployed 56f464f` on the main server, nine minutes after the push; the live-class server ran it after one. Web processes and workers active, no restart and no error since they started.
 - The two settings files compared by their names alone: one name fewer, `S3_ARCHIVE_CLASS`. The worker said `worker started` with the `media` queue.
 - From outside: both sign-in pages and every file they name answer 200, `/api/health` is `"ok":true`, the test service refuses a stranger, `live.` answers `OK`.
+
+### 2026-12-29 · M02, watched seconds lost when two beacons arrive together · Claude Code
+
+**Changed** — `lib/domain/ranges.ts`: the time between two beacons is never less than none. `lib/domain/ranges.test.ts`: four cases.
+
+**Not done** — Nothing left out.
+
+**Assumptions** — None.
+
+**Open questions** — None new.
+
+**Verification**
+
+- Found by `content.test.ts` (two beacons at the same moment), which failed once in this evening's runs. Each beacon notes its time before it is stored, so two may be stored in the opposite order: 30 seconds watched were then held against 2 × −0.001 + 30 = 29.998 allowed, and all 30 were left out of the student's progress. The new cases fail without the change and pass with it.
+- `npx vitest run --project unit lib/domain/ranges.test.ts` → 21 pass. `content.test.ts` four times at once → 26 pass each time.

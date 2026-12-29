@@ -27,6 +27,10 @@ export function mergeRanges(existing: readonly Range[], incoming: readonly Range
   return { ranges, watchedSec, progressPct };
 }
 
+// Two beacons that arrive together may be stored in the opposite order of their times: then none has passed between them,
+// and never less than none, which would cost the later one some of its slack and so all of what it says.
+const secondsSince = (last: Date, now: Date) => Math.max(0, (now.getTime() - last.getTime()) / 1000);
+
 // New unique seconds may grow at most 2× real time plus 30 s of slack; the first beacon may add 120 s.
 export function acceptVideoBeacon({
   watchedBefore,
@@ -40,7 +44,7 @@ export function acceptVideoBeacon({
   now: Date;
 }) {
   const newSec = Math.max(0, watchedAfter - watchedBefore);
-  const allowedSec = lastBeaconAt ? (2 * (now.getTime() - lastBeaconAt.getTime())) / 1000 + 30 : 120;
+  const allowedSec = lastBeaconAt ? 2 * secondsSince(lastBeaconAt, now) + 30 : 120;
   return { accepted: newSec <= allowedSec, newSec, allowedSec };
 }
 
@@ -54,6 +58,6 @@ export function acceptFocusBeacon({
   lastFocusAt: Date | null;
   now: Date;
 }): boolean {
-  const allowedSec = lastFocusAt ? Math.min(120, (now.getTime() - lastFocusAt.getTime()) / 1000 + 5) : 120;
+  const allowedSec = lastFocusAt ? Math.min(120, secondsSince(lastFocusAt, now) + 5) : 120;
   return focusedSec <= allowedSec;
 }

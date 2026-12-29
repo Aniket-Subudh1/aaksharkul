@@ -55,6 +55,9 @@ describe('acceptVideoBeacon', () => {
     [null, at('10:00:30'), 121, false],
     [at('10:00:00'), at('10:00:30'), 90, true],
     [at('10:00:00'), at('10:00:30'), 91, false],
+    // Stored after one stamped a thousandth of a second later: 30 s of slack, not 29.998.
+    [at('10:00:30.001'), at('10:00:30.000'), 30, true],
+    [at('10:00:30.001'), at('10:00:30.000'), 31, false],
   ])('last beacon %o, now %o, %d new seconds → accepted %s', (lastBeaconAt, now, newSec, accepted) => {
     expect(acceptVideoBeacon({ watchedBefore: 0, watchedAfter: newSec, lastBeaconAt, now })).toMatchObject({
       accepted,
@@ -72,6 +75,8 @@ describe('acceptFocusBeacon', () => {
     [at('10:00:00'), at('10:01:00'), 66, false],
     [at('10:00:00'), at('10:05:00'), 120, true],
     [at('10:00:00'), at('10:05:00'), 121, false],
+    [at('10:00:30.001'), at('10:00:30.000'), 5, true],
+    [at('10:00:30.001'), at('10:00:30.000'), 6, false],
   ])('last beacon %o, now %o, %d focused seconds → accepted %s', (lastFocusAt, now, focusedSec, accepted) => {
     expect(acceptFocusBeacon({ focusedSec, lastFocusAt, now })).toBe(accepted);
   });
