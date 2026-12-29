@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-const extra: { S3_ARCHIVE_CLASS?: string; S3_FORCE_PATH_STYLE?: boolean } = {};
+const extra: { S3_FORCE_PATH_STYLE?: boolean } = {};
 vi.mock('@/lib/env', () => ({
   env: () => ({
     S3_REGION: 'us-east-1',
@@ -16,7 +17,7 @@ vi.mock('@/lib/env', () => ({
   }),
 }));
 
-const { archiveOriginal, presignDownload, presignMany } = await import('./storage');
+const { presignDownload, presignMany } = await import('./storage');
 
 async function dispositionOf(fileName: string) {
   const url = new URL(await presignDownload('lesson-video/a/b/c.mp4', fileName));
@@ -92,24 +93,12 @@ describe('presignMany', () => {
   });
 });
 
-describe('archiveOriginal', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-    delete extra.S3_ARCHIVE_CLASS;
-  });
-
-  it('moves a file to the cheaper class only where the store has one', async () => {
-    const send = vi.spyOn(S3Client.prototype, 'send').mockImplementation(async () => ({}));
-    await archiveOriginal('w/a.mp4');
-    expect(send).not.toHaveBeenCalled();
-    extra.S3_ARCHIVE_CLASS = 'STANDARD_IA';
-    await archiveOriginal('w/a.mp4');
-    expect(send.mock.calls[0][0].input).toEqual({
-      Bucket: 'lms',
-      Key: 'w/a.mp4',
-      CopySource: 'lms/w/a.mp4',
-      StorageClass: 'STANDARD_IA',
-      MetadataDirective: 'COPY',
-    });
+describe('what the store charges for (01 D36)', () => {
+  // A storage class other than the ordinary one is charged by the started million of operations, with nothing included:
+  // six operations cost $9.92 in December 2026. Nothing that speaks to the store may name one.
+  it('names no storage class', () => {
+    for (const file of ['lib/integrations/storage.ts', 'scripts/s3-setup.ts']) {
+      expect(readFileSync(file, 'utf8')).not.toMatch(/StorageClass|STANDARD_IA|LifecycleConfiguration/);
+    }
   });
 });

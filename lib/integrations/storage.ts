@@ -5,7 +5,6 @@ import { stat } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import {
-  CopyObjectCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
   ListObjectsV2Command,
@@ -143,26 +142,6 @@ export async function presignMany(items: { key: string; expiresIn: number }[]): 
     });
   } catch (error) {
     integrationFailure('presignMany', { count: items.length }, error);
-  }
-}
-
-// M22 (VID-08): a video's original is read again only to cut it anew, so it moves to the class that costs less to keep,
-// where the store has one.
-export async function archiveOriginal(key: string): Promise<void> {
-  const { S3_BUCKET: Bucket, S3_ARCHIVE_CLASS: StorageClass } = env();
-  if (!StorageClass) return;
-  try {
-    await s3().send(
-      new CopyObjectCommand({
-        Bucket,
-        Key: key,
-        CopySource: `${Bucket}/${key}`,
-        StorageClass,
-        MetadataDirective: 'COPY',
-      }),
-    );
-  } catch (error) {
-    integrationFailure('archiveOriginal', { key }, error);
   }
 }
 

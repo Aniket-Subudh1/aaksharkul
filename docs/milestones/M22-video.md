@@ -10,7 +10,7 @@
 | Collections | new: `videoPackages`. Changed: `lessons` (`stream` in place of `lowKey` and `transcode`); settings (+ key `video`) |
 | Routes | new: `GET /api/video/[lessonId]/[playlist]` (master and media playlists); `GET /api/video/[lessonId]/picture` (a free preview's picture); `POST /api/video/playing` ("still playing"); `GET /api/mobile/v1/courses/[offeringId]/content/[lessonId]/stream` (the app's start of playback). Changed: `GET /api/files/[...key]`, `GET /api/mobile/v1/courses/[offeringId]/content/[lessonId]`, the lesson page and the content list under `app/(app)/courses/[offeringId]/content/**`, the settings page (M20), the preview modal of M21's course page (`/c/<page>` on a workspace's address). Removed: M21's `GET /api/previews/[lessonId]` (it redirects to an MP4; M21 §7 says "M22 replaces it with its expiring HLS links") |
 | Packages | added: `hls.js` **1.7.5** (Apache-2.0), imported only as `hls.js/light`, on the first press of Play. Reason: desktop Firefox and Edge have no native HLS and desktop Chrome only from version 142, and native HLS gives a page no way to choose a quality (VID-02). It goes into `03-ENGINEERING.md` §1.2 and out of §1.4 in T9's commit |
-| Env vars | `S3_ARCHIVE_CLASS` (optional: `STANDARD_IA` where the store has it, as R2 does; a store without it refuses the class); `WORKER_QUEUES` (optional: the queues a worker serves; all of them without it) |
+| Env vars | `WORKER_QUEUES` (optional: the queues a worker serves; all of them without it) |
 | Components | none added; `video-player` changes (its inventory row in `03-ENGINEERING.md` §6.4 is rewritten in T9); `AutoRefresh` gains one call site |
 
 > **Settled on 28 Dec 2026, before the work started** (`01-PRODUCT.md` D33; the plan the owner approved that day). Where a section below was written before it, this list wins until the task that builds the section corrects it in its own commit:
@@ -22,6 +22,8 @@
 > - **Pictures (VID-10):** already so since M03b and M20: the browser cuts and sizes covers, thumbnails and logos before the upload (`toJpeg` in `components/file-upload.tsx`), a video's frame is made by the worker, and all are served from R2. Nothing is built.
 > - **Where videos are made (§12.4):** not on the main server. Measured on 28 Dec: an hour of an ordinary lecture takes it 1¼ to 1½ hours, and a page's own work beside it takes nearly twice as long. The same job runs on the live-class server, by a setting that says which queues a worker serves.
 > - **Paid access that ended (M21, STO-16) and a lesson hidden by the platform (STO-21)** close playback too.
+
+> **Changed on 29 Dec 2026** (`01-PRODUCT.md` D36). A video's original no longer moves to R2's Infrequent Access class: that class is charged by the started million of operations with nothing included, and six operations cost $9.92. It stays where it was uploaded, in ordinary storage, for as long as a lesson holds it; `archiveOriginal` and `S3_ARCHIVE_CLASS` are gone.
 
 ## 1. Goal
 
@@ -119,7 +121,7 @@ Run in a scratch folder against the installed packages. Nothing in the repositor
 | VID-05 | A workspace setting "Devices at once" (default 2, from 1 to 5); playback sessions in Redis, kept alive by a call every 30 s; a new one stops the oldest (§10.4) |
 | VID-06 | No MP4 of a lesson video reaches anyone: `/api/files` and the app's `/files/url` refuse originals and copies; the app gets a stream URL instead (§8.3, §8.6) |
 | VID-07 | An hourly sweep queues every video whose package is missing or not what the workspace asks for (a lost job, 720p turned on, a new ladder), behind new uploads; nobody does anything (§8.5) |
-| VID-08 | Once its package is ready, each original moves to R2 Infrequent Access and is read again only to package anew (§8.5 step 9) |
+| VID-08 | An original stays where it was uploaded, in ordinary storage, for as long as a lesson holds it, and is read again only to package anew (D36). It goes with the lesson's file (`releaseFiles`, M23) |
 | VID-09 | Pieces come from R2's own address, the nearest there is from Indian lines (§9.2) |
 | VID-11 | Between saves a video that plays asks the database for nothing (§8.3) |
 
@@ -403,9 +405,8 @@ A failed lesson is not taken again; the teacher replaces the file. A new ladder 
 6. Upload every file the lists name (`packageKeys`), eight at a time; one that is missing throws.
 7. Save the `videoPackages` document with the lists and the size.
 8. Every lesson that holds the file becomes `ready` with its heights, and its pages are told (`expireTags`). If none holds it any more, what was made is deleted, files first.
-9. The file has a package of another ladder: `deletePackage` in 12 h, and nothing more, as steps 10 and 11 were done the first time.
-10. `archiveOriginal(fileKey)` (§9.1, VID-08).
-11. A draft's uploader is told it is ready.
+9. The file has a package of another ladder: `deletePackage` in 12 h, and nothing more, as step 10 was done the first time.
+10. A draft's uploader is told it is ready. The original is left as it is (VID-08, D36).
 
 After the last failed try, lessons that still wait become `failed`; one that plays by another ladder keeps playing.
 
@@ -444,7 +445,6 @@ At 10,000 viewers that is about 10,000 ÷ 600 s ≈ **17 web requests a second**
 | Function | Interface | Vendor calls | How it was checked |
 |---|---|---|---|
 | `presignMany(items)` | `(items: { key: string; expiresIn: number }[]) => Promise<string[]>` | One `getSignedUrl` for a file that need not exist. Every other link repeats that signature (AWS Signature Version 4: the same key of the day, the same query) with its own path and `X-Amz-Expires` | `storage.test.ts` holds each link equal to the library's own for the same moment, with the bucket in the path and in the name. The library signing all 600 was two thirds of what a start cost, and the load test failed on it (T11) |
-| `archiveOriginal(key)` | `(key: string) => Promise<void>` | `CopyObjectCommand({ Bucket, Key: key, CopySource: <bucket>/<key>, StorageClass: 'STANDARD_IA', MetadataDirective: 'COPY' })` | R2's storage-class page: "CopyObject: set the `x-amz-storage-class` header to `STANDARD_IA`" (fetched 16 Dec 2026); `STANDARD_IA` exists in the installed `@aws-sdk/client-s3` enums. Proved on R2 on 28 Dec 2026 (`HeadObject` answers `STANDARD_IA`, and the links made before still open it). A local store refused the class (`InvalidStorageClass`), so the class is a setting, `S3_ARCHIVE_CLASS`, and without it nothing is moved |
 | `presignDownload`, `downloadToFile`, `uploadFromFile`, `deleteObjects` | unchanged | | |
 
 Errors become `AppError('INTEGRATION', 'Object storage is unavailable. Try again in a minute.')` as today (`storage.ts:27-30`).
@@ -690,11 +690,11 @@ Indexes: §5.1 and §5.2. Each is checked with `explain()` in T4 and T5.
 | Three renditions at their caps (720p off) | (250 + 450 + 670) kbps = 1,370 kbps × 0.00045 | **0.6165 GB** (upper bound) | $0.0092 | $0.0114 |
 | Four renditions at their caps | (250 + 450 + 670 + 1,400) kbps = 2,770 kbps × 0.00045 | **1.2465 GB** (upper bound) | $0.0187 | $0.0231 |
 | The same, measured on synthetic 1080p | 11.1 MB in 61.5 s × 3,600 / 61.5 | about 0.65 GB | $0.0098 | $0.0120 |
-| Original, in IA | as uploaded (≤ 2 GB a file) | e.g. 1 GB | $0.01 per GB (IA; no 2027 change announced) | $0.01 |
+| Original, in ordinary storage (D36) | as uploaded (≤ 2 GB a file) | e.g. 1 GB | $0.015 | $0.0185 |
 
 The research's model stores "1.5 GB an hour (original plus renditions)" (`video-live-and-hosting-cost.md` §6). At its own bitrates the renditions alone reach 1.25 GB, so with any original the model's storage line is low; measured lecture content sits well below the caps. M26 recomputes the line from real packages (`videoPackages.bytes`, LCH-07).
 
-Writing a package once: 4 init files + 2,400 pieces + 1 poster = 2,405 `PutObject` × $4.50 / 1,000,000 = **$0.0108 an hour of video**. The free 1 million Class A operations a month cover about 415 hours of new video a month. Moving the original to IA is one `CopyObject` (Class A). Packaging again later costs the retrieval, $0.01 a GB. IA's 30-day minimum means a video replaced within a month is billed for the month; at $0.01 a GB that is at most $0.02 for a 2 GB file.
+Writing a package once: 4 init files + 2,400 pieces + 1 poster = 2,405 `PutObject` × $4.50 / 1,000,000 = **$0.0108 an hour of video**. The free 1 million Class A operations a month cover about 415 hours of new video a month. With three qualities it is 1,803, so about 555 hours. Cloudflare charges by the started million: the first operation past what is included costs the whole $4.50. The Infrequent Access class, where originals went until 29 Dec 2026, includes nothing and charges $9 a started million of writes, an automatic move there included (`LifecycleStorageTierTransition`), so the first original moved in a month cost $9. It pays only once the $0.0085 a GB it saves in a month passes that, at over 1,000 GB of originals, and is not used (D36).
 
 ### 12.3 Delivery per learner
 
@@ -741,7 +741,7 @@ Every commit leaves `main` working: the worker and the pages move to `stream` to
 | T0 | The documents | `01-PRODUCT.md`, `02-ARCHITECTURE.md` §3, §6.5, §12, `00-START-HERE.md`, this file | They say what the approved plan says | `M22(docs): bring the video milestone in line with the approved plan` |
 | T1 | The pure rules | `lib/domain/video.ts`, `lib/domain/video.test.ts` | Every vector of §10 passes in `npm run check` | `M22(domain): the ladder, playlists, expiry, device limit and watermark as pure functions` |
 | T2 | Models and schemas | `lib/models/video-package.ts` (new), `lib/models/lesson.ts`, `lib/schemas/{video,jobs,settings,modules,content}.ts`; `02-ARCHITECTURE.md` §11, §12.2; `03-ENGINEERING.md` §4.5, §4.7 | `npm run check`; the collection and indexes are made in the test database | `M22(models): video packages, a lesson's stream state, the video settings key` |
-| T3 | Storage | `lib/integrations/storage.ts` (`presignMany`, `archiveOriginal`) | Both proved on the local store and on real R2 with a throwaway object, then deleted (commands and answers in `PROGRESS.md`) | `M22(storage): presign many pieces at once, keep originals in the cheap class` |
+| T3 | Storage | `lib/integrations/storage.ts` (`presignMany`; `archiveOriginal`, removed with D36) | Both proved on the local store and on real R2 with a throwaway object, then deleted (commands and answers in `PROGRESS.md`) | `M22(storage): presign many pieces at once, keep originals in the cheap class` |
 | T4 | Packaging and the sweep | `worker/jobs/media.ts`, `worker/index.ts` and `lib/env.ts` (`WORKER_QUEUES`), `lib/queue.ts`, `app/(app)/courses/[offeringId]/content/**`, `tests/integration/media-worker.test.ts` | §15.2 worker and sweep cases pass; the Linux comparison and the timing are in `PROGRESS.md`; `explain()` of the sweep uses its index | `M22(worker): package each video as an HLS ladder` |
 | T5 | Playback data | `lib/data/video.ts` (new), `lib/data/content.ts`, `lib/data/store-public.ts`, `lib/auth/tokens.ts`, `tests/integration/video.test.ts` | Access, limit and leak cases pass | `M22(playback): who may play, playback sessions and tickets` |
 | T6 | Routes | `app/api/video/[lessonId]/[playlist]/route.ts`, `app/api/video/playing/route.ts` (new), `infra/caddy.json`, `tests/integration/video-routes.test.ts`; `03-ENGINEERING.md` §4.3, §4.4, §5.3, §5.4; `02-ARCHITECTURE.md` §5.3 | Route cases pass | `M22(routes): playlists by expiring links, and "still playing"` |
@@ -833,7 +833,7 @@ Storage is mocked as in `media-worker.test.ts:14-26`, with `presignMany` returni
 | AC-M22-15 | The app's lesson route gives `file: null` and `stream` for a video; its stream route gives a master URL that works without a cookie for 5 minutes | integration |
 | AC-M22-16 | A video whose job was lost, or made before 720p was turned on, is queued by the next sweep with no teacher action, and a ready one plays meanwhile | integration |
 | AC-M22-17 | A job of the sweep never starts while an upload's job is waiting | integration |
-| AC-M22-18 | The original of a ready lesson is in Infrequent Access (`HeadObject` shows `StorageClass: STANDARD_IA`), and no 480p copy is made | integration; checklist |
+| AC-M22-18 | The original of a ready lesson is where it was uploaded, unchanged, in the store's ordinary class; nothing that speaks to the store names a storage class; no 480p copy is made (D36) | integration; unit; checklist |
 | AC-M22-23 | Between two saves of progress a playing video makes no database read; progress is saved after 30 s, every 2 minutes, on pause, on leaving and at the end | integration; e2e |
 | AC-M22-19 | Every new DAL function and both playlist routes have a two-workspace leak test that passes | `npm run test:integration` |
 | AC-M22-20 | `tests/load/video.js` passes at 300 requests a second with p95 under 800 ms | k6 |
@@ -854,7 +854,7 @@ A person signs each line in `PROGRESS.md`.
 - [ ] Set "Devices at once" to 1 (Settings → Video → Edit). Play on the laptop, then on the phone: the laptop shows "Playing on another device"; "Watch here" takes it back and the phone stops.
 - [ ] As the teacher, the preview plays with the quality menu and without the watermark.
 - [ ] Record the laptop screen while playing; the recording shows the name and phone number.
-- [ ] In the R2 dashboard the original of an uploaded video is Infrequent Access, and the video still plays.
+- [ ] In the R2 dashboard an uploaded video's original and its pieces are in Standard storage, and the video plays.
 - [ ] UX rules on M22's screens (`04-UX.md`): Settings → Video shows "Devices at once: 2 devices" and "720p: Off" as text with **Edit** (UX-01, UX-02); the modal has a number box with "devices" beside it and a check box, each with a label and a hint, no pills (UX-15, UX-16, UX-17); a wrong value shows its message beside the field (UX-19); the only main button is "Save changes" (UX-25); Esc closes it and focus returns to **Edit** (UX-08). In the player, the gear menu lists Speed and Quality choices as rows with a check, never as pill buttons (UX-16), and "Playing on another device" offers the one button "Watch here" (UX-25).
 - [ ] The words on every new notice and label read as plain English to someone who is not technical (UX-32).
 
@@ -872,7 +872,7 @@ A person signs each line in `PROGRESS.md`.
 | Class recordings in paid courses stay downloadable MP4 | Stated in §3.2; Q3 proposes packaging them in M23b |
 | Presigned links fail when a server's clock drifts | NTP on every server (operations); the 10-minute minimum life absorbs small drift |
 | A sweep across workspaces conflicts with M19's rules | It reads only workspace ids, the case `02-ARCHITECTURE.md` §7.4 allows |
-| IA retrieval charges if something still streams originals | Nothing plays originals; only packaging again reads them |
+| Originals are the larger part of what is stored: about 1 GB an hour of a screen recording against 0.2 GB of pieces | Kept on the owner's word (D36): any video can be made again. Infrequent Access is looked at again past about 1,200 GB of originals, where the $0.0085 a GB it saves in a month passes its smallest charge, $9 for the writes and $0.90 for the reads of a month |
 | Learners on a cheap plan hit their daily cap at 720p | Auto stops at 480p on phones; the menu shows data per hour |
 
 ## 19. Open questions

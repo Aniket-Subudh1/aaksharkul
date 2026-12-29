@@ -32,7 +32,6 @@ const Env = z
     S3_FORCE_PATH_STYLE: z.stringbool().default(false),
     // M22 (VID-08): the cheaper class a video's original moves to once its pieces are made, where the store has one (R2
     // does). Without it originals stay as they were stored.
-    S3_ARCHIVE_CLASS: z.enum(['STANDARD_IA']).optional(),
     SMTP_HOST: z.string().min(1),
     SMTP_PORT: z.coerce.number().int().positive(),
     SMTP_SECURE: z.stringbool().default(false),

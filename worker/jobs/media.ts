@@ -9,7 +9,7 @@ import { cacheTags } from '@/lib/cache-tags';
 import { notify } from '@/lib/data/notify';
 import { frameAtSec, frameKeyOf, parseKey } from '@/lib/domain/uploads';
 import { packageArgs, packageKeys, packagePrefix, parseProbe, rungsFor } from '@/lib/domain/video';
-import { archiveOriginal, deleteObjects, downloadToFile, uploadFromFile } from '@/lib/integrations/storage';
+import { deleteObjects, downloadToFile, uploadFromFile } from '@/lib/integrations/storage';
 import { log } from '@/lib/log';
 import { Lesson, type LessonDoc } from '@/lib/models/lesson';
 import { VideoPackage } from '@/lib/models/video-package';
@@ -130,9 +130,9 @@ async function packageLesson(job: PackageLessonJob): Promise<void> {
     await VideoPackage.deleteOne({ fileKey, ladder });
     return;
   }
-  // A video made again was told, and its original moved, the first time.
+  // A video made again was told the first time. Its original stays where it was uploaded, for as long as a lesson holds
+  // it (01 D36): it is what the video is made from again.
   if (await VideoPackage.exists({ fileKey, ladder: { $ne: ladder } })) return queuePackageCleanup(fileKey);
-  await archiveOriginal(fileKey);
   await tellUploader(fileKey, lessons);
 }
 

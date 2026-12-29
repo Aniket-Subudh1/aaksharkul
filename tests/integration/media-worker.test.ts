@@ -25,7 +25,6 @@ import { newId, TEST_WORKSPACE_ID } from '../factories';
 
 const objects = new Map<string, Buffer>();
 const deleted: string[] = [];
-const archived: string[] = [];
 let downloads = 0;
 let onUpload: ((key: string) => Promise<void>) | undefined;
 
@@ -43,9 +42,6 @@ vi.mock('@/lib/integrations/storage', () => ({
   deleteObjects: async (keys: string[]) => {
     deleted.push(...keys);
     for (const key of keys) objects.delete(key);
-  },
-  archiveOriginal: async (key: string) => {
-    archived.push(key);
   },
 }));
 
@@ -126,7 +122,6 @@ beforeAll(async () => {
 beforeEach(() => {
   objects.clear();
   deleted.length = 0;
-  archived.length = 0;
   downloads = 0;
   onUpload = undefined;
 });
@@ -138,9 +133,10 @@ afterAll(async () => {
 });
 
 describe('a video made into pieces (VID-01)', () => {
-  it('cuts a lecture into four qualities of six seconds, keeps a frame, and moves the original away', async () => {
+  it('cuts a lecture into four qualities of six seconds, keeps a frame, and leaves the original as it is', async () => {
     const fileKey = keyOf('lecture');
-    objects.set(fileKey, clip('1280x720', 13));
+    const original = clip('1280x720', 13);
+    objects.set(fileKey, original);
     const lesson = await addLesson(fileKey);
     await make(fileKey, 'v1hd');
 
@@ -168,7 +164,8 @@ describe('a video made into pieces (VID-01)', () => {
     const frameKey = (await lessonOf(lesson._id))?.frameKey ?? '';
     expect(frameKey).toBe(fileKey.replace('.mp4', '-frame.jpg'));
     expect(piece(frameKey).subarray(0, 2).toString('hex')).toBe('ffd8');
-    expect(archived).toEqual([fileKey]);
+    // 01 D36: the original stays, untouched, for as long as a lesson holds it.
+    expect(piece(fileKey)).toEqual(original);
     expect(deleted).toEqual([]);
     // The page is told by the worker beside the site, which alone reaches the marks of its cache.
     const mark = `${TAG_KEY}${cacheTags.content(String(lesson.offeringId))}`;
@@ -232,7 +229,7 @@ describe('what can go wrong', () => {
     await expect(make(fileKey)).rejects.toThrow();
     await vi.waitFor(async () => expect((await lessonOf(lesson._id))?.stream?.status).toBe('failed'));
     expect(objects.has(fileKey)).toBe(true);
-    expect([archived, await packages(fileKey)]).toEqual([[], []]);
+    expect(await packages(fileKey)).toEqual([]);
   });
 
   it('does nothing for a video that was replaced before its turn', async () => {
@@ -252,7 +249,7 @@ describe('what can go wrong', () => {
       if (key.endsWith('.m4s')) await Lesson.updateOne({ _id: lesson._id }, { $set: { fileKey: current } });
     };
     await make(fileKey);
-    expect([piecesOf(fileKey), await packages(fileKey), archived]).toEqual([[], [], []]);
+    expect([piecesOf(fileKey), await packages(fileKey)]).toEqual([[], []]);
     expect((await lessonOf(lesson._id))?.stream?.status).toBe('pending');
   });
 
@@ -264,7 +261,6 @@ describe('what can go wrong', () => {
     await make(fileKey);
     expect(downloads).toBe(0);
     expect((await lessonOf(lesson._id))?.stream).toEqual({ ladder: 'v1', status: 'ready', heights: [240] });
-    expect(archived).toEqual([fileKey]);
   });
 });
 
@@ -351,9 +347,10 @@ describe('the hourly look for videos to make (VID-07)', () => {
       { timeout: 10_000 },
     );
     await setHd(false);
-    // Moved and told once, the first time; the old package goes later, by a job of its own.
+    // Told once, the first time; the old package goes later, by a job of its own, and the original stays for the next
+    // time the video is made.
     await vi.waitFor(async () => expect(await mediaQueue().getDelayedCount()).toBe(1));
-    expect(archived).toEqual([fileKey]);
+    expect(objects.has(fileKey)).toBe(true);
     expect(await Notification.countDocuments({ lessonId: lesson._id })).toBe(1);
 
     const [cleanup] = await mediaQueue().getDelayed();

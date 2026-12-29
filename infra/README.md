@@ -74,7 +74,7 @@ says "deploy" after such a change, do that too, on the server the file belongs t
    `livekit.example.yaml`, its key pair that of `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` in the main server's
    `app.env`, copied from server to server, never printed.
    For the live server to make videos as well, write `/etc/aaksharkul/app.env` there: `MONGODB_URI`, `REDIS_URL` and the
-   `S3_` lines as the main server has them, copied the same way, and `S3_ARCHIVE_CLASS=STANDARD_IA`. The settings
+   `S3_` lines as the main server has them, copied the same way. The settings
    are checked as a whole when the worker starts, so the others `lib/env.ts` requires (`APP_URL`, `SESSION_PASSWORD`,
    `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM`, `LIVEKIT_`) are written too, with made-up values: making a video uses none of
    them, and this server need not hold them. MongoDB Atlas and the queues' Redis must let its address in.
@@ -166,6 +166,20 @@ Amazon SES sends it, by SMTP (`SMTP_*` and `MAIL_FROM` in `app.env`). In its con
 
 What follows a bounce: the person is marked on **People**, and once more than 5 in 100 of a workspace's invitations of the
 day came back, the rest wait until the next day (`lib/data/bounces.ts`), as the service stops an account at 10 in 100.
+
+## What Cloudflare rounds up
+
+Cloudflare charges by the started unit, so one use of some features costs the whole unit for the month. The bill of
+December 2026 was $14.80 for six file operations and one day of a cache:
+
+- **R2, Infrequent Access:** $9.00 a started million of writes and $0.90 of reads, with nothing included. Not used
+  (01 D36): nothing sets a storage class, and no lifecycle rule may move objects there, as that is a charged write too.
+- **Cache Reserve:** $4.50 a started million of writes. Off for every site: the dashboard's Caching → Cache Reserve, which
+  no token here can read.
+- **R2, ordinary storage:** each month 10 GB, 1 million writes and 10 million reads are included; then $0.0185 a started
+  GB, $4.50 and $0.36 a started million. Deleting is free.
+
+Before a paid feature is switched on, read its smallest charge, not its price a million.
 
 ## The alerts
 

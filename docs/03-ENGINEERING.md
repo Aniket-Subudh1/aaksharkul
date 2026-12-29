@@ -902,7 +902,6 @@ One schema, `lib/env.ts`, for the web process, the worker and scripts. A new var
 | `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | yes | | A private bucket; a key that reads and writes only it |
 | `S3_FORCE_PATH_STYLE` | no | `false` | `true` for RustFS |
 | `WORKER_QUEUES` | no | `mail,media,sync,compute` | M22: the queues a worker serves and whose schedulers it registers. The main server: `mail,sync,compute`; the live server's worker: `media` |
-| `S3_ARCHIVE_CLASS` | no | — | M22 (VID-08): `STANDARD_IA`, the class a video's original moves to once its pieces are made. Set where the store has it (R2); without it originals stay as stored |
 | `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM` | yes | | The sending domain needs SPF and DKIM; Mailpit locally |
 | `MAIL_PER_SECOND`; `MAIL_TOPIC_ARN` (M26) | no | 14; none | How many mail jobs a second; the topic bounces come on (`infra/README.md`, "Mail") |
 | `SMTP_SECURE`; `SMTP_USER`, `SMTP_PASSWORD` | no | `false`; none | Mailpit needs no login |
