@@ -18,6 +18,8 @@ export default defineConfig({
           include: ['tests/integration/**/*.test.ts'],
           setupFiles: ['tests/setup.ts'],
           hookTimeout: 120_000,
+          // Making a video or waiting for a job takes more than the usual 5 s on GitHub's machines.
+          testTimeout: 60_000,
           fileParallelism: false,
         },
       },
