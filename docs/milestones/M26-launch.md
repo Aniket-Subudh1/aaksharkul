@@ -163,7 +163,7 @@ One commit each, in this order. The tasks of §14 stay for part 2, less what is 
 | P2 | Done 29 Dec 2026. Packages with known faults replaced | — | A13 |
 | P3 | **Waits with P1.** A file a teacher deletes is kept 30 days under `trash/`, and then removed by a rule of the bucket. No collection and no sweep: this replaces §5's `trashedobjects` and §8.4's `trashObjects` and `emptyTrash`. What must be gone at once (exam photos), or can be made again (a video's pieces), is still deleted | T4 | — |
 | P4 | Done 29 Dec 2026. One address that says what is wrong, for a monitor outside, and the same on the console's Health page | T8, T9 | A6 |
-| P5 | Every handler under `app/api` has its two-workspace case | T13 | A7 |
+| P5 | Done 29 Dec 2026. Every handler under `app/api` has its two-workspace case | T13 | A7 |
 | P6 | Done 29 Dec 2026. The checkout asks whoever pays to say that they are 18 or older | — | — |
 | P7 | Done 29 Dec 2026. A day's uploads of one workspace have a limit, 50 GB (§10.3's day; no storage limit yet) | T2 | A9, in part |
 | P8 | Bounces and complaints from the mail service (§8.8), without a sender record for each workspace | T18 | A15, in part |

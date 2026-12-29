@@ -111,7 +111,7 @@ import { mailQueue } from '@/lib/queue';
 import { CorrectItem } from '@/lib/schemas/assessment';
 import { MODULE_KEYS } from '@/lib/schemas/modules';
 import type { PresetKey } from '@/lib/schemas/permissions';
-import { acrossWorkspaces, setFallbackWorkspace, withWorkspace } from '@/lib/tenancy';
+import { setFallbackWorkspace, withWorkspace } from '@/lib/tenancy';
 import {
   enroll,
   makeAssessment,
@@ -120,6 +120,8 @@ import {
   makeProgram,
   makeUser,
   newId,
+  recordsOf,
+  recordText as text,
   TEST_WORKSPACE_ID,
 } from '../factories';
 import { switchBrowser } from '../next-request';
@@ -1445,22 +1447,6 @@ async function settle(run: () => Promise<unknown>): Promise<unknown> {
     if (refused(error)) return null;
     throw error;
   }
-}
-
-const text = (value: unknown) =>
-  JSON.stringify(value, (_key, v: unknown) => (v instanceof Map ? [...v] : v instanceof Set ? [...v] : v)) ?? '';
-
-// Every record of a workspace, by model: what must not appear in A's answers, and must not change.
-async function recordsOf(workspaceId: string): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  await acrossWorkspaces(async () => {
-    for (const model of Object.values(mongoose.models)) {
-      if (!model.schema.path('workspaceId')) continue;
-      for (const doc of await model.find({ workspaceId }).lean())
-        out.set(String(doc._id), `${model.modelName} ${text(doc)}`);
-    }
-  });
-  return out;
 }
 
 let ctx: Ctx;

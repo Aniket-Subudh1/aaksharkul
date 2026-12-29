@@ -362,7 +362,7 @@ Fixed by hand, because the hooks cannot see them: the `estimatedDocumentCount` c
 
 ### 7.7 Proof
 
-`tests/integration/isolation.test.ts` (M19 T10) makes two workspaces with the same codes, names and e-mails, calls every DAL function as a member of one, and fails if a single record of the other appears; it also checks that a query with no workspace in scope throws. A test fails when a DAL function has no isolation case. M26 runs the suite against the real servers (LCH-01).
+`tests/integration/isolation.test.ts` (M19 T10) makes two workspaces with the same codes, names and e-mails, calls every DAL function as a member of one, and fails if a single record of the other appears; it also checks that a query with no workspace in scope throws. A test fails when a DAL function has no isolation case. M26 runs the suite against the real servers (LCH-01). `tests/integration/isolation-routes.test.ts` (M26 P5) asks the same of every handler under `app/api`, as a student of both workspaces who is signed in at one and names their own records of the other.
 
 ### 7.8 Later, not built
 

@@ -5287,3 +5287,21 @@ Part 1 of the launch, on the plan the owner approved that day.
 **Open questions** — None new. M21 Q8 is settled (D35).
 
 **Verification** — The store's integration tests pass, the tick left out and refused among them. Browser: `store.spec.ts` 13 pass, the parent's journey new, and the UX walk of whoever buys. The checkout looked at on 390 and 1366 px.
+
+### 2026-12-29 · M26/P5 · Claude Code
+
+**Created** — `tests/integration/isolation-routes.test.ts`: every handler under `app/api` (85, in 83 files) has an entry. 48 are called; 37 have a written reason and the test that covers them (before sign-in, a signed webhook, a link that names its own workspace, the account's own).
+
+**Changed** — `tests/factories.ts` (`recordsOf`, shared with `isolation.test.ts`), `tests/integration/isolation.test.ts`, `docs/02-ARCHITECTURE.md` (§7.7), `docs/03-ENGINEERING.md` (§5), `docs/milestones/M26-launch.md` (§3.4), this file. No code of the app: nothing was found to put right.
+
+**Not done** — The nightly probe of the live site (M26 §8.6): it was planned on GitHub, whose checks are not waited for.
+
+**Assumptions** — None.
+
+**Open questions** — None new.
+
+**Verification**
+
+- The caller is a student of both workspaces, signed in at A, who asks for what is theirs in B by its true id. All 48 calls: 404 for what a call names, nothing of B in any answer, and no record of B changed or added. The same calls with A's records are answered, so the refusals mean something.
+- Broken on purpose, each seen to fail: a route that reads across workspaces, and a new route without an entry.
+- Run ten times on its own, 7 s each. Once, while the laptop was busy, its setup did not end within the 60 s it had; it now has the 120 s of the other files.

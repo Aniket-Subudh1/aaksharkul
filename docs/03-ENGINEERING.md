@@ -487,7 +487,7 @@ A meeting invitation is an RFC 5545 `.ics` built by `lib/domain/ics.ts`, one att
 | Secrets | Leaking into the bundle or logs | Server env only, no `NEXT_PUBLIC_`; the bundle scan (§5.6) |
 | Online tests | Cheating | Server-side timing and grading; proctoring when a test turns it on (§5.10) |
 
-From M19: one workspace's data must never reach another; the tenant plugin fails closed and isolation tests cover every DAL function.
+From M19: one workspace's data must never reach another; the tenant plugin fails closed, and isolation tests cover every DAL function (`isolation.test.ts`) and every handler under `app/api` (`isolation-routes.test.ts`, M26): a new one without a case, or a written reason, fails them.
 
 ### 5.2 Data scoping rules
 

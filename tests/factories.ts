@@ -1,4 +1,4 @@
-import { Types, type AnyKeys } from 'mongoose';
+import mongoose, { Types, type AnyKeys } from 'mongoose';
 import { Assessment, type AssessmentDoc } from '@/lib/models/assessment';
 import { Course, type CourseDoc } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -12,6 +12,7 @@ import { loadViewer, signIn, signInAt, type Viewer } from '@/lib/auth/session';
 import { giveIds } from '@/lib/data/student-ids';
 import { workspacesOf } from '@/lib/data/workspaces';
 import type { PresetKey } from '@/lib/schemas/permissions';
+import { acrossWorkspaces } from '@/lib/tenancy';
 import { MAIN_HOST, switchBrowser } from './next-request';
 
 let counter = 0;
@@ -212,4 +213,20 @@ export function form(fields: Record<string, string | string[] | File>): FormData
     for (const v of Array.isArray(value) ? value : [value]) fd.append(key, v);
   }
   return fd;
+}
+
+export const recordText = (value: unknown) =>
+  JSON.stringify(value, (_key, v: unknown) => (v instanceof Map ? [...v] : v instanceof Set ? [...v] : v)) ?? '';
+
+// Every record of a workspace, by model: what must not appear in A's answers, and must not change.
+export async function recordsOf(workspaceId: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  await acrossWorkspaces(async () => {
+    for (const model of Object.values(mongoose.models)) {
+      if (!model.schema.path('workspaceId')) continue;
+      for (const doc of await model.find({ workspaceId }).lean())
+        out.set(String(doc._id), `${model.modelName} ${recordText(doc)}`);
+    }
+  });
+  return out;
 }
