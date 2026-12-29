@@ -43,7 +43,10 @@ import { packPaper } from '@/worker/jobs/pack-paper';
 // finished live classes, and the rows that grow with students follow (notifications, lesson progress, attendance, a
 // fortnight of daily engagement, an audit trail). With `--sessions <n>` it also writes the session cookies of n students
 // spread over every workspace, each for its workspace's address, to tests/load/.sessions.json, which the k6 scripts sign
-// in with. Run it on an empty local database whose name ends in `_load`, and nowhere else. None of this is real data.
+// in with. Run it on an empty local database whose name ends in `_load`. None of this is real data.
+//
+// M26 P10 (§15.4): `--allow-host <host>` lets it fill such a database on another machine, when that is the very host of
+// MONGODB_URI and the database holds nobody yet: the night the live server's own capacity is measured.
 //
 // M20c T8 (EXM-07): `--exam <n>` gives a new test of 200 questions to a group of n students of the University, packs it
 // for the edge, and writes to tests/load/.exam.json what tests/load/exam-start.js needs: the test, its questions, and the
@@ -67,6 +70,7 @@ const { values } = parseArgs({
     opens: { type: 'string' },
     store: { type: 'boolean' },
     batch: { type: 'string' },
+    'allow-host': { type: 'string' },
   },
 });
 const SESSIONS = Number(values.sessions ?? 0);
@@ -97,8 +101,11 @@ const REVIEWS = 3;
 
 const target = new URL(env().MONGODB_URI);
 const name = target.pathname.replace(/^\//, '');
-if (!['localhost', '127.0.0.1'].includes(target.hostname) || !name.endsWith('_load')) {
-  console.error(`Refusing to add load data to ${target.hostname}/${name}: it must be a local database named *_load.`);
+const local = ['localhost', '127.0.0.1'].includes(target.hostname);
+if (!(local || values['allow-host'] === target.hostname) || !name.endsWith('_load')) {
+  console.error(
+    `Refusing to add load data to ${target.hostname}/${name}: it must be a database named *_load, on this machine or on the host that --allow-host names.`,
+  );
   process.exit(1);
 }
 
@@ -380,6 +387,11 @@ async function seedWorkspace(kind: WorkspaceKind, n: number, students: number) {
 }
 
 await db();
+// On another machine it fills an empty database and never adds to one.
+if (!local && (await User.estimatedDocumentCount()) > 0) {
+  console.error(`Refusing to add load data to ${name}: it already holds people.`);
+  process.exit(1);
+}
 const seeded = Boolean(await User.exists({ email: /^load-owner-/ }));
 if (seeded && SESSIONS === 0 && EXAM === 0 && BATCH === 0 && !STORE) {
   console.error('This database already has the load data. Pass --sessions <n>, --exam <n>, --batch <n> or --store.');

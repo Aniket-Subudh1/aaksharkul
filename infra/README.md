@@ -178,6 +178,22 @@ A monitor outside asks three addresses every minute and rings the owner's phone 
 `HEALTH_KEY` is 32 characters or more, made on the main server and kept in `/etc/aaksharkul/app.env`; without it the
 second address answers 404. Each server's worker says every minute that it is there and how full its disk is.
 
+## The load a server holds
+
+Measured in one night, before there are customers and only with the owner's word for that night (M26 P10). The real site's
+processes, database and queues are not touched; it shares the machine, and the run stops by itself when the site takes
+over two seconds to answer.
+
+1. The database is on Flex or higher: Free allows 100 operations a second, and the run would measure that alone.
+2. On the main server, as `lms`, with `app.env` and over it a `MONGODB_URI` whose database is `lms_load`, a `REDIS_URL` and a
+   `REDIS_FAST_URL` of the server's own Redis with a number nothing uses, and no worker: `scripts/sync-indexes.ts`, then
+   `scripts/seed-load.ts --sessions 3000 --allow-host <the database's host>`; it refuses a database that holds anyone.
+3. Two more web processes of the running release with those settings, on ports 3200 and 3201, bound to the inner network.
+4. From the live-class server: `tests/load/step.js` against both, `REAL` the site's `/api/health`; then `pages.js` for ten
+   minutes at two thirds of what it held (`RATE`).
+5. The two processes stopped, the database `lms_load` and that Redis number dropped, `.sessions.json` removed. What was
+   found goes into `docs/PROGRESS.md` and the ladder of `docs/02-ARCHITECTURE.md` §15.4.
+
 ## The database's copies
 
 `/etc/aaksharkul/backup.env`, written by hand (root, readable by the `lms` group), holds `BACKUP_MONGODB_URI` (a

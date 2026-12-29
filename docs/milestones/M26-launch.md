@@ -168,8 +168,8 @@ One commit each, in this order. The tasks of §14 stay for part 2, less what is 
 | P7 | Done 29 Dec 2026. A day's uploads of one workspace have a limit, 50 GB (§10.3's day; no storage limit yet) | T2 | A9, in part |
 | P8 | Done 29 Dec 2026. Bounces and complaints from the mail service (§8.8), without a sender record for each workspace | T18 | A15, in part |
 | P8b | With P8: no list of our own of addresses that bounced (§5's `suppressions`), as the service keeps one and sends them nothing; a workspace's invitations wait for the next day once more than 5 in 100 came back; at most `MAIL_PER_SECOND` mail jobs a second | T18 | A15, in part |
-| P9 | Mail from the platform's own domain | T18 | A15, in part |
-| P10 | The load the live server holds, measured in one night on a database of its own | T14, T19 | A8, A14 |
+| P9 | Its steps are written (`infra/README.md`, "Mail"); it waits for the owner's Amazon and Cloudflare consoles. Mail from the platform's own domain | T18 | A15, in part |
+| P10 | Its tools are ready since 29 Dec 2026 (`tests/load/step.js`, `scripts/seed-load.ts --allow-host`, `infra/README.md`); the night waits for the owner's word and a larger database plan. The load the live server holds, measured in one night on a database of its own | T14, T19 | A8, A14 |
 | P11 | Gate A walked with the owner | T16 | all |
 
 **Why P1 and P3 wait.** The owner, asked on 29 Dec 2026 to switch the copies on: "no need of backup everything in the website is just demo and dummy data". The scripts and the timers are ready (`infra/README.md`, "The database's copies"); a kept file is of use only beside a copy that names it. Both come before the first real customer, and Gate A asks for them.

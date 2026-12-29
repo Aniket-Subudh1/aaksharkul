@@ -36,7 +36,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M23b Large live classes | Not started | Begun when a school wants to pay for live classes (D34) |
 | M24 University pack | Not started | |
 | M25 Own domain and site builder | Not started | |
-| M26 Hardening and launch | In progress: part 1 | Split in two by the owner on 29 Dec 2026 (D35). Part 1, ready to sell (M26 §3.4, P0 to P11), comes before M24. Hosting and the database settled 17 Dec 2026 (its Q1, Q2) |
+| M26 Hardening and launch | In progress: part 1 | Split in two by the owner on 29 Dec 2026 (D35). Part 1, ready to sell (M26 §3.4), comes before M24: P0, P2 and P4 to P8 done that day, not deployed. P1 and P3 (copies) wait for the first real customer, on the owner's word; P9 (mail from our domain) and the monitor for his consoles; P10 (the load night) for his word and a larger database plan; P11 is the walk of Gate A |
 
 ## 3. Open questions
 
@@ -5324,3 +5324,21 @@ Part 1 of the launch, on the plan the owner approved that day.
 - Unit 1,882 pass. Integration, the whole suite in four parts: 1,262 pass. Twice a test failed once: `mobile-api` could not start its database, whose port something else on the laptop had, and passes since; and the test of a bad list found no notice, in the first whole run, beside the unit tests. It has passed 31 times since, alone, under load and in the whole suite, and the cause was not found. What it would mean on the site is that the teacher is not told; the invitations wait all the same.
 - The mail tests that send hundreds took longer than their limit at 14 a second, so the tests run without a pace (`tests/setup.ts`).
 - Browser: `members.spec.ts` and `people.spec.ts` pass; run after `batches.spec.ts` in one database they fail, as its courses push theirs off the first page: an order the suite's parts do not have. People and its panel looked at on 390 and 1366 px. `ux.spec.ts` passes for an admin, the superadmin and the owner of an institute, before the panel's line was given its full width.
+
+### 2026-12-29 · M26/P9 and P10, what could be made ready · Claude Code
+
+**Created** — `tests/load/step.js`: a few more pages a second each minute, each step's times, and the last that kept to the bar; it stops at once when the real site, asked every second, takes over two seconds.
+
+**Changed** — `scripts/seed-load.ts` (`--allow-host`: an empty database named `*_load` on the very host of its address), `infra/README.md` (The load a server holds; Mail was written with P8), `docs/milestones/M26-launch.md` (§3.4), this file (§2).
+
+**Not done** — Nothing was measured on the live server, and no mail has left from `aaksharkul.com`: both wait for the owner.
+
+**Assumptions** — None.
+
+**Open questions** — None new.
+
+**Verification**
+
+- `step.js` on this laptop with two processes and the load database: 10 and 40 pages a second held, 1,200 past the bar and named so. With a stand-in for the real site that answers in 2.4 s it ended after 4 s of the 80 it had.
+- `seed-load.ts` refuses another host without `--allow-host`, one that is not the address's own, and a database not named `*_load`. Its refusal of a remote database that holds people was not tried: there is none to try it on.
+- `npm run build` and `npm run check:bundle` → exit 0, clean.
