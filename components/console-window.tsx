@@ -23,13 +23,14 @@ export function ConsoleWindow({
 }) {
   const router = useRouter();
   const focusBack = useFocusBack(closeHref);
-  const [open, setOpen] = useState(true);
+  // As a side panel: closed only as the page sent it, so the row pressed before the list is back opens.
+  const [closed, setClosed] = useState<ReactNode>(null);
   return (
     <Dialog
-      open={open}
+      open={closed !== children}
       onOpenChange={(next) => {
         if (next) return;
-        setOpen(false);
+        setClosed(children);
         router.replace(closeHref, { scroll: false });
       }}
     >

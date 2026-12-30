@@ -5628,3 +5628,26 @@ The owner saw it in a picture of a workspace's window: the × was not in its pla
 - `npm test` → 1,939 pass (25 new). The whole integration suite, in six parts → 1,308 pass (`structure-setup` 18, `structure` 25, `migrate-m24` 4). Types and lint clean.
 - Browser, on a local build and database: `admin-structure`, `navigation`, `exams`, `marks`, `outcomes` and `home` → 12 pass; `ux` for the admin, who opens the two changed windows → pass. `exams` had failed first, on a file's name that now holds the batch's full name. The other walks of `ux` were not run: their roles do not see these windows.
 - Put right on the way: the suite in parts failed one test a run, a different one each time. `near-redis.test.ts` emptied Redis database 5, where the fourth part's jobs wait; it has a database of its own now.
+
+### 2026-12-30 · M18b, a window opens right after another one closed · Claude Code
+
+Found while M24/T3's browser tests ran side by side: one that opens the same pop-up twice failed once in about twenty runs.
+
+**Changed**
+
+- `components/form-dialog.tsx`: after a save the address is put right at once, and the page is read again when that shows. Done in one moment, the address stayed the pop-up's until the page was back, and the link that opens it, pressed meanwhile, did nothing, then or later.
+- `components/side-panel.tsx`, `components/console-window.tsx`: a panel is closed for the page it was closed on. It kept "closed" as a state of its own, and nearly every page shows its panel in one place: a row pressed before the list was back, the same one too, opened nothing until the page was loaded anew.
+- Tests: `people.spec.ts` (a row pressed right after a panel closed, the next one and the same one), `admin-structure.spec.ts` (the same pop-up again, while the page behind it is held back a second). Documents: `docs/03-ENGINEERING.md` (§6.4), `docs/milestones/M18b-speed.md` (§5), this file.
+
+**Not done** — `projects.spec.ts` fails when it runs after `batches.spec.ts` in one database, as `catalog.spec.ts` does: `batches` leaves a teacher in another workspace. Run them in different parts.
+
+**Assumptions** — None.
+
+**Open questions** — None.
+
+**Verification**
+
+- Both tests fail with the components as they were and pass with these, three runs of three each.
+- Counted in the browser: a save asks for the page once, as before, and the row shows the change as that page arrives.
+- Browser, on a local build and database, in four parts: `people`, `members`, `admin-structure`, `platform`, `home`, `navigation`, `store`, `batches`, `simple-course` → 39 pass; `projects` by itself → 1 pass.
+- `npm test` → 1,975 pass. Types and lint clean.

@@ -20,14 +20,15 @@ export function SidePanel({
 }) {
   const router = useRouter();
   const focusBack = useFocusBack(closeHref);
-  // Closed at once, so it stops holding the cursor while the list loads (the bell's panel may be opening).
-  const [open, setOpen] = useState(true);
+  // Closed at once, so it stops holding the cursor while the list loads (the bell's panel may be opening); and only as
+  // the page sent it: the row pressed before the list is here brings a page of its own, whose panel is open.
+  const [closed, setClosed] = useState<ReactNode>(null);
   return (
     <Sheet
-      open={open}
+      open={closed !== children}
       onOpenChange={(next) => {
         if (next) return;
-        setOpen(false);
+        setClosed(children);
         router.replace(closeHref, { scroll: false });
       }}
     >

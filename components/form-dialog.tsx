@@ -195,7 +195,9 @@ export function FormDialog({
   // goes at that moment and not before: Next drops the page an action brought back when the address changes, or another
   // page is asked for, while it is still on its way to the screen. What was done is said at the foot of the screen.
   const saved = useRef<{ data: unknown } | null>(null);
-  const settle = useEffectEvent(() => {
+  // Whether the page is to be read again as soon as its address no longer names this dialog.
+  const again = useRef(false);
+  const settle = useEffectEvent((leaving: boolean) => {
     const done = saved.current;
     if (!done) return;
     saved.current = null;
@@ -205,22 +207,27 @@ export function FormDialog({
     setOpen(false);
     // Another page takes the place of this dialog's address, so Back does not open the dialog again.
     if (next) return address ? router.replace(next) : router.push(next);
-    if (onOpened || newWindow) {
-      if (address) window.history.replaceState(null, '', address);
-      if (onOpened) onOpened();
-      else router.refresh();
-    } else if (address) {
-      // The page is read again at its own address: part of what an action brings back with its answer was read before
-      // the action wrote (who the viewer is, the workspace's settings), so a setting saved here would show its old value.
-      router.replace(address, { scroll: false });
-    }
+    if (address) window.history.replaceState(null, '', address);
+    if (onOpened) return onOpened();
+    if (!newWindow && !address) return;
+    // The page is read again at its own address: part of what an action brings back with its answer was read before the
+    // action wrote (who the viewer is, the workspace's settings), so a setting saved here would show its old value. Not
+    // in the same moment: React would hold the new address back until the page is here, and the link that opens this
+    // dialog, pressed meanwhile, would change nothing.
+    if (address && !leaving) again.current = true;
+    else router.refresh();
   });
   useEffect(() => {
-    if (!pending) settle();
+    if (!pending) settle(false);
   }, [pending]);
+  useEffect(() => {
+    if (wanted || !again.current) return;
+    again.current = false;
+    router.refresh();
+  }, [wanted, router]);
   // A dialog its page shows only while something is left to finish (a code to type) goes with the page its action
   // brought back: it says what was done as it goes.
-  useEffect(() => () => settle(), []);
+  useEffect(() => () => settle(true), []);
 
   return (
     <Dialog

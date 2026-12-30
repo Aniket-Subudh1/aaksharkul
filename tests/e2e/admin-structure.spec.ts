@@ -140,6 +140,11 @@ test('faculty drops and re-adds a student with a CSV of changes', async ({ page 
     });
     await dialog.getByRole('button', { name: 'Apply changes' }).click();
   };
+  // The window opens again the moment it has closed, while the page behind it is still on its way.
+  await page.route(/\/people(\?|$)/, async (route) => {
+    if (route.request().method() === 'GET') await new Promise((go) => setTimeout(go, 1_000));
+    await route.continue();
+  });
   await upload('rollNo,action\n2501CSE003,drop\n');
   await said(dialog, 'Enrolment updated.');
   await expect(dialog).toBeHidden();

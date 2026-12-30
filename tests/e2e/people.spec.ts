@@ -84,3 +84,32 @@ test('a teacher lists the students with low engagement and opens one to see the 
   await expect(page.getByText('Studied on 1 days; the busiest tenth of the class on 5.')).toBeVisible();
   await expect(page.getByText(/÷ 25 = 10\./)).toBeVisible();
 });
+
+// The list behind a panel is read again as the panel closes; a row pressed meanwhile opens, the same one too.
+test('a row opens its panel right after another one closed', async ({ page }) => {
+  await signInWithPassword(page, 'faculty1@seed.example.test');
+  await page.goto('/courses');
+  await page.getByLabel('Search courses', { exact: true }).fill(COURSE);
+  await page.getByLabel('Search courses', { exact: true }).press('Enter');
+  await page.getByRole('link', { name: COURSE }).click();
+  await page.getByRole('tab', { name: 'People' }).click();
+  const panel = page.getByRole('dialog');
+  const open = (roll: string) =>
+    page
+      .getByRole('row', { name: new RegExp(roll) })
+      .getByRole('link')
+      .first()
+      .click();
+  await open('2501CSE001');
+  await expect(panel).toContainText('2501CSE001');
+  await page.route(/\/people(\?|$)/, async (route) => {
+    await new Promise((go) => setTimeout(go, 1_000));
+    await route.continue();
+  });
+  for (const roll of ['2501CSE002', '2501CSE002']) {
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await open(roll);
+    await expect(panel).toContainText(roll);
+  }
+});
