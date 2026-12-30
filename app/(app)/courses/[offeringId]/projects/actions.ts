@@ -205,7 +205,7 @@ export const saveTask = action({ input: SaveTask, can: 'member', module: 'projec
   if (tell) {
     await notify([input.assigneeId], {
       kind: 'task.assigned',
-      title: `${input.title} — due ${formatDate(fields.dueAt)} (${project.title})`.slice(0, 160),
+      title: `${input.title} — due ${formatDate(fields.dueAt)} (${project.title})`,
       href: pathOf(project.offeringId, project._id),
     });
   }
@@ -306,7 +306,7 @@ export const saveReview = action({ input: SaveReview, can: 'member', module: 'pr
     });
     await notify(project.memberIds.map(String), {
       kind: 'live.scheduled',
-      title: `Project review: ${project.title} — ${formatDateTime(heldOn)}`.slice(0, 160),
+      title: `Project review: ${project.title} — ${formatDateTime(heldOn)}`,
       href: `/courses/${String(project.offeringId)}/live/${String(sessionId)}`,
     });
   }

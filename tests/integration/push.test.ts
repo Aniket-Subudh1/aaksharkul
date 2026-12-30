@@ -10,6 +10,7 @@ import { notify } from '@/lib/data/notify';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 import { Device } from '@/lib/models/device';
+import { Notification } from '@/lib/models/notification';
 import { User } from '@/lib/models/user';
 import { mailQueue, redis } from '@/lib/queue';
 import { startMailWorker } from '@/worker/jobs/mail';
@@ -112,6 +113,17 @@ describe('notify', () => {
       title: 'Results are out',
       data: { href: '/results', kind: 'results.published' },
     });
+  });
+
+  it('cuts a title that names something very long, in the app and on the phone', async () => {
+    const asha = await student();
+    await phone(asha.email);
+    const title = `The course plan for ${'Data Structures '.repeat(12)}is ready`;
+    await notify([asha.id], { kind: 'plan.published', title, href: '/courses' });
+    await vi.waitFor(() => expect(sendPush).toHaveBeenCalled());
+    const sent = sendPush.mock.calls[0]?.[0][0]?.title;
+    expect(sent).toBe(`${title.slice(0, 159)}…`);
+    expect(await Notification.exists({ userId: asha.id, title: sent })).not.toBeNull();
   });
 
   it('stops at a phone that signed out, and at every phone after "Sign out everywhere"', async () => {

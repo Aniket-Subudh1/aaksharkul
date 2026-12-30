@@ -61,7 +61,7 @@ export async function runInvite(job: RunInviteJob, lastTry: boolean): Promise<vo
   const missed = ended.failed > 0 ? ` ${ended.failed.toLocaleString('en-IN')} could not be added.` : '';
   await notify([by], {
     kind: 'students.added',
-    title: `${students(ended.added)} added to ${run.title}.${missed}`.slice(0, 160),
+    title: `${students(ended.added)} added to ${run.title}.${missed}`,
     href: `/courses/${offeringId}/people`,
   });
 }
@@ -168,7 +168,7 @@ async function addGroup(
   const invited = has(made.filter((one) => one.invited).map((one) => one.id));
   await notify(joining.filter((id) => !invited(id)).map(String), {
     kind: 'course.enrolled',
-    title: `You were added to ${title}`.slice(0, 160),
+    title: `You were added to ${title}`,
     href: `/courses/${offeringId}`,
   });
   await queueInternalMarks(offeringId);

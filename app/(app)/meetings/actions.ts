@@ -34,7 +34,7 @@ const href = (id: string) => `/meetings/${id}`;
 
 async function tellMembers(userIds: string[], kind: NotificationKind, title: string, id: string) {
   if (userIds.length === 0) return;
-  await notify(userIds, { kind, title: title.length > 160 ? `${title.slice(0, 159)}…` : title, href: href(id) });
+  await notify(userIds, { kind, title, href: href(id) });
 }
 
 async function sendInvites(job: Omit<Extract<MailJob, { kind: 'meetingInvites' }>, 'kind'>) {

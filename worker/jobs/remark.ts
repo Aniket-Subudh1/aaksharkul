@@ -172,10 +172,6 @@ export async function remark(job: RemarkJob, now: Date): Promise<void> {
   }
   const href = assessmentPath(test.offeringId ? String(test.offeringId) : null, job.assessmentId);
   for (const [words, studentIds] of told) {
-    await notify(studentIds, {
-      kind: 'test.corrected',
-      title: words.length > 160 ? `${words.slice(0, 159)}…` : words,
-      href,
-    });
+    await notify(studentIds, { kind: 'test.corrected', title: words, href });
   }
 }

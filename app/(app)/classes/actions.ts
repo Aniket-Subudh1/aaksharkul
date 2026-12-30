@@ -203,7 +203,7 @@ export const setOfferingStatus = action(
     if (status === 'active' && !offering.plan.publishedAt) {
       await notify(offering.facultyIds.map(String), {
         kind: 'plan.requested',
-        title: `Publish the course plan and calendar for ${offering.title}`.slice(0, 160),
+        title: `Publish the course plan and calendar for ${offering.title}`,
         href: `/courses/${offeringId}/plan`,
       });
     }

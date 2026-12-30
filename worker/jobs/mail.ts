@@ -236,8 +236,7 @@ async function announcementPosted(announcementId: string): Promise<void> {
         opts: { jobId: `mail-ann-${announcementId}-${String(person._id)}` },
       })),
     );
-    const notice = `${course ?? school.name}: ${post.title}`;
-    await notify(fresh.map(String), { kind, title: notice.length > 160 ? `${notice.slice(0, 159)}…` : notice, href });
+    await notify(fresh.map(String), { kind, title: `${course ?? school.name}: ${post.title}`, href });
   }
 }
 
@@ -455,8 +454,7 @@ async function tellOnce<P extends Person>(
       })),
     );
   }
-  const { title } = notice;
-  await notify(fresh, { ...notice, title: title.length > 160 ? `${title.slice(0, 159)}…` : title });
+  await notify(fresh, notice);
 }
 
 // COM-03: an assessment published in a course, to its active students, in the app.

@@ -336,7 +336,7 @@ async function assessmentSweep(now: Date): Promise<void> {
       takers.map(String).filter((id) => !done.has(id)),
       {
         kind: 'assessment.dueSoon',
-        title: title.length > 160 ? `${title.slice(0, 159)}…` : title,
+        title,
         href: assessmentPath(offeringId, String(assessment._id)),
       },
     );
@@ -888,7 +888,7 @@ async function draftBankQuestions(job: DraftQuestionsJob): Promise<void> {
   const tellTeacher = (title: string) =>
     notify([job.requestedBy], {
       kind: 'bank.drafted',
-      title: title.length > 160 ? `${title.slice(0, 159)}…` : title,
+      title,
       href: test
         ? `${assessmentPath(test.offeringId ? String(test.offeringId) : null, String(test._id))}/edit`
         : job.offeringId

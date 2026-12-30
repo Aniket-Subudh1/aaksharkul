@@ -275,7 +275,7 @@ export const addStudents = action(
         joining.map(String).filter((id) => !fresh.has(id)),
         {
           kind: 'course.enrolled',
-          title: `You were added to ${offering.title}`.slice(0, 160),
+          title: `You were added to ${offering.title}`,
           href: `/courses/${offeringId}`,
         },
       );

@@ -818,7 +818,7 @@ export const askQuestion = action({ input: AskQuestion, can: 'member', module: '
     questionId = String(made._id);
   }
   await tellStaff(offeringId, {
-    title: `${viewer.name} asked about ${lesson.title}`.slice(0, 160),
+    title: `${viewer.name} asked about ${lesson.title}`,
     href: questionHref(offeringId, lessonId, questionId),
   });
   refreshPage();
@@ -846,7 +846,7 @@ export const answerQuestion = action(
     if (answered.modifiedCount === 0) throw new AppError('CONFLICT', 'This question has many replies already.');
     await notify([String(question.askedBy)], {
       kind: 'question.answered',
-      title: `${viewer.name} answered your question`.slice(0, 160),
+      title: `${viewer.name} answered your question`,
       href: questionHref(String(question.offeringId), String(question.lessonId), questionId),
     });
     refresh();

@@ -5732,3 +5732,19 @@ Found while M24/T4 was checked: on whatever database `npm run dev` is given, Mon
 
 - On a local database with one class of the release before, as `next dev` connects: before the change the new unique index was built and the release's next such class refused; after it, no index and the class accepted. With two such classes there already, the index could not be built, before the change too, and nothing was refused.
 - `npm test` → 1,989 pass. Types clean.
+
+### 2026-12-30 · M24, a long title is cut in one place · Claude Code
+
+A class's title may have 160 characters and so may a notice's, so a notice that names a class with a long title is longer than its record takes. Ten files cut theirs, in two ways; three notices were not cut, and would have failed: the course plan being ready, the access that is about to end, and the certificate. M24/T4 makes titles longer, as a class is named with its batch.
+
+**Changed** — `lib/data/notify.ts` cuts the title for the bell and for the phone, with "…" at its end, and the senders no longer do: `app/(app)/classes/actions.ts`, `app/(app)/courses/actions.ts`, the content, live and projects actions of a class, `app/(app)/meetings/actions.ts`, `worker/jobs/{compute,mail,remark,run-invite}.ts`. `tests/integration/push.test.ts`: a test with a very long name. Documents: `docs/03-ENGINEERING.md` (§4.6), this file.
+
+**Not done** — None.
+
+**Assumptions** — None.
+
+**Open questions** — None.
+
+**Verification**
+
+- The whole integration suite, in six parts → 1,346 pass (`push` 6). `npm test` → 1,989 pass. Types and lint clean.
