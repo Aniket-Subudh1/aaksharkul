@@ -579,7 +579,7 @@ Research: `video-live-and-hosting-cost.md` §4–§7. Prices are list prices of 
 Decided on 17 Dec 2026 (D25 to D29): the bill falls by serving less from our servers, not by renting cheaper ones.
 
 - **Cloudflare in front:** DNS, TLS, the firewall, the CDN for everything heavy or the same for everyone (§6.5), R2, and the edge service (§12.5). CDN traffic is not charged.
-- **The web and worker processes** on a mainstream host in Mumbai. Today one Vultr server of 2 vCPU and 4 GB, about $24 a month with 5 TB of traffic (a third-party listing, unverified). A second server and a load balancer come before the first paying customer (M26); `infra/` (M19b) makes a server from scripts. DigitalOcean's Bangalore data centre is the alternative of the same kind (Basic 4 vCPU / 8 GiB at $48 with 5,000 GiB of transfer).
+- **The web and worker processes** on a mainstream host in Mumbai. Since 21 Dec 2026 two of Google's `e2-medium` servers, 2 vCPU and 4 GB each, at $29.38 a month (a third-party listing, read 30 Dec 2026): one for the web, the worker and Redis, one for live classes and for preparing videos. Google charges for traffic too, $0.085 to $0.12 a GB by volume. A second web server and a load balancer come before the first paying customer (M26); `infra/` (M19b) makes a server from scripts. DigitalOcean's Bangalore data centre is the alternative of the same kind (Basic 4 vCPU / 8 GiB at $48 with 5,000 GiB of transfer).
 - **Web:** one Node process per core. Measured in M18: about 165 signed-in pages a second per process (about 6 ms of CPU a page), and 300 requests a second at a 36 ms p95 on a laptop against a local database. Since M19 a page costs about 10 ms; M19b cuts it (EDG-07).
 - **Database:** MongoDB Atlas, raised a plan at a time (§15.4).
 - **Redis** on the servers, for the queues.
@@ -618,13 +618,13 @@ The same video and live workload on managed services (Cloudflare Stream, LiveKit
 
 | Line | Today | 1,000 learners | 100,000 | 1,000,000 |
 |---|---|---|---|---|
-| Web and worker servers | $24 | $24–53 | $100–150 | $450–680 |
+| Web and worker servers | $29 | $24–53 | $100–150 | $450–680 |
 | Atlas (§15.4) | $0 | $8–30 | $170–450 | $900–1,850 |
 | Edge service: tests and lesson progress | $0 | $5 | $20–40 | $155–355 |
 | R2 | $0 | $2–4 | $93–188 | $555–1,125 |
 | Video delivery | $0 | $0 | about $35 | about $90 |
 | E-mail and other | — | $2–4 | $60–105 | $500–840 |
-| **Total** | **about $24** | **$40–95** | **$480–970** | **$2,650–4,950** |
+| **Total** | **about $29** | **$40–95** | **$480–970** | **$2,650–4,950** |
 | The research's model, same lines | | about $92 | about $980 | about $5,670 |
 
 - The fixed cost is one small server. It does not fall further while courses, video and the store need a server that is always on; what falls is the cost of each learner and of each test sitting (about Rs 0.0075 with 60 saves, measured in M20c T0, M20c §12).
@@ -632,6 +632,23 @@ The same video and live workload on managed services (Cloudflare Stream, LiveKit
 - The lines no CDN touches are the database's size, stored video and e-mail.
 - **Cloudflare charges by the started unit** (R2's pricing page, read 29 Dec 2026): a started million of operations, a started GB. R2's ordinary storage includes 10 GB, 1 million writes and 10 million reads a month, which is about 555 hours of new video and 16,600 hours watched. Its Infrequent Access class and Cache Reserve include nothing: six operations in the first cost $9.92 in December 2026. Nothing here calls for either (D36; Cache Reserve is a switch in Cloudflare's dashboard, to be kept off), and before any paid feature is switched on its smallest charge is read, not its price a million.
 - Learners' code (M20d) adds no line while nobody codes, because the runner sleeps. A program is about Rs 0.005 and a coding test for 5,000 about $7 (estimates, M20d §12); the $5 plan it needs is the one in the edge service's line.
+
+**Universities with 4 lakh active students** (worked out on 30 Dec 2026, when the owner asked; an estimate). At the research's 120 pages a student a month: 48 million pages, about 185 a second in the busiest hour, about 3,150 database operations a second (17 a page), 11 GB of records and 1.4 TB of page traffic. That is two or three web servers with four cores each and one for background work, with no change to the application. At the prices of that day and Rs 92.5 a dollar it is about Rs 1.5 to 2.9 lakh a month for 3 to 4 lakh, 45 to 75 paise a student, live classes apart. The middle case for 4 lakh:
+
+| Line | Rs a month |
+|---|---|
+| Database | 60,100 |
+| Files stored | 55,000 |
+| Videos watched | 47,600 |
+| Web and worker servers | 25,400 |
+| E-mail | 14,800 |
+| Page traffic | 13,000 |
+| Online tests | 9,700 |
+| Monitoring and copies | 6,900 |
+
+- The pages come from the server (D32), so on a host that charges for traffic they are a line of their own. A student-hour of a live class costs about Rs 1.7 on Google and about Rs 0.8 on a host whose price includes traffic: the live-class server moves before live classes grow.
+- If every student came every day, the servers and the database would be about three times this.
+- Not measured: the live server has never been under load (M26, LCH-02). On a laptop, four web processes answered 320 pages a second for ten minutes with none failed, 95 in 100 within 112 ms (29 Dec 2026).
 
 ### 15.4 The database ladder
 
@@ -642,9 +659,9 @@ MongoDB stays on Atlas (D26). A plan is left when a limit is near, not before.
 | 1 | Now | Free: 0.5 GB, 100 operations a second; our own copy to R2 every six hours (EDG-06) | $0 |
 | 2 | Before the first real customer | Flex: 5 GB, 500 operations a second, one snapshot a day | $8–30, capped |
 | 3 | Before the store takes money or a university locks marks; or Flex at 70 % of either limit | M10, then M20, with restore to any minute | $57–146, plus backup and traffic |
-| 4 | When M30 is needed, about 100,000 learners (estimate) | Decided then: stay, or a database of our own. First, closed terms move to R2 | $394 and up (US prices) |
+| 4 | When M30 is needed, about 100,000 learners (estimate) | Decided then: stay, or a database of our own. First, closed terms move to R2 | $350 and up (US prices) |
 
-On 29 Dec 2026 the live database was on step 1, with 0.1 MB of data. Prices are MongoDB's of 29 Sep 2026; India's were not found. Dedicated plans charge $0.09–0.16 for each GB sent to a server outside the same cloud. A page pulls 3 to 14 KB from the database; compressing it saves about a quarter and costs 15 to 35 % more processor time a page (measured in M19b T1), so it is off, and the lever is fewer and leaner reads.
+On 29 Dec 2026 the live database was on step 1, with 0.1 MB of data. Prices are MongoDB's of 18 Dec 2026, with the rises of January 2027 in them, for the United States; India's were not found. An hour costs $0.48 for M30 and $0.93 for M40 on Google, $0.58 and $1.13 on Amazon. Dedicated plans charge $0.09–0.16 for each GB sent to a server outside the same cloud. A page pulls 3 to 14 KB from the database; compressing it saves about a quarter and costs 15 to 35 % more processor time a page (measured in M19b T1), so it is off, and the lever is fewer and leaner reads.
 
 Atlas counts operations. A page made 16 to 36 of them, 23 on average (measured in M19b T0); after T1's cuts 10 to 29, 17 on average. Seven are shared by every page (the account, the workspace, the membership and its roles; the menu's three). At the research's peak of 460 pages a second for a million learners, Free's 100 a second is about 13,000 learners and Flex's 500 about 64,000 at 17 a page; at 12 a page, Flex is about 90,000. Any burst past the limit waits.
 

@@ -5776,3 +5776,17 @@ Found while the university's screens were drawn on real data. Each one shows in 
 - With this build: every screen of all 13 roles and the new test, in five parts → 14 pass.
 - By hand, on a local copy with 2,408 students and 23 programmes, at 360 and 834 px: Home's numbers stay in their tiles and the catalogue's programme filter takes its half; no page scrolls sideways.
 - `npm test` → 1,989 pass. Types and lint clean.
+
+### 2026-12-30 · Hosting and cost in the documents · Claude Code
+
+The owner asked whether the product can hold 3 to 4 lakh users, and at what cost. The answer was worked out from the documents' own model, the measurements and that day's prices; the documents now hold it.
+
+**Changed** — `docs/02-ARCHITECTURE.md` (§15): the servers are Google's since 21 Dec 2026, not the one before; a part on universities with 4 lakh active students, with the load, the lines of the bill and what was not measured; the database's prices of 18 Dec 2026. This file.
+
+**Not done** — The live server's own limit under load is not known: M26, on a night the owner picks.
+
+**Assumptions** — 120 pages a student a month and 17 database operations a page, as §15.2 and §15.4 have them; Rs 92.5 a dollar.
+
+**Open questions** — None.
+
+**Verification** — The lines add up to the middle of the range given (Rs 2.3 lakh). The prices were read on the vendors' own pages, but the servers', which come from a third-party listing.
