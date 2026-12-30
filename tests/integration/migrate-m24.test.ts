@@ -22,6 +22,7 @@ const [here, there] = [newId(), newId()];
 const [batch, other, theirs] = [newId(), newId(), newId()];
 const [cse, course, term, student, evening] = [newId(), newId(), newId(), newId(), newId()];
 const [classA, classB, run1] = [newId(), newId(), newId()];
+const [untouched, institute, owner, registrar] = [newId(), newId(), newId(), newId()];
 
 beforeAll(async () => {
   const at = new Date();
@@ -45,6 +46,16 @@ beforeAll(async () => {
   await collection('gradeSheets').insertOne({ workspaceId: here, termId: term, studentId: student, batchId: batch });
   await collection('attainments').insertOne({ workspaceId: here, offeringId: classA, batchId: batch });
   await collection('syncruns').insertOne({ workspaceId: here, kind: 'grade_sheets', batchId: batch, termId: term });
+  // `here` and `untouched` are universities, the first with a marking policy someone has changed; the other sells courses.
+  await collection('workspaces').insertMany([
+    { _id: here, name: 'North College', slug: 'north', modules: ['structure', 'live'], ownerId: owner, ...kept },
+    { _id: untouched, name: 'South College', slug: 'south', modules: ['structure', 'live'], ownerId: owner, ...kept },
+    { _id: institute, name: 'Rank Academy', slug: 'rank', modules: ['store', 'batches'], ownerId: owner, ...kept },
+  ]);
+  await collection('settings').insertMany([
+    { workspaceId: here, key: 'evaluation', value: { attendanceMinPct: 80 }, updatedBy: registrar, ...kept },
+    { workspaceId: institute, key: 'lessons', value: { completePct: 80 }, updatedBy: owner, ...kept },
+  ]);
   await collection('offerings').createIndex(
     { courseId: 1, termId: 1, batchId: 1, section: 1 },
     {
@@ -83,6 +94,19 @@ describe('the yearly batches of the release before', () => {
     }
   });
 
+  it('leaves each university the least attendance it had: its own, or the 75 % nobody had changed', async () => {
+    const rules = await collection('settings').find({ key: 'attendanceRule' }).toArray();
+    expect(rules).toHaveLength(2);
+    expect(rules.find((rule) => here.equals(rule.workspaceId))).toMatchObject({
+      value: { minPct: 80 },
+      updatedBy: registrar,
+    });
+    expect(rules.find((rule) => untouched.equals(rule.workspaceId))).toMatchObject({
+      value: { minPct: 75 },
+      updatedBy: owner,
+    });
+  });
+
   it('leaves no index that would see a new class as one of no batch', async () => {
     const offerings = await names('offerings');
     expect(offerings).toContain('courseId_1_termId_1_intakeId_1_section_1_set');
@@ -97,8 +121,11 @@ describe('the yearly batches of the release before', () => {
 
   it('does not come back with the next deploy once someone has taken it off a person', async () => {
     await collection('memberships').updateOne({ userId: student }, { $unset: { intakeId: 1 } });
+    await collection('settings').deleteOne({ workspaceId: untouched, key: 'attendanceRule' });
     await deployStep();
     expect(await collection('memberships').findOne({ userId: student })).not.toHaveProperty('intakeId');
     expect(await collection('intakes').countDocuments()).toBe(3);
+    // A university made after the move has no least attendance until it sets one.
+    expect(await collection('settings').countDocuments({ key: 'attendanceRule' })).toBe(1);
   });
 });

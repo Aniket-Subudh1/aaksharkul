@@ -38,7 +38,8 @@ export function attendancePct(attended: number, held: number): number | null {
 }
 
 // The People tab's "below the minimum" (M03b): with at least one class held, attended under `minPct` of them. Exactly
-// the minimum is enough (3 of 4 at 75 % is not short). Whole numbers, so no rounding decides it.
-export function shortOfAttendance(attended: number, held: number, minPct: number): boolean {
-  return held > 0 && 100 * attended < minPct * held;
+// the minimum is enough (3 of 4 at 75 % is not short). Whole numbers, so no rounding decides it. Nobody is short where
+// no minimum is set (null, M24).
+export function shortOfAttendance(attended: number, held: number, minPct: number | null): boolean {
+  return minPct !== null && held > 0 && 100 * attended < minPct * held;
 }

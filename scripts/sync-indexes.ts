@@ -63,7 +63,7 @@ import { Payout } from '@/lib/models/payout';
 import { PayoutAccount } from '@/lib/models/payout-account';
 import { PlatformSetting } from '@/lib/models/platform-setting';
 import { Review } from '@/lib/models/review';
-import { moveIntakes, OLD_CLASS_INDEXES } from './migrate-m24';
+import { moveToM24, OLD_CLASS_INDEXES } from './migrate-m24';
 
 // Creates collections and declared indexes. Drops only the indexes named below, which no model declares any more, before
 // creating the rest; never any other (no syncIndexes()).
@@ -172,7 +172,7 @@ const models = [
 ];
 
 await db();
-await moveIntakes();
+await moveToM24();
 for (const m of models) {
   await m.createCollection();
   for (const name of retired[m.modelName] ?? []) {

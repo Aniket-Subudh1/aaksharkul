@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanLoginId, contactOf, loginIdAt, parseIdLines } from './student-id';
+import { cleanLoginId, contactOf, loginIdAt, maskApaar, parseIdLines } from './student-id';
 
 // M19 §10.5.
 describe('cleanLoginId', () => {
@@ -58,5 +58,11 @@ describe('parseIdLines (J2 step 5)', () => {
     ['N'.repeat(121), 'Line 1: the name is longer than 120 characters.'],
   ])('names the first line that is wrong: %j', (text, error) => {
     expect(parseIdLines(text)).toEqual({ error });
+  });
+});
+
+describe('maskApaar (M24, UNI-06)', () => {
+  it('leaves the last four digits', () => {
+    expect(maskApaar('123456789012')).toBe('•••• •••• 9012');
   });
 });

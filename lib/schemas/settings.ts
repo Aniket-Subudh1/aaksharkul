@@ -10,12 +10,11 @@ const marks = (fallback: number) =>
     .multipleOf(0.5, 'Use steps of 0.5.')
     .default(fallback);
 
-const percent = (fallback: number) =>
-  z.coerce
-    .number({ error: 'Enter a percentage.' })
-    .min(1, 'Use a percentage from 1 to 100.')
-    .max(100, 'Use a percentage from 1 to 100.')
-    .default(fallback);
+const share = z.coerce
+  .number({ error: 'Enter a percentage.' })
+  .min(1, 'Use a percentage from 1 to 100.')
+  .max(100, 'Use a percentage from 1 to 100.');
+const percent = (fallback: number) => share.default(fallback);
 
 // M09: a level threshold may be 0 (level 1 for any share); the target is 1–100 (`percent`).
 const levelPct = (fallback: number) =>
@@ -116,7 +115,6 @@ export const SETTINGS = {
         theoryAssignment: marks(5),
         theoryAttendance: marks(5),
         theoryEndSem: marks(60),
-        attendanceMinPct: percent(75),
         band1Pct: percent(90),
         band1Marks: marks(5),
         band2Pct: percent(85),
@@ -200,6 +198,18 @@ export const SETTINGS = {
     fieldHelp: {
       liveThresholdPct:
         'A student is present when they were in the class for at least this share of the time from its start to its end. Time in two tabs at once counts once. A teacher can still change any student by hand.',
+    },
+  },
+  attendanceRule: {
+    // M24 (UNI-05): no regulation gives every university one share, so there is none until it sets its own.
+    schema: z.object({
+      minPct: z.preprocess((value) => (value === '' ? null : value), share.nullable()).default(null),
+    }),
+    label: 'Attendance rule',
+    description: 'The least attendance a student needs in the live classes of a course.',
+    fieldHelp: {
+      minPct:
+        'A student below it is shown as short of attendance, to their teacher and to themselves. It changes no mark. Leave it empty for no minimum.',
     },
   },
   codeRunner: {
@@ -457,6 +467,7 @@ export const settingsKey = z.enum([
   'video',
   'evaluation',
   'attendance',
+  'attendanceRule',
   'codeRunner',
   'proctoring',
   'ceTrend',

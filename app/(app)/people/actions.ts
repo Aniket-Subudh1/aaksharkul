@@ -1,14 +1,14 @@
 'use server';
 
 import { refresh } from 'next/cache';
-import mongoose from 'mongoose';
+import mongoose, { type ClientSession } from 'mongoose';
 import { action } from '@/lib/action';
-import { writeAudit } from '@/lib/audit';
+import { writeAudit, writeAudits } from '@/lib/audit';
 import { peopleInScope, requireWhole } from '@/lib/auth/access';
 import { workspaceUrl } from '@/lib/auth/address';
 import { forgetPinTries } from '@/lib/auth/learner-sign-in';
 import { askMove } from '@/lib/auth/move';
-import { viewerHas } from '@/lib/auth/modules';
+import { requireModule, viewerHas } from '@/lib/auth/modules';
 import { verifyPassword } from '@/lib/auth/password';
 import type { Viewer } from '@/lib/auth/session';
 import { queueResetLink } from '@/lib/auth/tokens';
@@ -18,13 +18,25 @@ import { canTeach, makeMembers, presetRoles } from '@/lib/data/members';
 import { enqueueInvitations } from '@/lib/data/notify';
 import { standingPurchase } from '@/lib/data/orders';
 import { passOwnership } from '@/lib/data/ownership';
-import { holdingOf, holdingOfViewer, mayActOn, mayReset, roleOptions, schoolsOfDepartments } from '@/lib/data/people';
-import { giveIds, makeStudents, type GivenId } from '@/lib/data/student-ids';
+import {
+  beyondViewer,
+  DETAIL_FIELDS,
+  holdingOf,
+  holdingOfViewer,
+  mayActOn,
+  mayReset,
+  peopleNamed,
+  placesNamed,
+  roleOptions,
+  schoolsOfDepartments,
+} from '@/lib/data/people';
+import { giveIds, makeStudents, waitingForSlips, type GivenId } from '@/lib/data/student-ids';
 import { db, isDuplicateKey } from '@/lib/db';
 import { formatCsvErrors, parseMembersCsv } from '@/lib/domain/csv';
 import { activeOn, endOfDay, holdsSentence, lastDayOf, needsHeir } from '@/lib/domain/membership';
+import { detailsOf, differing, matchPeople, type PersonDetails, type Places } from '@/lib/domain/people-file';
 import { covers, grantsOf, type Holding } from '@/lib/domain/permissions';
-import { parseIdLines } from '@/lib/domain/student-id';
+import { maskApaar, parseIdLines } from '@/lib/domain/student-id';
 import { istDayKey } from '@/lib/domain/time';
 import { AppError, csvRejected } from '@/lib/errors';
 import { formatDateTime, formatRupees } from '@/lib/format';
@@ -49,6 +61,7 @@ import {
   ImportMembersInput,
   MakeIdsInput,
   MemberRef,
+  PrintSlipsInput,
   RemoveMemberInput,
   SetJoiningInput,
   SetMemberStatusInput,
@@ -77,11 +90,12 @@ function here(viewer: Viewer) {
 
 const counted = (n: number) => `${n.toLocaleString('en-IN')} ${n === 1 ? 'person' : 'people'}`;
 
-// What the modal says when people were added (J2 step 3).
-const addedMessage = (added: number, hadAccounts: number, already: number) =>
+// What the modal says when people were added (J2 step 3); a file may also change those who are here (M24).
+const addedMessage = (added: number, hadAccounts: number, already: number, changed = 0) =>
   [
-    `${counted(added)} added.`,
+    (added > 0 || changed === 0) && `${counted(added)} added.`,
     hadAccounts > 0 && `${hadAccounts.toLocaleString('en-IN')} already had an account.`,
+    changed > 0 && `${counted(changed)} updated.`,
     already > 0 && `${counted(already)} ${already === 1 ? 'was' : 'were'} here already.`,
   ]
     .filter(Boolean)
@@ -233,67 +247,162 @@ export const giveNewPin = action({ input: MemberRef, can: 'members.reset' }, asy
   return sheetOf(viewer, slips);
 });
 
-// J2 step 4: a CSV of e-mails, names and roles; nothing is saved until every row is right. People already here are left
-// as they are.
-export const importMembers = action({ input: ImportMembersInput, can: 'members.manage' }, async ({ file }, viewer) => {
-  requireWhole(viewer, ADDING);
-  const { kind } = here(viewer);
-  const parsed = parseMembersCsv(await file.text(), IMPORT_ROWS[kind]);
-  if (!parsed.ok) throw csvRejected(formatCsvErrors(parsed.errors));
+// M24 (UNI-01): the slips of a batch, or of one of its sections, for those a file brought in without an e-mail: each has
+// an ID and gets a first PIN. The next 200 by roll number; the rest wait for the next time. Two people printing the same
+// section would each hold PINs that the other's replaced, so the later one is refused.
+export const printSlips = action({ input: PrintSlipsInput, can: 'members.reset' }, async (place, viewer) => {
+  await requireModule('structure');
+  requireWhole(viewer, 'print the slips of a whole batch. Open one of your students and give a new PIN instead');
   await db();
-  const [roles, listed] = await Promise.all([
-    Role.find({}, { name: 1, preset: 1, permissions: 1 }).limit(40).lean(),
-    roleOptions(viewer.workspace?.modules ?? []),
+  const [intake, { next, total }] = await Promise.all([
+    Intake.findById(place.intakeId, { name: 1 }).lean(),
+    waitingForSlips(place),
   ]);
-  const byName = new Map(roles.map((r) => [r.name.toLowerCase(), r]));
-  const student = roles.find((r) => r.preset === 'student');
-  const names = listed.filter((r) => r.preset !== 'owner').map((r) => r.name);
-  const errors: { row: number; message: string }[] = [];
-  const rows = parsed.rows.flatMap((row) => {
-    const role = row.role ? byName.get(row.role.toLowerCase()) : student;
-    if (!role || role.preset === 'owner') {
-      errors.push({ row: row.row, message: `'${row.role}' is not a role here. Roles: ${names.join(', ')}.` });
-      return [];
-    }
-    if (needsScope(role)) {
-      errors.push({ row: row.row, message: `'${row.role}': ${SCOPE_LATER}` });
-      return [];
-    }
-    return [{ ...row, role }];
-  });
-  if (errors.length > 0) throw csvRejected(formatCsvErrors(errors));
-  for (const role of new Set(rows.map((r) => r.role))) {
-    await requireCovers(viewer, { permissions: grantsOf([role]), scope: WHOLE }, `the role ${role.name}`);
+  if (!intake) throw new AppError('NOT_FOUND', 'Batch not found.');
+  if (next.length === 0) {
+    throw new AppError('CONFLICT', 'Everyone here has a PIN or signs in by e-mail. For a lost slip, open the student.');
   }
-  const emails = rows.map((r) => r.email);
-  const members = await Membership.find({ email: { $in: emails } }, { email: 1 }).lean();
-  const already = new Set(members.map((m) => m.email));
-  const adding = rows.filter((r) => !already.has(r.email));
-  await countNew(viewer, 'invite-ws', adding.length);
-  const added = await mongoose.connection.transaction(async (session) => {
-    const made = await makeMembers(
-      adding.map(({ email, name, role }) => ({ email, name, roleId: role._id })),
-      viewer.id,
+  const slips = await mongoose.connection.transaction(async (session) => {
+    const waiting = await Membership.countDocuments(
+      { userId: { $in: next }, pinHash: { $exists: false } },
+      { session },
+    );
+    if (waiting < next.length) throw new AppError('CONFLICT', 'Someone else printed these slips just now.');
+    const given = await giveIds(
+      next.map((userId) => ({ userId })),
       session,
     );
     await writeAudit(
       {
         actorId: viewer.id,
-        action: 'member.import',
-        entity: 'workspace',
-        entityId: here(viewer).id,
-        after: { added: adding.length, already: already.size },
+        action: 'member.pins',
+        entity: 'batch',
+        entityId: place.intakeId,
+        after: { section: place.section, loginIds: given.map((slip) => slip.loginId) },
       },
       session,
     );
-    return made;
+    return given;
   });
+  refresh();
+  const more = total - slips.length;
+  return {
+    ...sheetOf(viewer, slips),
+    ...(more > 0 && { message: `The first ${slips.length}. ${counted(more)} more wait for their slips.` }),
+  };
+});
+
+const NO_PLACES: Places = { departments: [], programs: [], intakes: [] };
+// An APAAR id is never in the activity log in full.
+const logged = (details: PersonDetails) =>
+  details.apaarId ? { ...details, apaarId: maskApaar(details.apaarId) } : details;
+// Of what is held, what these changes replace.
+const replaced = (held: PersonDetails, changes: PersonDetails) =>
+  logged(Object.fromEntries(Object.entries(detailsOf(held)).filter(([detail]) => detail in changes)));
+
+// J2 step 4: a CSV of people, their names and roles; nothing is saved until every row is right. M24 (UNI-01): with the
+// academic structure it also says where they belong, a student may have a roll number in place of an e-mail, and what it
+// says of those already here is put right. Their names and roles stay as they are, and no PIN is made: `printSlips`.
+export const importMembers = action({ input: ImportMembersInput, can: 'members.manage' }, async ({ file }, viewer) => {
+  requireWhole(viewer, ADDING);
+  const { kind } = here(viewer);
+  const structure = viewerHas(viewer, 'structure');
+  const { rows: read, errors, unread } = parseMembersCsv(await file.text(), { maxRows: IMPORT_ROWS[kind], structure });
+  if (read.length === 0) throw csvRejected(formatCsvErrors(errors));
+  await db();
+  const [roles, listed, known, places] = await Promise.all([
+    Role.find({}, { name: 1, preset: 1, permissions: 1 }).limit(40).lean(),
+    roleOptions(viewer.workspace?.modules ?? []),
+    peopleNamed(read),
+    structure ? placesNamed() : NO_PLACES,
+  ]);
+  const byName = new Map(roles.map((r) => [r.name.toLowerCase(), r]));
+  const student = roles.find((r) => r.preset === 'student');
+  const names = listed.filter((r) => r.preset !== 'owner').map((r) => r.name);
+  const rows = read.flatMap((row) => {
+    const role = row.role ? byName.get(row.role.toLowerCase()) : student;
+    if (!role || role.preset === 'owner') {
+      errors.push({ row: row.row, message: `'${row.role}' is not a role here. Roles: ${names.join(', ')}.` });
+      return [];
+    }
+    return [{ ...row, given: role, student: role.preset === 'student' }];
+  });
+  const { adding, changing, same, ...matched } = matchPeople(rows, known, places);
+  errors.push(...matched.errors);
+  for (const { row, role, given } of adding) {
+    if (needsScope(given)) errors.push({ row, message: `'${role}': ${SCOPE_LATER}` });
+  }
+  const beyond = await beyondViewer(
+    viewer,
+    changing.map(({ person }) => person),
+  );
+  for (const { row, person } of changing) {
+    if (!beyond.has(person.userId)) continue;
+    const who = person.userId === viewer.id ? 'Someone else has to change you.' : `You cannot change ${person.name}.`;
+    errors.push({ row, message: `${who} Leave this row out.` });
+  }
+  if (errors.length > 0) throw csvRejected(formatCsvErrors(errors.toSorted((a, b) => a.row - b.row)));
+  for (const role of new Set(adding.map((r) => r.given))) {
+    await requireCovers(viewer, { permissions: grantsOf([role]), scope: WHOLE }, `the role ${role.name}`);
+  }
+  const withId = adding.filter((r) => r.loginId).length;
+  await countNew(viewer, 'invite-ws', adding.length - withId);
+  await countNew(viewer, 'ids-ws', withId);
+  const write = async (session: ClientSession) => {
+    const made = await makeMembers(
+      adding.map(({ given, ...person }) => ({ ...person, roleId: given._id })),
+      viewer.id,
+      session,
+    );
+    if (changing.length > 0) {
+      await Membership.bulkWrite(
+        changing.map(({ person, details }) => ({
+          updateOne: { filter: { userId: person.userId }, update: { $set: details } },
+        })),
+        { session },
+      );
+    }
+    await writeAudits(
+      [
+        ...changing.map(({ person, details }) => ({
+          actorId: viewer.id,
+          action: 'member.details',
+          entity: 'user',
+          entityId: person.userId,
+          before: replaced(person, details),
+          after: logged(details),
+        })),
+        {
+          actorId: viewer.id,
+          action: 'member.import',
+          entity: 'workspace',
+          entityId: here(viewer).id,
+          after: { added: adding.length, changed: changing.length, already: same },
+        },
+      ],
+      session,
+    );
+    return made;
+  };
+  const made = await mongoose.connection.transaction(write).catch((error: unknown) => {
+    if (!isDuplicateKey(error)) throw error;
+    throw new AppError(
+      'CONFLICT',
+      'Someone else added or changed one of these people just now. Import the file again.',
+    );
+  });
+  const byEmail = made.filter((_, i) => adding[i].email);
   await enqueueInvitations(
-    added.map((one) => String(one.id)),
+    byEmail.map((one) => String(one.id)),
     viewer.id,
   );
   refresh();
-  return { message: addedMessage(added.length, added.filter((one) => !one.invited).length, already.size) };
+  const notes = [
+    withId > 0 && `${counted(withId)} without an e-mail: print their slips.`,
+    unread.length > 0 && `Not read: ${unread.join(', ')}.`,
+  ].filter(Boolean);
+  const said = addedMessage(adding.length, byEmail.filter((one) => !one.invited).length, same, changing.length);
+  return { message: [said, ...notes].join(' ') };
 });
 
 // J5: a person's roles, and for a Dean or a Head of department the schools or departments they are limited to. M23 (J5):
@@ -361,38 +470,68 @@ export const changeMemberRoles = action(
   },
 );
 
-// J5: what the workspace keeps about a person; each identifier is unique here.
+// J5: what the workspace keeps about a person; each identifier is one person's here. M24: a batch says the programme, and
+// the activity log has what was there before.
 export const changeMemberDetails = action(
   { input: ChangeMemberDetailsInput, can: 'members.manage' },
   async ({ memberId, ...details }, viewer) => {
     await db();
     const member = await changeable(viewer, memberId);
-    const [department, program, intake] = await Promise.all([
-      details.departmentId ? Department.exists({ _id: details.departmentId }) : true,
-      details.programId ? Program.exists({ _id: details.programId }) : true,
-      details.intakeId ? Intake.findById(details.intakeId, { sections: 1 }).lean() : null,
+    const { rollNo, employeeId, apaarId, departmentId, programId, intakeId, section } = details;
+    const own = [
+      ...(rollNo ? [{ rollNo }] : []),
+      ...(employeeId ? [{ employeeId }] : []),
+      ...(apaarId ? [{ apaarId }] : []),
+    ];
+    const [stored, department, program, intake, holder] = await Promise.all([
+      Membership.findById(member._id, DETAIL_FIELDS).lean(),
+      departmentId ? Department.exists({ _id: departmentId }) : true,
+      programId ? Program.exists({ _id: programId }) : true,
+      intakeId ? Intake.findById(intakeId, { name: 1, programId: 1, sections: 1 }).lean() : null,
+      own.length > 0
+        ? Membership.findOne({ userId: { $ne: memberId }, $or: own }, { ...DETAIL_FIELDS, name: 1 }).lean()
+        : null,
     ]);
+    if (!stored) throw new AppError('NOT_FOUND', 'This person is not in this workspace.');
     if (!department) throw invalid({ departmentId: ['Choose a department of this workspace.'] });
     if (!program) throw invalid({ programId: ['Choose a programme of this workspace.'] });
-    if (details.intakeId && !intake) throw invalid({ intakeId: ['Choose a batch of this workspace.'] });
-    if (intake && details.section && !intake.sections.includes(details.section)) {
-      throw invalid({ section: [`${details.section} is not a section of that batch. Add it to the batch first.`] });
+    if (intakeId && !intake) throw invalid({ intakeId: ['Choose a batch of this workspace.'] });
+    if (intake && programId && String(intake.programId) !== programId) {
+      throw invalid({ intakeId: [`${intake.name} is a batch of another programme.`] });
     }
-    const set = Object.fromEntries(Object.entries(details).filter(([, value]) => value !== undefined));
-    const unset = Object.fromEntries(
-      Object.entries(details).flatMap(([key, value]) => (value === undefined ? [[key, 1]] : [])),
-    );
+    if (section && !intake) throw invalid({ section: ['Choose the batch of this section.'] });
+    if (intake && section && !intake.sections.includes(section)) {
+      throw invalid({ section: [`${section} is not a section of that batch. Add it to the batch first.`] });
+    }
+    if (holder) {
+      const theirs = (what: string) => [`${what} is already ${holder.name}'s.`];
+      throw invalid({
+        ...(rollNo && holder.rollNo === rollNo && { rollNo: theirs('This roll number') }),
+        ...(employeeId && holder.employeeId === employeeId && { employeeId: theirs('This employee id') }),
+        ...(apaarId && holder.apaarId === apaarId && { apaarId: theirs('This APAAR id') }),
+      });
+    }
+    const held = detailsOf(stored);
+    const changes = differing(held, detailsOf({ ...details, programId: intake?.programId ?? programId }));
+    if (Object.keys(changes).length === 0) return;
     try {
       await mongoose.connection.transaction(async (session) => {
-        await Membership.updateOne({ _id: member._id }, { $set: set, $unset: unset }, { session });
+        await Membership.updateOne({ _id: member._id }, { $set: changes }, { session });
         await writeAudit(
-          { actorId: viewer.id, action: 'member.details', entity: 'user', entityId: memberId, after: set },
+          {
+            actorId: viewer.id,
+            action: 'member.details',
+            entity: 'user',
+            entityId: memberId,
+            before: replaced(held, changes),
+            after: logged(changes),
+          },
           session,
         );
       });
     } catch (error) {
       if (!isDuplicateKey(error)) throw error;
-      throw new AppError('CONFLICT', 'Someone in this workspace already has that roll number or employee id.');
+      throw new AppError('CONFLICT', 'Someone else was given one of these just now. Try again.');
     }
     refresh();
   },

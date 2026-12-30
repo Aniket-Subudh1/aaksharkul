@@ -178,6 +178,8 @@ describe('to an e-mail that has an account', () => {
 
   it('leaves the old account to its password and its other schools, and hands on the place here', async () => {
     const student = await makeUser({ passwordHash: await hashPassword('correct horse 1'), rollNo: `OLD${Date.now()}` });
+    const apaarId = '210987654321';
+    await Membership.updateOne({ userId: student._id }, { $set: { apaarId } });
     const own = await createWorkspaceFor(
       { id: String(student._id), name: student.name, email: student.email },
       'Their own class',
@@ -196,12 +198,13 @@ describe('to an e-mail that has an account', () => {
     expect((await User.findById(student._id).lean())?.email).toBe(student.email);
     expect(await membershipOf(made._id)).toMatchObject({
       rollNo: student.rollNo,
+      apaarId,
       status: 'active',
       name: student.name,
     });
     const old = await membershipOf(student._id);
     expect(old).toMatchObject({ status: 'suspended', moved: { to: made._id, keep: 'new', finishedAt: null } });
-    expect(old.rollNo).toBeUndefined();
+    expect([old.rollNo, old.apaarId]).toEqual([undefined, undefined]);
     expect(await withWorkspace(own.id, () => Membership.exists({ userId: student._id }))).not.toBeNull();
     const jobs = await computeQueue().getJobs(['delayed', 'waiting']);
     expect(

@@ -204,7 +204,7 @@ export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
   structure: {
     menu: ['/catalog', '/admin', '/admin/departments', '/admin/programs', '/admin/terms', '/admin/offerings'],
     tabs: ['syllabus', 'plan'],
-    settings: [],
+    settings: ['attendanceRule'],
     jobs: [],
   },
   evaluation: {

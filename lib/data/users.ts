@@ -1,6 +1,7 @@
 import 'server-only';
 import { isValidObjectId } from 'mongoose';
 import { writeAudit } from '@/lib/audit';
+import { viewerHas } from '@/lib/auth/modules';
 import { hashPassword, verifyPassword } from '@/lib/auth/password';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
@@ -42,6 +43,14 @@ export async function getPhoneSharing(): Promise<{ ending: string; shared: boole
   ]);
   if (!user?.phone || !membership) return null;
   return { ending: user.phone.slice(-4), shared: membership.phoneShared, school: viewer.workspace.name };
+}
+
+// M24 (UNI-06): the APAAR id this workspace keeps about the viewer, in full: it is their own.
+export async function getOwnApaar(): Promise<string | null> {
+  const viewer = await requireViewer('account');
+  if (!viewerHas(viewer, 'structure')) return null;
+  await db();
+  return (await Membership.findOne({ userId: viewer.id }, { apaarId: 1 }).lean())?.apaarId ?? null;
 }
 
 // The learner's own tick: whether the workspace they are at may see their phone number. Off until they say so.

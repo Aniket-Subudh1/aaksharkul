@@ -2,6 +2,7 @@ import 'server-only';
 import { Types, type ClientSession, type QueryFilter } from 'mongoose';
 import { db } from '@/lib/db';
 import { activeOn, openOn } from '@/lib/domain/membership';
+import type { PersonDetails } from '@/lib/domain/people-file';
 import { permissionsOf } from '@/lib/domain/permissions';
 import type { AssessmentDoc } from '@/lib/models/assessment';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -64,40 +65,69 @@ export async function studentsWithIds(ids: readonly string[]): Promise<Map<strin
   );
 }
 
-export type NewMember = { id: Types.ObjectId; email: string; invited: boolean };
+export type NewMember = { id: Types.ObjectId; invited: boolean };
+export type NewPerson = {
+  // A student without an e-mail has a name and the ID they sign in with instead (M24, UNI-01).
+  email?: string;
+  name?: string;
+  loginId?: string | null;
+  roleId: Types.ObjectId;
+  details?: PersonDetails;
+};
 
-// People into this workspace by e-mail, each with the account they have or one made for them (`invited`), inside the
-// caller's transaction. The caller leaves out whoever is a member already, and has checked the role, its own right to
-// give it and the day's limit; it tells them once they are written (`enqueueInvitations`).
+// People into this workspace, each with the account their e-mail has or one made for them (`invited` when they have to
+// accept it), inside the caller's transaction. The caller leaves out whoever is a member already, and has checked the
+// role, its own right to give it and the day's limit; it tells them once they are written (`enqueueInvitations`).
 export async function makeMembers(
-  people: readonly { email: string; name?: string; roleId: Types.ObjectId }[],
+  people: readonly NewPerson[],
   addedBy: string,
   session: ClientSession,
 ): Promise<NewMember[]> {
   if (people.length === 0) return [];
-  const emails = people.map((person) => person.email);
+  const emails = people.flatMap((person) => person.email ?? []);
   const accounts = await User.find({ email: { $in: emails } }, { email: 1, name: 1 }, { session }).lean();
   const known = new Map(accounts.map((account) => [account.email, account]));
-  const made = people.map(({ email, name, roleId }) => {
-    const account = known.get(email);
+  // Someone a test's link let in is here without a role: they become a full member.
+  const guests = new Set(
+    (
+      await Membership.find(
+        { userId: { $in: accounts.map((account) => account._id) }, candidate: true },
+        { userId: 1 },
+        { session },
+      ).lean()
+    ).map((guest) => String(guest.userId)),
+  );
+  const made = people.map(({ email, name, loginId, roleId, details }) => {
+    const account = email ? known.get(email) : undefined;
     return {
       id: account?._id ?? new Types.ObjectId(),
       // Someone new gives their name when they accept; until then the list shows what comes before the @.
-      name: account?.name ?? (name || email.slice(0, email.indexOf('@'))),
+      name: account?.name ?? (name || (email ?? '').slice(0, email?.indexOf('@'))),
       email,
-      roleIds: [roleId],
-      invited: !account,
+      account: account !== undefined,
+      member: { roleIds: [roleId], addedBy, ...details, ...(loginId && { loginId }) },
     };
   });
   await User.insertMany(
-    made.filter((one) => one.invited).map(({ id, name, email }) => ({ _id: id, name, email, status: 'invited' })),
+    made
+      .filter((one) => !one.account)
+      .map(({ id, name, email }) => ({ _id: id, name, email, status: email ? 'invited' : 'active' })),
     { session },
   );
+  const [joining, staying] = [false, true].map((guest) => made.filter((one) => guests.has(String(one.id)) === guest));
   await Membership.insertMany(
-    made.map(({ id, name, email, roleIds }) => ({ userId: id, name, email, roleIds, addedBy })),
+    joining.map(({ id, name, email, member }) => ({ userId: id, name, email, ...member })),
     { session },
   );
-  return made.map(({ id, email, invited }) => ({ id, email, invited }));
+  if (staying.length > 0) {
+    await Membership.bulkWrite(
+      staying.map(({ id, member }) => ({
+        updateOne: { filter: { userId: id }, update: { $set: { candidate: false, ...member } } },
+      })),
+      { session },
+    );
+  }
+  return made.map(({ id, email, account }) => ({ id, invited: Boolean(email) && !account }));
 }
 
 // M20b (TST-02), M23 (INS-05): what a test or a series is given to without a grant. Everyone means every member with the

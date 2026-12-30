@@ -35,7 +35,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M22b Uploads that go on | In progress: T0 to T4 built and live | Started 29 Dec 2026 on a plan the owner approved that day (D37), and built by the next: a lesson's video in parts, a record of every video file and the sweep of what no lesson took, a phone's HDR film in ordinary colours, and what the videos take and cost on the superadmin's screens. Live on both servers since 30 Dec 2026 (`aa9c038`). Open: the owner's walk of M22b §10 with a real iPhone and a real Android phone |
 | M23 Institutes | In progress: T0 to T14 built and live | Started 28 Dec 2026; the plan approved that day (D34). The server side is complete (T1 to T9); the mock-ups (T10) were approved on 29 Dec 2026; the batch screens (T11), the test and language screens (T12), Profile's reminder setting and the stop page (T13) and the checks with a batch of 20,000 (T14) are done, and every suite passed on this laptop. Live since 29 Dec 2026 (`b8ef579`), with the edge service. Open: the owner's walk of M23 §17 |
 | M23b Large live classes | Not started | Begun when a school wants to pay for live classes (D34) |
-| M24 University pack | In progress | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). T0 to T2 done |
+| M24 University pack | In progress | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). T0 to T3 done |
 | M25 Own domain and site builder | Not started | |
 | M26 Hardening and launch | In progress: part 1 | Split in two by the owner on 29 Dec 2026 (D35). Part 1, ready to sell (M26 §3.4), comes before M24: P0, P2 and P4 to P8 done and live that day (`ac177ce`). P1 and P3 (copies) wait for the first real customer, on the owner's word; P9 (mail from our domain) and the monitor for his consoles; P10 (the load night) for his word and a larger database plan; P11 is the walk of Gate A |
 
@@ -5651,3 +5651,35 @@ Found while M24/T3's browser tests ran side by side: one that opens the same pop
 - Counted in the browser: a save asks for the page once, as before, and the row shows the change as that page arrives.
 - Browser, on a local build and database, in four parts: `people`, `members`, `admin-structure`, `platform`, `home`, `navigation`, `store`, `batches`, `simple-course` → 39 pass; `projects` by itself → 1 pass.
 - `npm test` → 1,975 pass. Types and lint clean.
+
+### 2026-12-30 · M24/T3, people from one file · Claude Code
+
+**Created** — `lib/domain/people-file.ts` and its test (whom a row names among the people here, what changes, and everything wrong with it), `public/samples/people-university.csv`, `tests/integration/people-file.test.ts`.
+
+**Changed**
+
+- **One file for students and teachers** (`app/(app)/people/actions.ts`, `lib/domain/csv.ts`): roll number, programme, batch, section and APAAR id, employee id and department beside the e-mail, name and role it read before. A row needs an e-mail or a roll number. Who is here already keeps their name and role, and the rest is put right. Every wrong row is named in one answer, and nothing is saved until all are right.
+- **Slips a section at a time**: `printSlips` gives the next 200 of a batch or a section, by roll number, their first PIN, and opens the sheet M19 prints.
+- **The APAAR id** on the membership (`lib/models/membership.ts`, `lib/domain/student-id.ts`): nobody else's in the workspace, in full for who manages members and for the student, its last four digits for who may only look and in the activity log.
+- **People by batch and section** (`lib/data/people.ts`).
+- **The least attendance** is a setting of its own, "Attendance rule", none until a university sets one (`lib/schemas/settings.ts`, `lib/domain/attendance.ts`, `lib/data/classroom.ts`). `scripts/migrate-m24.ts` gives every workspace that has the structure now the one in effect.
+- Also: `lib/audit.ts` (`writeAudits`, many entries in one write), `lib/data/members.ts`, `lib/data/student-ids.ts`, `lib/data/users.ts`, `lib/auth/move.ts`, the settings page's forms, and the integration suites that touch them.
+- Documents: M24 (§4 J1, §5.8, §6, §8.6, §10.6, §13, §14, §15), `docs/02-ARCHITECTURE.md` (§3), `docs/03-ENGINEERING.md` (§4.7, §4.8), this file (§2).
+
+**Not done** — The screens for it (the filters, **Print slips**, the columns in the import window, the APAAR id in a person's window and in Profile): T5, after the mock-ups. An imported student is not yet put into classes that exist: T4.
+
+**Assumptions**
+
+- The workspace's least attendance counts for every class at once; until now a class kept the one it was made with, inside its copy of the marking policy.
+- A file never changes a name or a role, since a spelling in it may be worse than the one here, and makes no PIN, since thousands would keep a request too long.
+- An empty cell leaves what is there.
+- Someone added by hand with their roll number as their ID is recognised by it only when the name agrees too: an ID we drew may be another student's roll number.
+
+**Open questions** — None.
+
+**Verification**
+
+- `npm test` → 1,975 pass. The whole integration suite, in six parts → 1,322 pass (`people-file` 11, `migrate-m24` 5). Types and lint clean.
+- On this laptop with a local database: 2,400 new people without an e-mail 279 ms, the same file again 30 ms, all of them into another section 141 ms, 200 slips 583 ms. So both stay in the request.
+- Browser, on a local build and database: `members`, `people`, `batches`, `home`, `admin-structure` and the settings and e-mail journeys of `simple-course` → pass. `ux` was not run again: no screen it walks has changed but one section of Settings.
+- Put right on the way: someone a test's link had let in stayed a guest when added by e-mail, from a file or to a batch; they become a member now.

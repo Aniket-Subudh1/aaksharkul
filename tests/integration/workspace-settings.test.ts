@@ -89,12 +89,30 @@ describe('Settings', () => {
   it('keeps what a modal does not send: a part of the marking policy, the grades without their scale', async () => {
     await signInAs(await makeUser({ presets: ['owner'] }));
     const policy = (await getSettingsPage('evaluation')).value;
-    expect(await saveSettings(form({ key: 'evaluation', attendanceMinPct: '70' }))).toMatchObject({ ok: true });
-    expect((await getSettingsPage('evaluation')).value).toEqual({ ...policy, attendanceMinPct: 70 });
+    expect(await saveSettings(form({ key: 'evaluation', band1Pct: '95' }))).toMatchObject({ ok: true });
+    expect((await getSettingsPage('evaluation')).value).toEqual({ ...policy, band1Pct: 95 });
 
     const grades = (await getSettingsPage('grading')).value;
     expect(await saveSettings(form({ key: 'grading', absentGrade: 'AB' }))).toMatchObject({ ok: true });
     expect((await getSettingsPage('grading')).value).toEqual({ ...grades, absentGrade: 'AB' });
+  });
+
+  it('has no least attendance until one is set, and none again when it is cleared (UNI-05)', async () => {
+    await signInAs(await makeUser({ presets: ['owner'] }));
+    const least = async () => (await getSettingsPage('attendanceRule')).value.minPct;
+    const save = (minPct: string) => saveSettings(form({ key: 'attendanceRule', minPct }));
+    expect(await least()).toBeNull();
+    expect(await save('75')).toMatchObject({ ok: true });
+    expect(await least()).toBe(75);
+    expect(await save('0')).toMatchObject({ fieldErrors: { minPct: ['Use a percentage from 1 to 100.'] } });
+    expect(await save('')).toMatchObject({ ok: true });
+    expect(await least()).toBeNull();
+    expect(await AuditLog.findOne({ entity: 'attendanceRule_settings' }).sort({ _id: -1 }).lean()).toMatchObject({
+      before: { minPct: 75 },
+      after: { minPct: null },
+    });
+    await without('structure');
+    expect(await save('75')).toMatchObject({ code: 'NOT_FOUND' });
   });
 
   it('renames the workspace for whoever keeps its settings, and audits it', async () => {

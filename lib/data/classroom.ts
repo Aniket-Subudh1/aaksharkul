@@ -57,7 +57,6 @@ import { ASSESSMENT_LIMITS } from '@/lib/schemas/assessment';
 import type { EngagementBand, EngagementTrend } from '@/lib/schemas/engagement';
 import { pageSize, RichTextDoc } from '@/lib/schemas/common';
 import { MAX_LESSONS, type LessonKind } from '@/lib/schemas/content';
-import { SETTINGS } from '@/lib/schemas/settings';
 import {
   ENROLMENT_STATUSES,
   MAX_ENROLLMENTS,
@@ -294,10 +293,10 @@ export async function getHomeSummary(): Promise<HomeSummary> {
 async function studentSummary(studentId: string): Promise<NonNullable<HomeSummary['student']>> {
   const active = await Offering.find(
     { _id: { $in: await enrolledOfferingIds(studentId) }, status: 'active' },
-    { courseId: 1, category: 1, evaluation: 1 },
+    { courseId: 1, category: 1 },
   ).lean();
   const offeringId = { $in: active.map((o) => o._id) };
-  const [marked, published, completed, started, courses] = await Promise.all([
+  const [marked, published, completed, started, courses, { minPct }] = await Promise.all([
     Attendance.aggregate<{ _id: Types.ObjectId; attended: number; held: number }>([
       { $match: { offeringId, studentId: new Types.ObjectId(studentId), status: { $in: ['present', 'absent'] } } },
       {
@@ -312,20 +311,15 @@ async function studentSummary(studentId: string): Promise<NonNullable<HomeSummar
     LessonProgress.countDocuments({ offeringId, studentId, completedAt: { $ne: null } }),
     LessonProgress.countDocuments({ offeringId, studentId, completedAt: null }),
     Course.find({ _id: { $in: active.map((o) => o.courseId) } }, { code: 1 }).lean(),
+    getSettings('attendanceRule'),
   ]);
   const codeOf = new Map(courses.map((c) => [String(c._id), c.code]));
   const markedOf = new Map(marked.map((row) => [String(row._id), row]));
-  // Each offering's own copy of the evaluation policy decides its minimum, as on the People tab; a skill
-  // course counts lessons, not live classes (SKL-04), so it has none here.
-  const fallback = active.some((o) => !SETTINGS.evaluation.schema.safeParse(o.evaluation).success)
-    ? (await getSettings('evaluation')).attendanceMinPct
-    : 0;
+  // The minimum is as on the People tab; a skill course counts lessons, not live classes (SKL-04), so it has none.
   const attendance = active
     .flatMap((o) => {
       const row = markedOf.get(String(o._id));
       if (!row) return [];
-      const policy = SETTINGS.evaluation.schema.safeParse(o.evaluation);
-      const minPct = policy.success ? policy.data.attendanceMinPct : fallback;
       return [
         {
           id: String(o._id),
@@ -1055,7 +1049,7 @@ export async function listRoster(offeringId: string, page: number, filter: Roste
   const known = isValidObjectId(offeringId);
   const [access, offering, enrolments] = await Promise.all([
     offeringAccess(viewer, offeringId),
-    known ? Offering.findById(offeringId, { category: 1, evaluation: 1 }).lean() : null,
+    known ? Offering.findById(offeringId, { category: 1 }).lean() : null,
     known
       ? Enrollment.find({ offeringId }, { studentId: 1, status: 1, completedAt: 1, engagement: 1 })
           .limit(MAX_ENROLLMENTS + 1)
@@ -1135,19 +1129,14 @@ export async function listRoster(offeringId: string, page: number, filter: Roste
         },
       ]);
   // M18: the page's groups of figures are independent, so they are read together.
-  const [activity, live, learned] = await Promise.all([
+  const [activity, live, learned, rule] = await Promise.all([
     activityOf(offeringId, studentIds),
     liveRead,
     learnedThisWeek(offeringId),
+    getSettings('attendanceRule'),
   ]);
   const liveById = new Map(live.map((row) => [String(row._id), row]));
-  // The offering's own copy of the evaluation policy decides; one made before it had the field uses today's.
-  const policy = SETTINGS.evaluation.schema.safeParse(offering.evaluation);
-  const minPct = skill
-    ? null
-    : policy.success
-      ? policy.data.attendanceMinPct
-      : (await getSettings('evaluation')).attendanceMinPct;
+  const minPct = skill ? null : rule.minPct;
   const active = enrolments.filter((e) => e.status === 'active');
   return {
     rows: students.flatMap((student) => {

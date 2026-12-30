@@ -50,4 +50,11 @@ describe('shortOfAttendance', () => {
     expect(shortOfAttendance(0, 0, 75)).toBe(false);
     expect(shortOfAttendance(0, 1, 0)).toBe(false);
   });
+
+  it('follows M24 §10.6: 30 of 40 is enough for 75 %, 29 is not, and without a minimum nobody is short', () => {
+    expect(shortOfAttendance(29, 40, 75)).toBe(true);
+    expect(shortOfAttendance(30, 40, 75)).toBe(false);
+    expect(shortOfAttendance(10, 40, null)).toBe(false);
+    expect(shortOfAttendance(0, 40, null)).toBe(false);
+  });
 });

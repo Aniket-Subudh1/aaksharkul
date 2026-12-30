@@ -568,6 +568,9 @@ describe('the roster (M03b T7)', () => {
     await mark(a._id, 3, 1);
     await mark(c._id, 1, 3);
     await signInAs(faculty);
+    // Nobody is short until the university sets a minimum (UNI-05).
+    expect(await listRoster(id, 1)).toMatchObject({ counts: { short: null }, minPct: null });
+    await Setting.create({ key: 'attendanceRule', value: { minPct: 75 }, updatedBy: newId() });
     const all = await listRoster(id, 1);
     expect(all.rows.map((r) => [r.rollNo, r.status])).toEqual([
       [a.rollNo, 'active'],

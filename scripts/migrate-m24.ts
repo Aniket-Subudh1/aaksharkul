@@ -6,7 +6,9 @@ import { Intake } from '@/lib/models/intake';
 import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
+import { Setting } from '@/lib/models/setting';
 import { SyncRun } from '@/lib/models/sync-run';
+import { Workspace } from '@/lib/models/workspace';
 
 // M24 (§13): what exists, copied to its new names. `sync-indexes.ts` calls this first, so every deploy does, while the
 // release before still serves. The old names stay beside the new ones until the next part, so that release can come back.
@@ -18,13 +20,19 @@ export const OLD_CLASS_INDEXES = [
   'courseId_1_termId_1_batchId_1_section_1',
 ];
 
-// A university's yearly batch is an intake: `batches` become `intakes` with the same ids, and what names one by
-// `batchId` names it by `intakeId` too. Each is called by its programme's code and its years (`intakeName`), where someone
-// has said how long the programme takes. Across workspaces, on the driver's own collections: no model has the old names.
-export async function moveIntakes(): Promise<void> {
+// Across workspaces, on the driver's own collections: no model has the old names.
+export async function moveToM24(): Promise<void> {
   await Offering.createCollection();
   const indexes = await Offering.collection.indexes();
   if (!indexes.some(({ name }) => name && OLD_CLASS_INDEXES.includes(name))) return;
+  await moveIntakes();
+  await keepLeastAttendance();
+}
+
+// A university's yearly batch is an intake: `batches` become `intakes` with the same ids, and what names one by
+// `batchId` names it by `intakeId` too. Each is called by its programme's code and its years (`intakeName`), where someone
+// has said how long the programme takes.
+async function moveIntakes(): Promise<void> {
   const batches = await Offering.db.collection('batches').find().toArray();
   if (batches.length > 0) {
     const programs = await Program.collection
@@ -47,4 +55,32 @@ export async function moveIntakes(): Promise<void> {
     );
     log.info('batchId copied to intakeId', { collection: collection.collectionName, records: modifiedCount });
   }
+}
+
+// The least attendance was a part of the marking policy, 75 % unless changed; it is a setting of its own, and none unless
+// set (UNI-05). A university that exists keeps the one in effect, so nobody's flag changes with the release.
+async function keepLeastAttendance(): Promise<void> {
+  const universities = await Workspace.collection
+    .find({ modules: 'structure' }, { projection: { ownerId: 1 } })
+    .toArray();
+  if (universities.length === 0) return;
+  const policies = await Setting.collection
+    .find({ workspaceId: { $in: universities.map(({ _id }) => _id) }, key: 'evaluation' })
+    .toArray();
+  const at = new Date();
+  await Setting.collection.bulkWrite(
+    universities.map(({ _id, ownerId }) => {
+      const policy = policies.find((one) => one.workspaceId.equals(_id));
+      const minPct = policy?.value.attendanceMinPct ?? 75;
+      const kept = { value: { minPct }, updatedBy: policy?.updatedBy ?? ownerId, createdAt: at, updatedAt: at };
+      return {
+        updateOne: {
+          filter: { workspaceId: _id, key: 'attendanceRule' },
+          update: { $setOnInsert: kept },
+          upsert: true,
+        },
+      };
+    }),
+  );
+  log.info('least attendance kept', { workspaces: universities.length });
 }

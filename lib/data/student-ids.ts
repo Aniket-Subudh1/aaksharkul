@@ -5,7 +5,8 @@ import { writeAudit } from '@/lib/audit';
 import { hashPassword } from '@/lib/auth/password';
 import { presetRoles } from '@/lib/data/members';
 import { db, isDuplicateKey } from '@/lib/db';
-import { cleanLoginId, loginIdAt, type IdLine } from '@/lib/domain/student-id';
+import { activeOn } from '@/lib/domain/membership';
+import { cleanLoginId, ID_LINES, loginIdAt, type IdLine } from '@/lib/domain/student-id';
 import { AppError } from '@/lib/errors';
 import { Membership } from '@/lib/models/membership';
 import { User } from '@/lib/models/user';
@@ -61,6 +62,27 @@ async function draw(people: { name: string; id: string | null }[], holders: stri
   ).lean();
   if (clash) throw new AppError('CONFLICT', `The ID ${clash.loginId} is already ${clash.name}'s.`);
   return Promise.all(rows.map(async (row) => ({ ...row, pinHash: await hashPassword(row.pin) })));
+}
+
+// M24 (UNI-01): a batch, or one of its sections.
+export type Place = { intakeId: string; section?: string };
+
+// Who there has an ID and no PIN yet, by roll number: a file brought them in without an e-mail. The next whose slips are
+// printed, and how many they are in all.
+export async function waitingForSlips({ intakeId, section }: Place): Promise<{ next: string[]; total: number }> {
+  await db();
+  const waiting = {
+    intakeId,
+    ...(section && { section }),
+    ...activeOn(new Date()),
+    loginId: { $gt: '' },
+    pinHash: { $exists: false },
+  };
+  const [next, total] = await Promise.all([
+    Membership.find(waiting, { userId: 1 }).sort({ rollNo: 1, _id: 1 }).limit(ID_LINES).lean(),
+    Membership.countDocuments(waiting),
+  ]);
+  return { next: next.map((member) => String(member.userId)), total };
 }
 
 // For people who are members already.

@@ -55,6 +55,11 @@ const SECTIONS: readonly SectionItem[] = [
   setting('lessons', 'lessons', () => <SettingsSection name="lessons" icon="lessons" />),
   setting('video', 'video', () => <SettingsSection name="video" icon="video" />),
   setting('attendance', 'live', () => <SettingsSection name="attendance" icon="live" />),
+  {
+    ...setting('attendanceRule', 'attendance', () => <SettingsSection name="attendanceRule" icon="attendance" />),
+    // Attendance comes from live classes alone.
+    on: (viewer) => viewerHas(viewer, 'structure') && viewerHas(viewer, 'live'),
+  },
   setting('codeRunner', 'code', () => <SettingsSection name="codeRunner" icon="code" />),
   setting('proctoring', 'proctoring', () => <SettingsSection name="proctoring" icon="proctoring" />),
   setting('evaluation', 'evaluation', () => <PolicySection />),

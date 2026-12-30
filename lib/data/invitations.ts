@@ -55,7 +55,7 @@ export async function addMembersByEmail(
   roleId: Types.ObjectId,
 ): Promise<AddedPeople> {
   await db();
-  const members = await Membership.find({ email: { $in: emails } }, { email: 1, userId: 1 }).lean();
+  const members = await Membership.find({ email: { $in: emails }, candidate: false }, { email: 1, userId: 1 }).lean();
   const memberOf = new Map(members.map((m) => [m.email, m.userId]));
   const adding = emails.filter((email) => !memberOf.has(email));
   await countNew(viewer, 'invite-ws', adding.length);

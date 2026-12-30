@@ -53,3 +53,8 @@ export function loginIdAt(n: number): string {
 export function contactOf(person: { email?: string | null; loginId?: string | null }): string {
   return person.email ?? (person.loginId ? `ID ${person.loginId}` : '');
 }
+
+// M24 (UNI-06): an APAAR id where someone may not see all of it, and in the activity log.
+export function maskApaar(id: string): string {
+  return `•••• •••• ${id.slice(-4)}`;
+}

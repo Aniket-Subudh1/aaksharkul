@@ -14,13 +14,20 @@ export type AuditEntry = {
   after?: unknown;
 };
 
-// The entry names the workspace in scope; with none (signing in, setting a password) it belongs to the account. T9: and
-// the superadmin's visit, when it is one. Answers the row's id, which such a visit is known by.
-export async function writeAudit(entry: AuditEntry, session?: ClientSession): Promise<string> {
+// Each entry names the workspace in scope; with none (signing in, setting a password) it belongs to the account. T9: and
+// the superadmin's visit, when it is one.
+export async function writeAudits(entries: readonly AuditEntry[], session?: ClientSession): Promise<string[]> {
   const scope = await scopeOrNull();
   const { workspaceId = null, entryId, support } = scope && scope !== 'across' ? scope : {};
   const by = { ...(entryId && { entryId }), ...((entryId || support) && { support: true }) };
-  const _id = new Types.ObjectId();
-  await AuditLog.create([{ _id, ...entry, ...by, workspaceId, at: new Date() }], { session });
-  return String(_id);
+  const at = new Date();
+  const rows = entries.map((entry) => ({ _id: new Types.ObjectId(), ...entry, ...by, workspaceId, at }));
+  await AuditLog.insertMany(rows, { session });
+  return rows.map((row) => String(row._id));
+}
+
+// One entry; answers the row's id, which the superadmin's visit is known by.
+export async function writeAudit(entry: AuditEntry, session?: ClientSession): Promise<string> {
+  const [id] = await writeAudits([entry], session);
+  return id;
 }

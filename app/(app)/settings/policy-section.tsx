@@ -143,21 +143,6 @@ export async function PolicySection() {
                     </Field>
                   </div>
                 ))}
-                <Field
-                  name="attendanceMinPct"
-                  label="Least attendance"
-                  hint={`A student below this is shown as short of attendance. Recommended: ${page.defaults.attendanceMinPct} %.`}
-                >
-                  <NumberInput
-                    name="attendanceMinPct"
-                    min={1}
-                    max={100}
-                    step="any"
-                    unit="%"
-                    required
-                    defaultValue={p.attendanceMinPct}
-                  />
-                </Field>
               </DialogStep>
             </EditPart>
           }
@@ -166,7 +151,6 @@ export async function PolicySection() {
           <Row label="Marks for attendance">
             {listed(BANDS.map((n) => `${p[`band${n}Marks`]} from ${p[`band${n}Pct`]} %`))}
           </Row>
-          <Row label="Least attendance">{p.attendanceMinPct} %</Row>
         </Part>
         <Part
           title="Practice"

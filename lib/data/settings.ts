@@ -26,6 +26,7 @@ const PARSE: { [K in SettingsKey]: (stored: unknown) => SettingsValue<K> } = {
   video: (stored) => SETTINGS.video.schema.parse(stored ?? {}),
   evaluation: (stored) => SETTINGS.evaluation.schema.parse(stored ?? {}),
   attendance: (stored) => SETTINGS.attendance.schema.parse(stored ?? {}),
+  attendanceRule: (stored) => SETTINGS.attendanceRule.schema.parse(stored ?? {}),
   codeRunner: (stored) => SETTINGS.codeRunner.schema.parse(stored ?? {}),
   proctoring: (stored) => SETTINGS.proctoring.schema.parse(stored ?? {}),
   ceTrend: (stored) => SETTINGS.ceTrend.schema.parse(stored ?? {}),

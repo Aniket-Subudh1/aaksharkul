@@ -53,6 +53,7 @@ const FIELDS = {
   programId: 1,
   intakeId: 1,
   section: 1,
+  apaarId: 1,
   loginId: 1,
 } as const;
 type Member = { userId: Types.ObjectId; roleIds: Types.ObjectId[]; status: string; endsAt?: Date | null };
@@ -195,12 +196,12 @@ export async function confirmMove(school: School, token: string): Promise<{ late
           { _id: member._id },
           {
             $set: { status: 'suspended', moved: { to, email: maskEmail(email), keep, at: new Date(), steps: [] } },
-            $unset: { moveTo: 1, loginId: 1, pinHash: 1, rollNo: 1, employeeId: 1 },
+            $unset: { moveTo: 1, loginId: 1, pinHash: 1, rollNo: 1, employeeId: 1, apaarId: 1 },
           },
           { session },
         );
         // The workspace's details go with them; what the old membership lacks, the new one keeps.
-        const { rollNo, employeeId, departmentId, programId, intakeId, section, loginId } = member;
+        const { rollNo, employeeId, departmentId, programId, intakeId, section, apaarId, loginId } = member;
         const details = {
           rollNo,
           employeeId,
@@ -208,6 +209,7 @@ export async function confirmMove(school: School, token: string): Promise<{ late
           programId,
           intakeId,
           section,
+          apaarId,
           loginId,
           pinHash: pin?.pinHash,
         };

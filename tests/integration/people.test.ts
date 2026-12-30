@@ -236,7 +236,7 @@ describe('changing a person (J5, WSP-14)', () => {
     await signInAs(admin);
     expect(
       await changeMemberDetails(form({ memberId: String(two._id), rollNo: (one.rollNo ?? '').toLowerCase() })),
-    ).toMatchObject({ code: 'CONFLICT' });
+    ).toMatchObject({ fieldErrors: { rollNo: [`This roll number is already ${one.name}'s.`] } });
     expect(await setMemberStatus(form({ memberId: String(two._id), status: 'suspended' }))).toMatchObject({ ok: true });
     expect((await Membership.findOne({ userId: two._id }, { status: 1 }).lean())?.status).toBe('suspended');
     expect(await setMemberStatus(form({ memberId: String(two._id), status: 'active' }))).toMatchObject({ ok: true });

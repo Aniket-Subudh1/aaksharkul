@@ -15,35 +15,113 @@ import {
 
 // M19 T8 (J2 step 4).
 describe('parseMembersCsv', () => {
-  it('reads e-mails with an optional name and role; headers are case-insensitive', () => {
+  it('reads e-mails with an optional name and role, and says which columns it did not read', () => {
     expect(
-      parseMembersCsv(['EMAIL, Name ,Role', 'Meera@Example.com,Meera Das,Student', 'ravi@example.com,,'].join('\n')),
+      parseMembersCsv(
+        ['E-MAIL, Name ,Role,Roll No.', 'Meera@Example.com,Meera Das,Student,7', 'ravi@example.com,,,'].join('\n'),
+      ),
     ).toEqual({
-      ok: true,
       rows: [
         { email: 'meera@example.com', name: 'Meera Das', role: 'Student', row: 1 },
         { email: 'ravi@example.com', name: '', role: '', row: 2 },
       ],
+      errors: [],
+      unread: ['Roll No.'],
     });
   });
 
-  it('needs the email column, and names each wrong row', () => {
+  it('needs the email column, names each wrong row and keeps the others', () => {
     expect(parseMembersCsv('name,role\nMeera,Student')).toEqual({
-      ok: false,
+      rows: [],
       errors: [{ row: 0, message: 'Missing column "email".' }],
+      unread: [],
     });
     expect(parseMembersCsv('email\nnot-an-address\na@example.com\nA@example.com')).toEqual({
-      ok: false,
+      rows: [{ email: 'a@example.com', name: '', role: '', row: 2 }],
       errors: [
         { row: 1, message: 'Enter a valid email address.' },
         { row: 3, message: 'The e-mail "a@example.com" already appears in row 2.' },
       ],
+      unread: [],
     });
   });
 
   it('keeps to the limit it is given', () => {
     const rows = Array.from({ length: 3 }, (_, i) => `p${i}@example.com`);
-    expect(parseMembersCsv(['email', ...rows].join('\n'), 2)).toMatchObject({ ok: false });
+    expect(parseMembersCsv(['email', ...rows].join('\n'), { maxRows: 2 })).toEqual({
+      rows: [],
+      errors: [{ row: 0, message: 'The file has more than 2 rows. Split it into smaller files.' }],
+      unread: [],
+    });
+  });
+
+  // M24 (UNI-01, UNI-06).
+  describe('where there is an academic structure', () => {
+    const read = (text: string) => parseMembersCsv(text, { structure: true });
+
+    it('reads where people belong, under the names a college’s own list has', () => {
+      expect(
+        read(
+          [
+            'Roll Number,Name,Email ID,Program,Batch,Section,APAAR ID,DOB',
+            '26cs001,Asha Rao,,btcse,2026,a,1234 5678 9012,2008-01-09',
+          ].join('\n'),
+        ),
+      ).toEqual({
+        errors: [],
+        rows: [
+          {
+            row: 1,
+            name: 'Asha Rao',
+            role: '',
+            rollNo: '26CS001',
+            programme: 'BTCSE',
+            batch: '2026',
+            section: 'A',
+            apaarId: '123456789012',
+          },
+        ],
+        unread: ['DOB'],
+      });
+    });
+
+    it('needs an e-mail or a roll number, as a column and in every row', () => {
+      expect(read('name,batch\nAsha,2026')).toEqual({
+        ...{ rows: [], unread: [] },
+        errors: [{ row: 0, message: 'Missing column "email" or "rollno".' }],
+      });
+      expect(read('email,rollno,name\n,,Asha')).toEqual({
+        ...{ rows: [], unread: [] },
+        errors: [{ row: 1, message: 'Give an e-mail or a roll number.' }],
+      });
+    });
+
+    it.each([
+      [
+        '2.10301E+11,',
+        'The spreadsheet has shortened the roll number. Make that column text there and save the file again.',
+      ],
+      [
+        '26CS001,1.23457E+11',
+        'The spreadsheet has shortened the APAAR id. Make that column text there and save the file again.',
+      ],
+      ['26CS001,12345678901', 'An APAAR id has 12 digits.'],
+      ['26CS001,ABCD12345678', 'An APAAR id has 12 digits.'],
+    ])('refuses %s', (cells, message) => {
+      expect(read(`rollno,apaar\n${cells}`)).toEqual({ rows: [], errors: [{ row: 1, message }], unread: [] });
+    });
+
+    it('refuses a number that two rows have', () => {
+      expect(read('email,rollno,apaar\na@example.com,R1,123456789012\nb@example.com,r1,1234-5678-9012')).toMatchObject({
+        rows: [{ row: 1 }],
+        errors: [
+          {
+            row: 2,
+            message: 'Roll number "R1" already appears in row 1. APAAR id "123456789012" already appears in row 1.',
+          },
+        ],
+      });
+    });
   });
 });
 
@@ -317,7 +395,14 @@ describe('checkEndSemRow', () => {
 // Each import's "Download sample CSV" (public/samples) is accepted by the parser it is for.
 describe('sample files', () => {
   it.each([
-    ['people.csv', parseMembersCsv],
+    ['people.csv', false],
+    ['people-university.csv', true],
+  ])('%s', (name, structure) => {
+    const text = readFileSync(`public/samples/${name}`, 'utf8');
+    expect(parseMembersCsv(text, { structure })).toMatchObject({ rows: [{ row: 1 }, {}, {}], errors: [], unread: [] });
+  });
+
+  it.each([
     ['enrolment-changes.csv', parseEnrollmentCsv],
     ['question-bank.csv', parseBankCsv],
     ['my-question-bank.csv', parseBankCsv],

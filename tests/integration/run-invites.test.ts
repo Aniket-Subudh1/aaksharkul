@@ -210,6 +210,15 @@ describe('a list of students (J3)', () => {
     expect(await studying(run)).toBe(1);
   });
 
+  it('makes a student of someone a test’s link had let in', async () => {
+    const run = await batch();
+    const guest = await makeUser({ candidate: true, email: email('guest') });
+    const { invite } = await sent(run, [guest.email]);
+    expect(invite).toMatchObject({ added: 1, invited: 0, failed: 0 });
+    const member = await Membership.findOne({ userId: guest._id }, { candidate: 1, roleIds: 1 }).lean();
+    expect([member?.candidate, member?.roleIds.length]).toEqual([false, 1]);
+  });
+
   it('keeps the first 200 rows that failed and counts them all', async () => {
     const run = await batch();
     const { invite } = await sent(

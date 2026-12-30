@@ -91,7 +91,7 @@ async function addGroup(
   const accountIds = found.flatMap((one) => one.account ?? []);
   const [closed, members] = await Promise.all([
     User.find({ _id: { $in: accountIds }, status: 'disabled' }, { _id: 1 }).lean(),
-    Membership.distinct('userId', { userId: { $in: accountIds } }),
+    Membership.distinct('userId', { userId: { $in: accountIds }, candidate: false }),
   ]);
   const has = (ids: Types.ObjectId[]) => {
     const all = new Set(ids.map(String));

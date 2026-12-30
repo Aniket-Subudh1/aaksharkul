@@ -123,7 +123,7 @@ Typed entries are counted as in 01 §9 rule 8: a field a person types or chooses
    3. Batches and sections · **Add batches**
    4. Terms · **Add terms**
    5. Courses · **Add courses**
-   6. Students · **Import students**
+   6. People · **Import people**
    (Students sign in at the university's address, `<slug>.<our domain>`, shown under the checklist with **Copy**. Only the people imported can join: a University starts with `joining: 'added'`, M19 LRN-05.)
    7. Classes for this term · **Create classes**
    With `evaluation` on, a step 8 "Marking policy · Not confirmed yet" · **Check the marking policy**.
@@ -132,7 +132,8 @@ Typed entries are counted as in 01 §9 rule 8: a field a person types or chooses
 5. **Add batches**: text area **Batches** (1): "One per line: programme code, year it starts, sections." (`BTCSE, 2026, A B C`). Each batch is named from its programme and its years ("BTCSE 2026–30"), here and in every list, so no list needs the programme beside it. A batch that is here gains the sections it does not have and never loses one. Button **Add batches**.
 6. **Add terms**: text area **Terms** (1): "One per line: code, name, first day, last day." (`2026-ODD, Odd semester 2026, 15-07-2026, 10-12-2026`). Dates as 15-07-2026, 15/07/2026 or 2026-07-15. A term is current from its first day to its last, and two may overlap. Button **Add terms**.
 7. **Add courses**: text area **Courses** (1): "One per line: code, title, credits as theory-practical-project, programme code, semester, and a basket if students choose from one." (`CSE2101, Data Structures, 3-1-0, BTCSE, 3`). A course the catalogue has is added to the programme as it is there: a line with another title or other credits is wrong, as it may name the wrong course. A new code makes the course. A new basket is one students choose from. Button **Add courses**.
-8. **Import students** opens M19's **Import from a file** modal with this workspace's columns listed: "email, name, role, rollno, programme, batch, section, apaar (optional). Teachers: employeeid, department." (1 file). Errors stay in the modal, one per row: "Row 14: batch 2027 of BTCSE does not exist. Add it under Batches first." A row without an e-mail gets its roll number as the ID it signs in with and a PIN, and the sheet of slips is printed at the end (M19 J10); a row with one signs in with a code.
+8. **Import people** opens M19's **Import from a file** modal with this workspace's columns listed: roll number, name, e-mail, role, programme, batch, section and APAAR id for students, employee id and department for teachers (1 file). Only an e-mail or a roll number is needed, and a column's name is read however it is written ("Roll No."). A batch is its year with the programme, or its name. Nothing is saved until every row is right, and one try names every wrong row, in the modal: "Row 14: Batch 2027 of BTCSE does not exist. Add it under Batches first." Someone here already, by e-mail or by roll number, keeps their name and role, and their row puts the rest right; an empty cell leaves what they have. Success: "598 people added. 600 people without an e-mail: print their slips. Not read: Phone."
+   A student with an e-mail signs in with a code. One without signs in with the roll number and a PIN, which the file does not make: **Print slips** on People, for a batch or one of its sections, gives each their first PIN, 200 at a time by roll number (M19 J10). Printed once, a slip that is lost is replaced on the student's own panel.
 9. **Create classes** opens "New classes" (§7, S6): **Batch** (1), then **Term** (2), **Courses** (3, ticked from the batch's programme), **Sections** (4, all ticked). Button **Create classes**. Success: "12 classes created; 720 students enrolled."
 10. **Check the marking policy** opens the full-screen editor (J2). Saving it ticks the step.
 11. When every step is done the checklist folds to one line, "Setup done", with **Show steps**.
@@ -276,7 +277,7 @@ Rules: at most one `attendance` part per component; `reviews` only in `project`.
 
 ### 5.8 Other changes
 
-- `memberships` (M19): `intakeId` (was `batchId`; `scope.batchIds` keeps institute runs, M23 §19 Q7); `apaarId` String of exactly 12 digits, optional; index `{ workspaceId, apaarId }` unique partial on string (no two students with one id).
+- `memberships` (M19): `intakeId` (was `batchId`; `scope.batchIds` keeps institute runs, M23 §19 Q7); `apaarId` String of exactly 12 digits, optional; index `{ workspaceId, apaarId }` unique among the set ones (no two students with one id). It moves with a student to another account (M19 §8.11).
 - `offerings.evaluation`: the `Policy` above (copied at creation, as today). `intakeId` replaces `batchId` in the unique index on runs, which M23 makes partial (M23 §5).
 - `internalMarks.parts`: [{ `component` theory·practice·project, `key` String ≤ 24, `marks`, `max`, `count` }] (was keyed by `THEORY_PARTS`, `lib/models/internal-mark.ts:12-21`).
 - `rubricMarks.component`: theory · practice · project (was practice · project, `lib/models/rubric-mark.ts:10`); `criteria` keyed by part key. Collection name stays.
@@ -308,6 +309,8 @@ Rules: at most one `attendance` part per component; `reviews` only in `project`.
 | Attendance rule | `structure` (with `live`) | `workspace.settings` | unscoped |
 | APAAR id: see in full, edit | `structure` | `members.manage`; the student, own, read-only | |
 | APAAR id: masked | `structure` | `members.view` | |
+| The people file | `structure` for its columns | `members.manage` | unscoped; changes nobody the viewer could not change by hand, themselves included |
+| Slips of a batch or a section | `structure` | `members.reset` | unscoped |
 | Exports | kind's module | the kind's read permission (§8.7) | the same scope as the screen |
 
 Presets (01 §7.3): Owner and Admin do everything above. **Dean** (`courses.view`, `reports.view`, `evaluation.view`, `engagement.view`, school scope): sees classes, exams, marks, grade sheets and attainment of the school's departments; exports those; changes nothing. **Head of department** (`courses.manage`, `reports.view`, `evaluation.view`, `engagement.view`, department scope): also creates and staffs classes of the department. Neither holds `outcomes.manage` or `structure.manage`, so neither edits outcomes or structure; that is 01 §7.3 as written (§19 Q9). Teacher and Assistant reach marks, map and survey only through their classes. Support sees the masked APAAR id.
@@ -409,9 +412,11 @@ AI suggestions of the map (`app/(app)/catalog/actions.ts:264-268`) and the plan 
 | `answerSurvey` | `{ offeringId, 'rating[]' }` one 0–3 per CO in order | `learn` only; CLOSED "This survey closed on 30 Dec."; CONFLICT "You have already answered." (duplicate key) | none (an answer is not a mark); no recompute until close |
 | job `closeSurvey` | `{ workspaceId, surveyId, closesAt }` | does nothing if the survey's `closesAt` changed or it is closed | sets `closed`; `queueAttainment` |
 
-### 8.6 APAAR and the people import (M19's actions)
+### 8.6 The people file, slips and the APAAR id (M19's actions, `app/(app)/people/actions.ts`)
 
-`changeMemberDetails` (M19) accepts `apaarId?` (§10.6), refuses a duplicate with CONFLICT "Another person here has this APAAR id."; audit `member.details` with the id masked before and after. `importMembers` (M19) accepts, with `structure` on, the columns `rollno, programme, batch, section, apaar` (students) and `employeeid, department` (teachers), resolved in one query per kind as `app/(app)/admin/users/actions.ts:117-210` does today, all or nothing (`csvRejected`).
+- `importMembers` `{ file }`, at most 5,000 rows, `members.manage` over the whole workspace. `parseMembersCsv` (`lib/domain/csv.ts`) reads the rows; `matchPeople` (`lib/domain/people-file.ts`, pure) says who each one is, by e-mail or by roll number, and what changes; the wrong rows of both come back together (`csvRejected`). One transaction: `makeMembers` for who is new, the changed details, one audit `member.details` for each person changed with what was there before, and one `member.import` { added, changed, already }. Someone a test's link had let in becomes a member. Invitations go only to who has an e-mail. 2,400 rows take 0.3 s on the laptop, so it stays in the request.
+- `printSlips` `{ intakeId, section? }`, `members.reset` over the whole workspace: the next 200 by roll number who have an ID and no PIN (`waitingForSlips`, `lib/data/student-ids.ts`), each with a first PIN, and the sheet (M19 J10). Refused when nobody waits, and when someone else printed them a moment before. Audit `member.pins` with the IDs on the sheet, never a PIN.
+- `changeMemberDetails` (M19) accepts `apaarId?` (§10.6). The batch says the programme; a section is one of that batch. A number that is someone else's is refused beside its field, by name. Only what differs is written, with one `member.details`, before and after, the APAAR id masked in both.
 
 ### 8.7 Exports — `lib/data/exports.ts`, `app/(app)/exports/actions.ts`, `worker/jobs/exports.ts`
 
@@ -536,9 +541,9 @@ Existing vectors in `lib/domain/attainment.test.ts` stay as they are.
 - `readCredits(text)`: "3-1-0", "3+1+0" → theory 3, practical 1, project 0; halves allowed, 30 at most in all; a date that a spreadsheet made of 3-1-0 ("03-01-2000") is read back.
 - `importWords`, `lineErrors`: what the person is told (§4 J1).
 
-### 10.6 APAAR — `lib/domain/apaar.ts`
+### 10.6 APAAR — `ApaarId` in `lib/schemas/workspace.ts`, `maskApaar` in `lib/domain/student-id.ts`
 
-`normalizeApaar(text)`: strips spaces and hyphens; exactly 12 digits, else error "An APAAR id has 12 digits." No check digit is applied: none is published (§19 Q8). `maskApaar(id)` → "•••• •••• " + last 4. Vectors: "1234 5678 9012" and "1234-5678-9012" → "123456789012"; "12345678901" → error; "ABCD12345678" → error; mask "123456789012" → "•••• •••• 9012".
+`ApaarId`: strips spaces and hyphens; exactly 12 digits, else error "An APAAR id has 12 digits." In a file, a number the spreadsheet has shortened ("1.23457E+11") is refused as that: its digits are gone. No check digit is applied: none is published (§19 Q8). `maskApaar(id)` → "•••• •••• " + last 4. Vectors: "1234 5678 9012" and "1234-5678-9012" → "123456789012"; "12345678901" → error; "ABCD12345678" → error; mask "123456789012" → "•••• •••• 9012".
 
 ### 10.7 Export rows — `lib/domain/exports.ts`
 
@@ -567,7 +572,7 @@ Row builders per kind, pure, numbers as numbers (marks 2 dp, percentages 2 dp), 
 Every deploy runs `scripts/sync-indexes.ts` before the new release is switched on (`infra/deploy.sh`), while the release before still serves. That script first calls `scripts/migrate-m24.ts`; a failure there stops the deploy, with the site as it was. Each part writes the new names beside the old ones and removes the old names of the part before, so the release before can come back. No dump is taken: the live data is a demonstration (the owner, 29 Dec 2026).
 
 1. **Part 1, batches are intakes** (T1, `moveIntakes`). `batches` are copied to `intakes` with the same ids, and `batchId` to `intakeId` on `offerings`, `memberships`, `gradeSheets`, `attainments` and `syncRuns`. It runs while the old unique index on classes stands, which the same step drops right after: left in place it would see every new class as one of no batch. From then on nothing is copied again, so a batch someone has taken off a person stays off. Each is named after its programme and its years (`intakeName`) where the programme says how long it takes.
-2. **Part 1, the minimum attendance** (T3). `attendanceMinPct` → `attendanceRule.minPct` with the value in effect (75 if never saved) for each University workspace that exists, so no flag changes; new workspaces start with none.
+2. **Part 1, the minimum attendance** (T3, `keepLeastAttendance`, in the same one-time step). `attendanceMinPct` → `attendanceRule.minPct` with the value in effect (75 if never saved) for each workspace that has `structure`, so its flags stay; one made later starts with none. A class's own copy of the policy no longer holds a minimum: the workspace's counts for every class.
 3. **Part 2, marking policies** (T7). The stored `evaluation` and `grading` settings → one policy for every batch and programme, without least marks (E9); every class's copy → `policy`, beside `evaluation`; `internalMarks.parts` gain their component. Before anything is written, every credit class's internal marks are worked out with the new code and compared with the stored ones (parts, components, internal %, complete). One difference stops the deploy, and the log names the class.
 4. **Part 3, outcomes** (T10). `outcomeTitles` → `outcomes`: every old code that has a title or is mapped by a course of the programme, in code order, name = title (or the code), statement empty; no renumbering, so a programme that used PO12 keeps it (§3 Out).
 
@@ -581,7 +586,7 @@ No redirects from `/admin/*`: those pages served only the staff of workspaces ma
 | T0 | The documents | `docs/01-PRODUCT.md`, this file | what the owner approved is written down | M24(docs) |
 | T1 | The intake model `Batch` → `Intake`, and what exists moved | `lib/models/batch.ts` → `intake.ts`; every `batchId` that means the intake (models, schemas, jobs, DAL, actions, worker, tests); `scripts/migrate-m24.ts`, called by `scripts/sync-indexes.ts` | `batchId` is left only where it means a run (`scope.batchIds`, `can(…, { batchId })`, `givenTo.batchIds`); an old-shape workspace moves over, twice without harm | M24(rename) |
 | T2 | Structure from pasted lines | `lib/domain/setup.ts` (+ test), `lib/schemas/structure.ts`, `lib/data/structure.ts`, `app/(app)/structure/actions.ts`, `lib/models/{curriculum-entry,term}.ts` | §10.5; each paste is all or nothing, names every wrong line and is audited; two-department tests pass | M24(setup) |
-| T3 | People: the file, APAAR, slips by section, the minimum attendance | `lib/domain/{csv,apaar,attendance}.ts`, `app/(app)/people/actions.ts`, `lib/data/{people,student-ids,classroom}.ts`, `lib/schemas/settings.ts` | §10.2 and §10.6; the file updates who is here; duplicates refused; the audit masked; flags follow the setting | M24(people) |
+| T3 | People: the file, APAAR, slips by section, the minimum attendance | `lib/domain/{csv,people-file,student-id,attendance}.ts`, `app/(app)/people/actions.ts`, `lib/data/{people,members,student-ids,classroom,users}.ts`, `lib/schemas/{workspace,settings}.ts` | §10.2 and §10.6; the file updates who is here; duplicates refused; the audit masked; flags follow the setting | M24(people) |
 | T4 | The term's classes | `worker/jobs/classes.ts`, `lib/data/offerings.ts`, `app/(app)/classes/actions.ts`, `lib/queue.ts`, `lib/schemas/jobs.ts` | a job stopped halfway and run again seats nobody twice; a late student, a change of section, a class that keeps its student | M24(classes) |
 | T5 | Mock-ups for the owner, then S1 to S6, S12, S18, S19 | `app/(app)/structure/**`, `app/(app)/classes/**`, `app/(app)/people/**`, Settings, Home; `app/(app)/admin/{page.tsx,departments,programs,terms,offerings}` deleted | built as drawn; UX check passes; journeys J1 and J8 | M24(ui-setup) |
 | **Part 2** | **Marks by its own rules** (UNI-02, UNI-09) | | | |
@@ -621,7 +626,7 @@ No redirects from `/admin/*`: those pages served only the staff of workspaces ma
 - `outcomes.test.ts`: add up to 15 POs and 5 PSOs, remove only the last; course map columns are the union of codes; attainment ignores missing codes with a warning; AI suggestion and plan e-mail read programme outcomes.
 - `survey.test.ts`: only teachers open; only enrolled learners answer, once; CLOSED after the date; means hidden below 5; delayed close queues attainment; a changed date leaves the old job harmless.
 - `exports.test.ts`: each kind with each format; permission rechecked by the job and by `/api/files`; a Dean's export of another school's batch is FORBIDDEN; the APAAR column only for unscoped `members.manage`; > 100,000 rows fails with the message; the exam file writes `SyncRun`, `lastPushedAt`, `ce.exported`; the sweep deletes objects and records after 7 days.
-- `members-apaar.test.ts`: normalize, duplicate refused, masked for `members.view`, audit masked, import column.
+- `people-file.test.ts`: a file adds students with and without an e-mail and teachers, puts right who is here, saves nothing while a row is wrong and names them all, and changes nobody whom the person importing it could not change by hand; a section's slips open the workspace and are printed once; the APAAR id typed with spaces, refused when it is someone else's, in full for an Admin and the student, masked for Support and in the audit; People by batch and section.
 - `migrate-m24.test.ts`: T3.
 - **Two workspaces:** for every new DAL function and the export route, a member of workspace A gets nothing of workspace B with the same codes (02 §7.7).
 

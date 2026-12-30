@@ -50,6 +50,9 @@ const membershipSchema = new Schema(
     programId: { type: Schema.Types.ObjectId },
     intakeId: { type: Schema.Types.ObjectId },
     section: { type: String, trim: true, maxlength: 10 },
+    // M24 (UNI-06): a student's national academic account, 12 digits. In full only for whoever keeps the people's
+    // details and for the student (`maskApaar`).
+    apaarId: { type: String, match: /^\d{12}$/ },
     // T7b (LRN-07): what a student types at the address instead of an e-mail (cleanLoginId), with a 6-digit PIN the
     // server drew, kept only as its argon2id hash.
     loginId: { type: String, maxlength: 30 },
@@ -115,6 +118,10 @@ membershipSchema.index(
 membershipSchema.index(
   { workspaceId: 1, employeeId: 1 },
   { unique: true, partialFilterExpression: { employeeId: { $gt: '' } }, name: 'workspaceId_1_employeeId_1_set' },
+);
+membershipSchema.index(
+  { workspaceId: 1, apaarId: 1 },
+  { unique: true, partialFilterExpression: { apaarId: { $gt: '' } }, name: 'workspaceId_1_apaarId_1_set' },
 );
 // Signing in with an ID.
 membershipSchema.index(

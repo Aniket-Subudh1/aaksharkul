@@ -14,6 +14,7 @@ import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
+import { Setting } from '@/lib/models/setting';
 import { Submission } from '@/lib/models/submission';
 import { Term } from '@/lib/models/term';
 import type { OfferingNeed } from '@/lib/schemas/structure';
@@ -259,7 +260,10 @@ describe('getHomeSummary', () => {
       { offeringId: w.offA._id, lessonId: lessons[1]._id, studentId: student._id },
     ]);
     await signInAs(student);
-    // 2 of 3 is under the 75 % minimum of the evaluation policy's default.
+    const short = async () => (await getHomeSummary()).student?.attendance.map((row) => row.short);
+    // Nobody is short until the university sets a minimum (UNI-05); 2 of 3 is under 75 %.
+    expect(await short()).toEqual([false]);
+    await Setting.create({ key: 'attendanceRule', value: { minPct: 75 }, updatedBy: newId() });
     expect((await getHomeSummary()).student).toEqual({
       courses: 1,
       attended: 2,

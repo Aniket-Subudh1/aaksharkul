@@ -106,7 +106,38 @@ export const MemberCsvRow = z.object({
   name: z.string().trim().max(120, 'The name is longer than 120 characters.'),
   role: z.string().trim().max(WORKSPACE_LIMITS.roleNameMax, 'That is not a role here.'),
 });
-export type MemberCsvRow = z.infer<typeof MemberCsvRow>;
+
+// M24 (UNI-06): 12 digits, however they are grouped. No check digit is published.
+const ApaarId = z
+  .string()
+  .transform((text) => text.replace(/[\s-]/g, ''))
+  .pipe(z.string().regex(/^\d{12}$/, 'An APAAR id has 12 digits.'));
+
+// A spreadsheet saves a long number the way it shows it, "2.10301E+11": the digits it left out are gone.
+const unshortened = (what: string) =>
+  z
+    .string()
+    .refine(
+      (text) => !/^\d(?:\.\d+)?E\+\d+$/i.test(text.trim()),
+      `The spreadsheet has shortened the ${what}. Make that column text there and save the file again.`,
+    );
+const csvText = (what: string, max: number) =>
+  unshortened(what).pipe(z.string().trim().max(max, `The ${what} is longer than ${max} characters.`).toUpperCase());
+const optionalCell = <T extends z.ZodType>(schema: T) => z.preprocess(blank, schema.optional());
+
+// M24 (UNI-01): a row where the workspace has the academic structure, for students and those who teach. Someone without
+// an e-mail is known by their roll number.
+export const PersonCsvRow = MemberCsvRow.extend({
+  email: optionalCell(Email),
+  rollNo: optionalCell(csvText('roll number', 30)),
+  programme: optionalCell(csvText('programme', 20)),
+  batch: optionalCell(csvText('batch', 80)),
+  section: optionalCell(csvText('section', 10)),
+  apaarId: optionalCell(unshortened('APAAR id').pipe(ApaarId)),
+  employeeId: optionalCell(csvText('employee id', 30)),
+  department: optionalCell(csvText('department', 20)),
+}).refine((row) => row.email || row.rollNo, 'Give an e-mail or a roll number.');
+export type PersonCsvRow = z.infer<typeof PersonCsvRow>;
 
 export const MemberRef = z.object({ memberId: objectId });
 export const RemoveMemberInput = z.object({ memberId: objectId, heirId: objectId.optional() });
@@ -133,6 +164,12 @@ export const ChangeMemberDetailsInput = z.object({
   departmentId: optionalId,
   programId: optionalId,
   intakeId: optionalId,
+  section: optionalText(10).transform((v) => v?.toUpperCase()),
+  apaarId: optionalCell(ApaarId),
+});
+// M24: the slips of a batch, or of one of its sections, for whoever has no e-mail and no PIN yet.
+export const PrintSlipsInput = z.object({
+  intakeId: objectId,
   section: optionalText(10).transform((v) => v?.toUpperCase()),
 });
 export const SetMemberStatusInput = z.object({

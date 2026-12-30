@@ -5,15 +5,18 @@ import { viewerHas } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { handStanding } from '@/lib/data/hand-limit';
 import { standingPurchase } from '@/lib/data/orders';
+import { waitingForSlips, type Place } from '@/lib/data/student-ids';
 import { db } from '@/lib/db';
+import type { MemberImportRow } from '@/lib/domain/csv';
 import { accessOf, lastDayOf } from '@/lib/domain/membership';
+import { detailsOf, type PersonHere, type Places } from '@/lib/domain/people-file';
 import { covers, grantsOf, roleLine, type Holding, type Scope } from '@/lib/domain/permissions';
-import { contactOf } from '@/lib/domain/student-id';
+import { cleanLoginId, contactOf, maskApaar } from '@/lib/domain/student-id';
 import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { Department } from '@/lib/models/department';
 import { Enrollment } from '@/lib/models/enrollment';
-import { Membership } from '@/lib/models/membership';
+import { Membership, type MembershipDoc } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
 import { Role } from '@/lib/models/role';
@@ -128,10 +131,12 @@ export async function countBounced(): Promise<number> {
 
 // A page of People, newest first. A word searches names, e-mails, roll numbers and IDs (the text index), closest first;
 // an e-mail is looked up exactly. Someone let in only by a test's link is not listed. M23: someone limited to a part of
-// the workspace sees the people of that part.
+// the workspace sees the people of that part. M24: a university's batch, or one of its sections, is by roll number.
 export async function listMembers(filter: {
   q?: string;
   roleId?: string;
+  intakeId?: string;
+  section?: string;
   // Only those whose e-mails come back, for whoever sees the whole workspace.
   bounced?: boolean;
   page: number;
@@ -140,14 +145,16 @@ export async function listMembers(filter: {
   await db();
   const q = filter.q?.trim();
   const roleId = filter.roleId && isValidObjectId(filter.roleId) ? filter.roleId : undefined;
+  const intakeId = filter.intakeId && isValidObjectId(filter.intakeId) ? filter.intakeId : undefined;
   const query = {
     candidate: false,
     ...(q ? (q.includes('@') ? { email: q.toLowerCase() } : { $text: { $search: q } }) : {}),
     ...(roleId && { roleIds: new Types.ObjectId(roleId) }),
+    ...(intakeId && { intakeId: new Types.ObjectId(intakeId), ...(filter.section && { section: filter.section }) }),
     ...(filter.bounced && BOUNCED),
   };
   const matches = Membership.find(query, LISTED).sort(
-    '$text' in query ? { score: { $meta: 'textScore' }, _id: -1 } : { _id: -1 },
+    '$text' in query ? { score: { $meta: 'textScore' }, _id: -1 } : intakeId ? { rollNo: 1, _id: 1 } : { _id: -1 },
   );
   const skip = (filter.page - 1) * pageSize;
   const page = async () => {
@@ -159,7 +166,7 @@ export async function listMembers(filter: {
       ]);
       return { docs, total };
     }
-    if (q) {
+    if (q || intakeId) {
       const found = await matches.limit(LOOKED_THROUGH).lean();
       const theirs = await peopleInScope(
         viewer,
@@ -198,18 +205,31 @@ const ids = (scope: { schoolIds: Types.ObjectId[]; departmentIds: Types.ObjectId
   batchIds: scope.batchIds.map(String),
 });
 
-// What a person holds here, as `covers` weighs it: every permission their roles give before the filter by module, their
-// scope, and whether one role is the Owner's. Null for someone who is not a member. For actions, after their own check.
+type Held = Pick<MembershipDoc, 'roleIds' | 'scope'>;
+
+// What each of these memberships holds, as `covers` weighs it: every permission their roles give before the filter by
+// module, their scope, and whether one role is the Owner's.
+async function holdingsOf(members: readonly Held[]): Promise<Holding[]> {
+  const roles = await Role.find(
+    { _id: { $in: members.flatMap((member) => member.roleIds) } },
+    { preset: 1, permissions: 1 },
+  ).lean();
+  return members.map((member) => {
+    const held = roles.filter((role) => member.roleIds.some((id) => id.equals(role._id)));
+    return {
+      permissions: grantsOf(held),
+      scope: ids(member.scope),
+      owner: held.some((role) => role.preset === 'owner'),
+    };
+  });
+}
+
+// What a person holds here. Null for someone who is not a member. For actions, after their own check.
 export async function holdingOf(userId: string): Promise<(Holding & { roleIds: Types.ObjectId[] }) | null> {
   const member = await Membership.findOne({ userId }, { roleIds: 1, scope: 1 }).lean();
   if (!member) return null;
-  const roles = await Role.find({ _id: { $in: member.roleIds } }, { preset: 1, permissions: 1 }).lean();
-  return {
-    roleIds: member.roleIds,
-    permissions: grantsOf(roles),
-    scope: ids(member.scope),
-    owner: roles.some((r) => r.preset === 'owner'),
-  };
+  const [holding] = await holdingsOf([member]);
+  return { ...holding, roleIds: member.roleIds };
 }
 
 // The viewer's own: for the superadmin inside the workspace, who is no member of it, everything but being its owner.
@@ -236,6 +256,85 @@ export async function mayActOn(viewer: Viewer, target: Holding & { userId: strin
   const actor = await holdingOfViewer(viewer);
   if (!actor) return false;
   return covers(actor, target, await schoolsOfDepartments(actor.scope, target.scope));
+}
+
+export const DETAIL_FIELDS = {
+  rollNo: 1,
+  employeeId: 1,
+  apaarId: 1,
+  departmentId: 1,
+  programId: 1,
+  intakeId: 1,
+  section: 1,
+} as const;
+
+// M24: the people a file names, by e-mail, roll number (also as the ID they sign in with), employee id or APAAR id, with
+// what `matchPeople` compares; those let in only by a test's link are not here yet. For the import, after its own check.
+export async function peopleNamed(rows: readonly MemberImportRow[]) {
+  await db();
+  const all = (key: 'email' | 'rollNo' | 'employeeId' | 'apaarId') => rows.flatMap((row) => row[key] ?? []);
+  const members = await Membership.find(
+    {
+      candidate: false,
+      $or: [
+        { email: { $in: all('email') } },
+        { rollNo: { $in: all('rollNo') } },
+        { loginId: { $in: all('rollNo').flatMap((rollNo) => cleanLoginId(rollNo) ?? []) } },
+        { employeeId: { $in: all('employeeId') } },
+        { apaarId: { $in: all('apaarId') } },
+      ],
+    },
+    { ...DETAIL_FIELDS, userId: 1, name: 1, email: 1, loginId: 1, roleIds: 1, scope: 1, 'moved.email': 1 },
+  ).lean();
+  return members.map((member) => ({
+    ...detailsOf(member),
+    userId: String(member.userId),
+    name: member.name,
+    email: member.email,
+    loginId: member.loginId,
+    movedTo: member.moved?.email,
+    roleIds: member.roleIds,
+    scope: member.scope,
+  })) satisfies PersonHere[];
+}
+
+// M24: the departments, programmes and batches a file may name. For the import, after its own check.
+export async function placesNamed(): Promise<Places> {
+  await db();
+  const [departments, programs] = await Promise.all([
+    Department.find({}, { code: 1 }).lean(),
+    Program.find({}, { code: 1 }).lean(),
+  ]);
+  const intakes = await Intake.find(
+    { programId: { $in: programs.map((program) => program._id) } },
+    { programId: 1, name: 1, startYear: 1, sections: 1 },
+  ).lean();
+  const coded = ({ _id, code }: { _id: Types.ObjectId; code: string }) => ({ id: String(_id), code });
+  return {
+    departments: departments.map(coded),
+    programs: programs.map(coded),
+    intakes: intakes.map(({ _id, programId, name, startYear, sections }) => ({
+      id: String(_id),
+      programId: String(programId),
+      name,
+      startYear,
+      sections,
+    })),
+  };
+}
+
+// The same as `mayActOn` for the many people of a file: those the viewer may not change.
+export async function beyondViewer(
+  viewer: Viewer,
+  people: readonly ({ userId: string } & Held)[],
+): Promise<Set<string>> {
+  if (people.length === 0) return new Set();
+  const [actor, holdings] = await Promise.all([holdingOfViewer(viewer), holdingsOf(people)]);
+  if (!actor) return new Set(people.map((person) => person.userId));
+  const schoolOf = await schoolsOfDepartments(actor.scope, ...holdings.map((holding) => holding.scope));
+  return new Set(
+    people.flatMap(({ userId }, i) => (userId === viewer.id || !covers(actor, holdings[i], schoolOf) ? [userId] : [])),
+  );
 }
 
 // M23 (§6.2): whether the viewer may send this person a reset link or give them a new PIN. Someone whose roles give
@@ -271,6 +370,8 @@ export type MemberDetail = MemberRow & {
     program: Named | null;
     intake: Named | null;
     section: string | null;
+    // M24 (UNI-06): in full for whoever keeps these details, else its last four digits.
+    apaarId: string | null;
   };
   lastLoginAt: Date | null;
   // The courses they take here, newest first: the first ten, and how many in all.
@@ -359,6 +460,10 @@ export async function getMember(userId: string): Promise<MemberDetail | null> {
       program: named(program),
       intake: named(intake),
       section: member.section ?? null,
+      apaarId:
+        member.apaarId && !viewer.permissions.has('members.manage')
+          ? maskApaar(member.apaarId)
+          : (member.apaarId ?? null),
     },
     lastLoginAt: user.lastLoginAt ?? null,
     courses: enrolled.flatMap((e) => {
@@ -440,6 +545,14 @@ export async function getMemberPlaces(): Promise<MemberPlaces> {
       detail: courseOf.get(String(run.courseId)) ?? '',
     })),
   };
+}
+
+// M24 (UNI-01): how many students of a batch, or of one of its sections, have an ID and no PIN yet, for whoever may
+// print their slips; none for anyone else.
+export async function countWaitingForSlips(place: Place): Promise<number> {
+  const viewer = await requireViewer('members.view');
+  if (!viewer.permissions.has('members.reset') || (await peopleReach(viewer))) return 0;
+  return (await waitingForSlips(place)).total;
 }
 
 // M21 (STO-19, J15): for whoever adds people, how many students count as added by hand, of how many that are free.

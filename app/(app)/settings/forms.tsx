@@ -67,6 +67,28 @@ const FORMS: { [K in FormKey]: Form<K> } = {
       },
     ],
   },
+  attendanceRule: {
+    saved: 'Saved.',
+    items: [
+      {
+        name: 'minPct',
+        label: 'Least attendance',
+        text: (v) => inUnit(v.minPct, '%') ?? 'None',
+        control: (page) => (
+          <Field name="minPct" label="Least attendance (optional)" hint={page.fieldHelp.minPct}>
+            <NumberInput
+              name="minPct"
+              min={1}
+              max={100}
+              step="any"
+              unit="%"
+              defaultValue={page.value.minPct ?? undefined}
+            />
+          </Field>
+        ),
+      },
+    ],
+  },
   codeRunner: {
     saved: 'Saved. New runs follow this.',
     wide: true,

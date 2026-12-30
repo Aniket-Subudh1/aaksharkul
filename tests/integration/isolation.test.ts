@@ -182,6 +182,9 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
     });
     const program = await makeProgram({ code: 'BTECH', departmentId: department._id });
     const intake = await Intake.create({ programId: program._id, name: '2025', startYear: 2025, status: 'active' });
+    // Their slip is not printed yet (M24).
+    const waiting = { programId: program._id, intakeId: intake._id, loginId: 'R002' };
+    await Membership.updateOne({ userId: student._id }, { $set: waiting });
     const term = await Term.create({
       code: '2026-ODD',
       name: 'Odd 2026',
@@ -1027,6 +1030,10 @@ const TABLE: Record<string, Entry> = {
     },
   },
   'people.mayActOn': { skip: 'decides on a holding already read in scope (people.test.ts)' },
+  'people.beyondViewer': { skip: 'decides on people already read in scope (people-file.test.ts)' },
+  'people.peopleNamed': { a: () => people.peopleNamed([{ row: 1, name: '', role: '', rollNo: 'R002' }]) },
+  'people.placesNamed': { a: () => people.placesNamed() },
+  'people.countWaitingForSlips': { b: (c) => people.countWaitingForSlips({ intakeId: id(c.B.intake) }) },
   'people.mayReset': { skip: 'decides on a holding already read in scope (batches.test.ts)' },
   'people.getMember': {
     a: (c) => people.getMember(id(c.A.student)),
@@ -1284,6 +1291,7 @@ const TABLE: Record<string, Entry> = {
   'terms.termChoices': { a: () => terms.termChoices(), b: (c) => terms.termChoices(id(c.B.term)) },
   'student-ids.giveIds': { b: (c) => studentIds.giveIds([{ userId: id(c.B.student) }]) },
   'student-ids.makeStudents': { skip: 'makes students in the workspace in scope (student-ids.test.ts)' },
+  'student-ids.waitingForSlips': { b: (c) => studentIds.waitingForSlips({ intakeId: id(c.B.intake) }) },
   'test-links.linkUrl': { skip: pure },
   'test-links.listLinks': {
     a: (c) => testLinks.listLinks(id(c.A.assessment)),
@@ -1346,6 +1354,7 @@ const TABLE: Record<string, Entry> = {
   'users.getPendingSignup': { skip: 'a sign-up’s code, before there is any workspace (signup.test.ts)' },
   'users.getGithubLink': { a: () => users.getGithubLink() },
   'users.getPhoneSharing': { a: () => users.getPhoneSharing() },
+  'users.getOwnApaar': { a: () => users.getOwnApaar() },
   'users.sharePhoneHere': {
     skip: 'the learner’s own tick, on their own membership where they are signed in (store-checkout.test.ts)',
   },

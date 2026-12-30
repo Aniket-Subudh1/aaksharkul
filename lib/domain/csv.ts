@@ -7,7 +7,7 @@ import { istDayKey } from '@/lib/domain/time';
 import { BANK_CSV_COLUMNS, BANK_LIMITS, BankCsvRow } from '@/lib/schemas/bank';
 import { COMPONENTS, EndSemCsvRow, EXAM_CSV_COLUMNS, EXAM_LIMITS, type Component } from '@/lib/schemas/exams';
 import { EnrollmentCsvRow } from '@/lib/schemas/structure';
-import { MemberCsvRow } from '@/lib/schemas/workspace';
+import { MemberCsvRow, PersonCsvRow } from '@/lib/schemas/workspace';
 
 // `row` is 1-based and excludes the header; 0 means the file as a whole.
 
@@ -44,17 +44,24 @@ export type CsvResult<T> = { ok: true; rows: T[] } | { ok: false; errors: CsvErr
 
 export const MAX_CSV_ROWS = 5000;
 
-type Records = { columns: string[]; records: Record<string, string>[] };
+// `titles` are the columns' names as the file has them.
+type Records = { columns: string[]; titles: Map<string, string>; records: Record<string, string>[] };
 
 function readCsv(
   text: string,
   maxRows = MAX_CSV_ROWS,
 ): { ok: true; data: Records } | { ok: false; errors: CsvError[] } {
+  const titles = new Map<string, string>();
   const parsed = Papa.parse<Record<string, string>>(text.replace(/^\uFEFF/, ''), {
     header: true,
     delimiter: ',',
     skipEmptyLines: 'greedy',
-    transformHeader: (header) => header.trim().toLowerCase(),
+    // "Roll No." is rollno.
+    transformHeader: (header) => {
+      const column = header.toLowerCase().replace(/[^a-z0-9]/g, '');
+      titles.set(column, header.trim());
+      return column;
+    },
   });
   // A short line only leaves cells empty, which the row rules already report.
   const broken = parsed.errors.filter((e) => e.code !== 'TooFewFields');
@@ -76,7 +83,7 @@ function readCsv(
       ],
     };
   }
-  return { ok: true, data: { columns: parsed.meta.fields ?? [], records: parsed.data } };
+  return { ok: true, data: { columns: parsed.meta.fields ?? [], titles, records: parsed.data } };
 }
 
 const missingColumns = (columns: string[], required: readonly string[]): CsvError[] =>
@@ -92,36 +99,84 @@ function claim(seen: Map<string, number>, value: string, row: number, what: stri
   return null;
 }
 
-export type MemberImportRow = MemberCsvRow & { row: number };
+export type MemberImportRow = PersonCsvRow & { row: number };
+// The rows that can be read and what is wrong with the others, so that one try names everything to put right. `unread`:
+// columns of the file that mean nothing here, which the person is told.
+export type MembersCsv = { rows: MemberImportRow[]; errors: CsvError[]; unread: string[] };
 
-// M19 T8 (J2 step 4): `email`, and `name` and `role` when given (Student when empty). Pure: the action matches the role
-// names, and an Individual workspace passes its smaller limit.
-export function parseMembersCsv(text: string, maxRows = MAX_CSV_ROWS): CsvResult<MemberImportRow> {
+// The people file's columns, with other names a college's spreadsheet has for them.
+const MEMBER_COLUMNS = { email: 'email', emailid: 'email', name: 'name', role: 'role' } as const;
+const PERSON_COLUMNS = {
+  ...MEMBER_COLUMNS,
+  rollno: 'rollNo',
+  rollnumber: 'rollNo',
+  programme: 'programme',
+  program: 'programme',
+  batch: 'batch',
+  section: 'section',
+  apaar: 'apaarId',
+  apaarid: 'apaarId',
+  employeeid: 'employeeId',
+  department: 'department',
+} as const;
+// Each is one person's here, so a file names it once.
+const ONE_PERSON = [
+  ['email', 'The e-mail'],
+  ['rollNo', 'Roll number'],
+  ['employeeId', 'Employee id'],
+  ['apaarId', 'APAAR id'],
+] as const;
+
+// M19 T8 (J2 step 4): `email`, and `name` and `role` when given (Student when empty). M24 (UNI-01): where the workspace
+// has the academic structure, a roll number does in place of an e-mail, and a row may say where someone belongs. Pure:
+// `matchPeople` reads the names against what is here, and an Individual workspace passes its smaller limit.
+export function parseMembersCsv(
+  text: string,
+  { maxRows = MAX_CSV_ROWS, structure = false }: { maxRows?: number; structure?: boolean } = {},
+): MembersCsv {
   const read = readCsv(text, maxRows);
-  if (!read.ok) return read;
-  const { columns, records } = read.data;
-  const missing = missingColumns(columns, ['email']);
-  if (missing.length > 0) return { ok: false, errors: missing };
+  if (!read.ok) return { rows: [], errors: read.errors, unread: [] };
+  const { columns, titles, records } = read.data;
+  const fields = new Map<string, string>(Object.entries(structure ? PERSON_COLUMNS : MEMBER_COLUMNS));
+  const columnOf = new Map<string, string>();
+  for (const column of columns) {
+    const field = fields.get(column);
+    if (field && !columnOf.has(field)) columnOf.set(field, column);
+  }
+  if (!columnOf.has('email') && !columnOf.has('rollNo')) {
+    const message = structure ? 'Missing column "email" or "rollno".' : 'Missing column "email".';
+    return { rows: [], errors: [{ row: 0, message }], unread: [] };
+  }
 
   const errors: CsvError[] = [];
   const rows: MemberImportRow[] = [];
-  const emails = new Map<string, number>();
+  const seen = { email: new Map(), rollNo: new Map(), employeeId: new Map(), apaarId: new Map() };
   records.forEach((record, i) => {
     const row = i + 1;
-    const parsed = MemberCsvRow.safeParse({
-      email: cell(record, 'email'),
-      name: cell(record, 'name'),
-      role: cell(record, 'role'),
-    });
+    const cells = Object.fromEntries(
+      [...new Set(fields.values())].map((field) => {
+        const column = columnOf.get(field);
+        return [field, column === undefined ? '' : cell(record, column)];
+      }),
+    );
+    const parsed = (structure ? PersonCsvRow : MemberCsvRow).safeParse(cells);
     if (!parsed.success) {
       errors.push({ row, message: [...new Set(parsed.error.issues.map((issue) => issue.message))].join(' ') });
       return;
     }
-    const twice = claim(emails, parsed.data.email, row, 'The e-mail');
-    if (twice) errors.push(twice);
-    else rows.push({ ...parsed.data, row });
+    const data: PersonCsvRow = parsed.data;
+    const twice = ONE_PERSON.flatMap(([field, what]) => {
+      const value = data[field];
+      return value ? (claim(seen[field], value, row, what) ?? []) : [];
+    });
+    if (twice.length > 0) errors.push({ row, message: twice.map((one) => one.message).join(' ') });
+    else rows.push({ ...data, row });
   });
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, rows };
+  return {
+    rows,
+    errors,
+    unread: columns.flatMap((column) => (column && !fields.has(column) ? (titles.get(column) ?? column) : [])),
+  };
 }
 
 export type EnrollmentRow = EnrollmentCsvRow & { row: number };
