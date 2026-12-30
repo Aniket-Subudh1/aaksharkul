@@ -504,7 +504,7 @@ function Announcements({
             </Field>
             <div className="grid gap-2">
               <span className="text-sm font-medium">Message</span>
-              <RichTextEditor name="body" placeholder="Write the message…" />
+              <RichTextEditor name="body" label="Message" placeholder="Write the message…" />
               <FieldErrors name="body" />
             </div>
           </FormDialog>

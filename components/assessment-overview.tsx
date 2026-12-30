@@ -28,6 +28,7 @@ import {
 } from '@phosphor-icons/react/ssr';
 import type { Icon } from '@phosphor-icons/react';
 import { startAttempt } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
+import { FieldErrors } from '@/components/action-form';
 import { EdgeLobby } from '@/components/edge-sitting';
 import { FormDialog } from '@/components/form-dialog';
 import { InLanguage, ReadIn } from '@/components/read-in';
@@ -267,6 +268,7 @@ function AgreeToRules({ page }: { page: StudentPage }) {
         <input type="checkbox" name="agree" required className="accent-foreground mt-0.5 size-4 shrink-0" />I have read
         the rules and will take it on my own.
       </label>
+      <FieldErrors name="agree" />
     </>
   );
 }

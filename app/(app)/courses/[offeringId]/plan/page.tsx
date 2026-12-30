@@ -371,6 +371,7 @@ function PlanDocDialog({ plan }: { plan: CoursePlan }) {
       <div className="grid gap-2">
         <RichTextEditor
           name="doc"
+          label="How the course will run"
           initial={plan.doc}
           placeholder="For example: two lectures and one lab a week; a quiz after each unit; the project is due in week 12…"
         />

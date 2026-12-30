@@ -390,7 +390,7 @@ function QuestionCard({
     </>
   );
   return (
-    <article className="surface grid gap-3 p-4 sm:p-5">
+    <section role="group" aria-label={`Question ${n}`} className="surface grid gap-3 p-4 sm:p-5">
       {editing && <input type="hidden" name="item[]" value={item.id} />}
       <header className="flex flex-wrap items-start gap-3">
         <span className="bg-muted grid size-6 shrink-0 place-items-center rounded-sm text-xs font-semibold">{n}</span>
@@ -444,7 +444,7 @@ function QuestionCard({
       ) : (
         <div className="grid gap-3 sm:pl-9">{rest}</div>
       )}
-    </article>
+    </section>
   );
 }
 

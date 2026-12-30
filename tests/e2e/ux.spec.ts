@@ -24,13 +24,6 @@ const ALLOWED: { rule: string; at: RegExp; what?: RegExp }[] = [
   // or is the sign-in until someone signs in.
   { rule: 'UX-01', at: /^\/courses\/:id\/assessments\/:id\/preview( |$)/ },
   { rule: 'UX-01', at: /^\/(login|signup|forgot-password|learning|report|c\/[\w-]+\/buy)(\?|$| )/ },
-  // Older than M24 and found by what M24 measures, until the owner decides: the text editor has no name, a grader's
-  // comment boxes all have the same one, the tick box before a test has the browser's own words, and a course without
-  // outcomes offers to map them.
-  { rule: 'UX-17', at: /./, what: /a text editor$/ },
-  { rule: 'UX-17', at: /^\/courses\/:id\/assessments\/:id\/grade\/:id\?edit/, what: /"Comment for the student"$/ },
-  { rule: 'UX-19', at: / → Start /, what: /^"I have read the rules/ },
-  { rule: 'UX-14', at: /^\/catalog\/:id\?new=mapping&tab=outcomes$/ },
 ];
 const SKIP = /^\/(api|switch|hop|logout)|\.(xlsx|csv|pdf|png)$|\/(room|print|sheet)$/;
 const MOCKS = 'http://sunday-mock-tests.localhost:3100';

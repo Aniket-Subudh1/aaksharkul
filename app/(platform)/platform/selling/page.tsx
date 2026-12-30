@@ -455,7 +455,12 @@ function Policies({ policies }: { policies: PlatformSettings['policies'] }) {
             >
               <input type="hidden" name="policy" value={policy} />
               <div className="grid gap-2">
-                <RichTextEditor name="doc" initial={doc} placeholder="Write the policy here." />
+                <RichTextEditor
+                  name="doc"
+                  label={POLICY_NAME[policy]}
+                  initial={doc}
+                  placeholder="Write the policy here."
+                />
                 <FieldErrors name="doc" />
               </div>
             </FormDialog>

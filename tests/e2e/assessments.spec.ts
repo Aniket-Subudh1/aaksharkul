@@ -190,7 +190,9 @@ test('a teacher builds and publishes a quiz; a student takes it; the teacher gra
   await faculty.getByRole('link', { name: /Hand-ins/ }).click();
   await faculty.getByRole('link', { name: 'Grade' }).first().click();
   await expect(faculty.getByRole('heading', { name: /Student 01/ })).toBeVisible();
-  const essay = faculty.locator('article', { hasText: 'Write a loop that adds an array.' });
+  const essay = faculty
+    .getByRole('group', { name: /^Question/ })
+    .filter({ hasText: 'Write a loop that adds an array.' });
   await essay.getByLabel('Correct loop, out of 3').fill('3');
   await essay.getByLabel('Readable, out of 2').fill('1');
   await essay.getByLabel('Comment for the student').fill('Name the loop counter.');

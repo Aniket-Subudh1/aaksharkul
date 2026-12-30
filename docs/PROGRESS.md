@@ -5860,3 +5860,29 @@ The mock-ups of Part 1 (93 boards at laptop, tablet and phone size) were shown t
 - **The deploy's move, rehearsed** on a local database that the live release's own seed had filled: the batches were copied to their new name beside the old one, classes and enrolments marked, one setting kept, and a second run changed nothing. The live release then showed 162 pages, seen by an admin, a teacher, a head of department and a student, word for word as before. This release opens as many without an error, and on the 33 pages with marks, results, exams and reports that both have, only the menu, the date and the line that names a class differ.
 - Looked at: 62 boards at 1440, 834 and 390 px, and 18 scenes, on a local copy with 2,451 people and 276 classes. There the server answers 19 of 20 pages within 11 to 30 ms.
 - As if it were 1 January 2027, in a copy: of the unit and integration tests only those failed that the copy itself broke (no git, a low priority, a clock moved by hand). The browser's were not run so.
+
+### 2026-12-31 · M24(ui), four older faults the wider check found · Claude Code
+
+`tests/e2e/ux.spec.ts` measures more since T5 (`docs/04-UX.md` §5). Four of the things it named are older than M24 and are put right here, so the check has no exception for them.
+
+**Created** — nothing.
+
+**Changed**
+
+- `components/rich-text-editor.tsx`, `components/rich-text-editor-tiptap.tsx`: the text editor has a name, which a screen reader says (UX-17). It is asked for (`label`), and each of the 15 places that show one gives it: `app/(app)/courses/[offeringId]/**`, `app/(app)/home/page.tsx`, `app/(platform)/platform/selling/page.tsx`, `components/{assessment-builder,assessment-runner,question-dialog}.tsx`.
+- `components/grading-view.tsx`: each question a teacher grades is a group called "Question 3", as all its boxes for a comment had the same name (UX-17). `tests/e2e/assessments.spec.ts` finds a question by it.
+- `components/assessment-overview.tsx`, `components/selling.tsx`: the tick box before a test starts, and the one for the teacher terms, say what is missing beside them in our words, not the browser's (UX-19).
+- `app/(app)/catalog/[id]/page.tsx`: a course without outcomes no longer offers to tag and map them, which opened nothing (UX-14): both steps say "After the outcomes".
+- `app/(app)/learning/page.tsx`: whoever is in no school yet reads "The schools you study at will appear here."; it spoke of courses, and lists schools.
+- `tests/e2e/ux.spec.ts`: the four exceptions are gone.
+
+**Not done** — nothing left out.
+
+**Assumptions** — none.
+
+**Open questions** — none.
+
+**Verification**
+
+- Browser, on a local build and database: `ux`, every screen of 16 people, with its four exceptions gone → 17 pass; `assessments`, `bank`, `content`, `projects`, `home`, `store` → 20 pass.
+- `npm test` → 2,043 pass. Types and lint clean.

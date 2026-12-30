@@ -798,6 +798,7 @@ function LessonDialog({
           <span className="text-sm font-medium">Description</span>
           <RichTextEditor
             name="description"
+            label="Description"
             placeholder="What students should look for, or what to do after this lesson."
           />
           <FieldErrors name="description" />

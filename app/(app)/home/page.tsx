@@ -473,7 +473,7 @@ function Notices({
               </Field>
               <div className="grid gap-2">
                 <span className="text-sm font-medium">Message</span>
-                <RichTextEditor name="body" placeholder="Write the notice…" />
+                <RichTextEditor name="body" label="Message" placeholder="Write the notice…" />
                 <FieldErrors name="body" />
               </div>
             </div>

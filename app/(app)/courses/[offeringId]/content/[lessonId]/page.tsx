@@ -326,7 +326,7 @@ function Editor({
                     <span className="text-sm font-medium">
                       Description <span className="text-muted-foreground font-normal">(optional)</span>
                     </span>
-                    <RichTextEditor name="description" initial={lesson.description} />
+                    <RichTextEditor name="description" label="Description" initial={lesson.description} />
                     <FieldErrors name="description" />
                   </div>
                 </FormDialog>

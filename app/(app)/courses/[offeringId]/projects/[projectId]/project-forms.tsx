@@ -44,7 +44,7 @@ export function TaskDialog({
         />
       </Field>
       <Field name="description" label="Details (optional)">
-        <RichTextEditor name="description" initial={task?.description ?? null} />
+        <RichTextEditor name="description" label="Details" initial={task?.description ?? null} />
       </Field>
       <Choice
         name="assigneeId"

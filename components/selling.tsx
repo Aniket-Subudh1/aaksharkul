@@ -145,10 +145,13 @@ export async function Selling({
                 Read the teacher terms in full
               </a>
             </p>
-            <label className="flex items-start gap-2.5 text-[0.9375rem]">
-              <Checkbox name="acceptTerms" value="true" required className="mt-0.5" />
-              <span>I accept the teacher terms</span>
-            </label>
+            <div className="grid gap-1.5">
+              <label className="flex items-start gap-2.5 text-[0.9375rem]">
+                <Checkbox name="acceptTerms" value="true" required className="mt-0.5" />
+                <span>I accept the teacher terms</span>
+              </label>
+              <FieldErrors name="acceptTerms" />
+            </div>
           </FormDialog>
         ) : (
           <ActionForm

@@ -24,7 +24,7 @@ export default async function LearningPage() {
         description="Each school opens at its own address; you stay signed in."
       />
       {schools.length === 0 ? (
-        <EmptyState icon={<PageIcon name="lessons" />} text="Courses you join will appear here." />
+        <EmptyState icon={<PageIcon name="lessons" />} text="The schools you study at will appear here." />
       ) : (
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-4.5">
           {schools.map((school) => (

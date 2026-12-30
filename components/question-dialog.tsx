@@ -320,12 +320,13 @@ export function QuestionDialog({
               second={
                 <RichTextEditor
                   name="secondPrompt"
+                  label="Question, second language"
                   initial={second?.prompt}
                   placeholder="The same question in the second language…"
                 />
               }
             >
-              <RichTextEditor name="prompt" initial={item?.prompt} placeholder="Write the question…" />
+              <RichTextEditor name="prompt" label="Question" initial={item?.prompt} placeholder="Write the question…" />
             </Beside>
             <FieldErrors name="prompt" />
             <FieldErrors name="secondPrompt" />
@@ -659,12 +660,18 @@ export function QuestionDialog({
                 second={
                   <RichTextEditor
                     name="secondExplanation"
+                    label="Explanation, second language"
                     initial={second?.explanation}
                     placeholder="The same in the second language."
                   />
                 }
               >
-                <RichTextEditor name="explanation" initial={item?.explanation} placeholder="Why the answer is right." />
+                <RichTextEditor
+                  name="explanation"
+                  label="Explanation"
+                  initial={item?.explanation}
+                  placeholder="Why the answer is right."
+                />
               </Beside>
               <p className="text-muted-foreground text-xs leading-relaxed">
                 Shown with the results when you choose to.

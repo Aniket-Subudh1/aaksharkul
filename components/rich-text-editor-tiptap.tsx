@@ -97,10 +97,12 @@ function LinkField({ editor, onDone }: { editor: Editor; onDone: () => void }) {
 // M18: the editor itself, fetched by `RichTextEditor` (rich-text-editor.tsx) when one is first shown. The form field and
 // its value live there; this reports each change as the JSON string the field holds ('' while empty).
 export function TiptapEditor({
+  label,
   initial,
   placeholder,
   onChange,
 }: {
+  label: string;
   initial?: RichTextDoc | null;
   placeholder?: string;
   onChange: (value: string) => void;
@@ -110,7 +112,13 @@ export function TiptapEditor({
     extensions: EXTENSIONS,
     content: initial ?? '',
     immediatelyRender: false,
-    editorProps: { attributes: { class: 'prose-lms min-h-24 px-4 py-3 outline-none' } },
+    editorProps: {
+      attributes: {
+        class: 'prose-lms min-h-24 px-4 py-3 outline-none',
+        'aria-label': label,
+        'aria-multiline': 'true',
+      },
+    },
     onUpdate: ({ editor }) => {
       onChange(editor.isEmpty ? '' : JSON.stringify(editor.getJSON()));
     },

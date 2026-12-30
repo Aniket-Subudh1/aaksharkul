@@ -543,7 +543,12 @@ export async function AssessmentBuilder({
           successMessage="Instructions saved."
         >
           {ref}
-          <RichTextEditor name="instructions" initial={a.instructions} placeholder="Answer all questions…" />
+          <RichTextEditor
+            name="instructions"
+            label="Instructions"
+            initial={a.instructions}
+            placeholder="Answer all questions…"
+          />
           <FieldErrors name="instructions" />
         </FormDialog>
       )}
@@ -1393,7 +1398,12 @@ function SectionDialog({
           </span>
         </label>
         <MoreOptions title="Passage" note="A text beside its questions" open={Boolean(section?.passage)}>
-          <RichTextEditor name="passage" initial={section?.passage} placeholder="The text the questions are about…" />
+          <RichTextEditor
+            name="passage"
+            label="Passage"
+            initial={section?.passage}
+            placeholder="The text the questions are about…"
+          />
           <FieldErrors name="passage" />
         </MoreOptions>
       </DialogStep>

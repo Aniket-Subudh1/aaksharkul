@@ -59,7 +59,7 @@ export function ProjectDialog({
           />
         </Field>
         <Field name="description" label="What it is about (optional)">
-          <RichTextEditor name="description" initial={project?.description ?? null} />
+          <RichTextEditor name="description" label="What it is about" initial={project?.description ?? null} />
         </Field>
         <div role="group" aria-label="Dates" className="grid grid-cols-2 gap-5 sm:max-w-sm">
           <Field name="startsOn" label="Starts on">

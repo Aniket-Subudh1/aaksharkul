@@ -206,13 +206,19 @@ function Readiness({ course }: { course: CatalogCourse }) {
   };
   const steps: ChecklistStep[] = course.readiness.map(({ key, done }) => {
     const canDo = key === 'coordinator' ? course.canAssign : course.canEdit;
+    const early = course.cos.length === 0 && (key === 'bloom' || key === 'mapping');
     return {
       title: step[key].title,
       detail: done ? step[key].done : step[key].todo,
       done,
-      href: canDo ? EDITOR[key] : null,
+      href: canDo && !early ? EDITOR[key] : null,
       action: step[key].action,
-      waiting: key === 'coordinator' ? 'An administrator assigns it' : 'Waiting for the course coordinator',
+      waiting:
+        key === 'coordinator'
+          ? 'An administrator assigns it'
+          : canDo
+            ? 'After the outcomes'
+            : 'Waiting for the course coordinator',
     };
   });
   return (

@@ -1908,6 +1908,7 @@ function Answer({
       return (
         <RichTextEditor
           name={`q-${item.id}`}
+          label="Your answer"
           initial={written}
           placeholder="Write your answer…"
           onChange={(text) => onChange({ type: 'text', text })}

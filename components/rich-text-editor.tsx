@@ -16,11 +16,14 @@ const TiptapEditor = dynamic(() => import('@/components/rich-text-editor-tiptap'
 // saved text.
 export function RichTextEditor({
   name,
+  label,
   initial,
   placeholder,
   onChange,
 }: {
   name: string;
+  // What it is called, for a screen reader: the words over it cannot be tied to it.
+  label: string;
   initial?: RichTextDoc | null;
   placeholder?: string;
   // The same JSON string the hidden input holds ('' while empty), for a parent that saves as the person types (M04).
@@ -30,6 +33,7 @@ export function RichTextEditor({
   return (
     <div>
       <TiptapEditor
+        label={label}
         initial={initial}
         placeholder={placeholder}
         onChange={(next) => {
