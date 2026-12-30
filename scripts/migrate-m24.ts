@@ -89,7 +89,9 @@ async function raiseNumbers(): Promise<void> {
       await Membership.collection.updateOne({ _id }, { $set: capitals });
       raised += 1;
     }
-    log.info('numbers put in capitals', { field: key, people: raised, left: typed.length - raised });
+    const left = typed.length - raised;
+    // A deploy keeps warnings alone in its log.
+    log[left > 0 ? 'warn' : 'info']('numbers put in capitals', { field: key, people: raised, left });
   }
 }
 
