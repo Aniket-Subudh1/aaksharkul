@@ -35,7 +35,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M22b Uploads that go on | In progress: T0 to T4 built and live | Started 29 Dec 2026 on a plan the owner approved that day (D37), and built by the next: a lesson's video in parts, a record of every video file and the sweep of what no lesson took, a phone's HDR film in ordinary colours, and what the videos take and cost on the superadmin's screens. Live on both servers since 30 Dec 2026 (`aa9c038`). Open: the owner's walk of M22b §10 with a real iPhone and a real Android phone |
 | M23 Institutes | In progress: T0 to T14 built and live | Started 28 Dec 2026; the plan approved that day (D34). The server side is complete (T1 to T9); the mock-ups (T10) were approved on 29 Dec 2026; the batch screens (T11), the test and language screens (T12), Profile's reminder setting and the stop page (T13) and the checks with a batch of 20,000 (T14) are done, and every suite passed on this laptop. Live since 29 Dec 2026 (`b8ef579`), with the edge service. Open: the owner's walk of M23 §17 |
 | M23b Large live classes | Not started | Begun when a school wants to pay for live classes (D34) |
-| M24 University pack | Not started | |
+| M24 University pack | In progress | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). T0 done |
 | M25 Own domain and site builder | Not started | |
 | M26 Hardening and launch | In progress: part 1 | Split in two by the owner on 29 Dec 2026 (D35). Part 1, ready to sell (M26 §3.4), comes before M24: P0, P2 and P4 to P8 done and live that day (`ac177ce`). P1 and P3 (copies) wait for the first real customer, on the owner's word; P9 (mail from our domain) and the monitor for his consoles; P10 (the load night) for his word and a larger database plan; P11 is the walk of Gate A |
 
@@ -5563,3 +5563,19 @@ The owner saw it in a picture of a workspace's window: the × was not in its pla
 - On the main server: the two new indexes are there, `uploadSweep` is planned for 04:00 every day, and the platform's own health check finds no problem.
 - From outside: both sign-in pages and every file they name answer 200, `/api/health` is `"ok":true`, `live.` answers `OK`, the test service refuses a stranger, and `/api/uploads` asks one to sign in (401).
 - Cloudflare's own figures, by storage class: every operation on R2 since 28 Dec 2026, 12:00 UTC, was in ordinary storage. Two files of 20 bytes are still counted in the Infrequent Access class, from the trial of 28 Dec. Both were deleted in that hour, and the bucket's own list is empty; the class charges for 30 days at least, here a cent at most.
+
+### 2026-12-30 · M24/T0, the plan in the documents · Claude Code
+
+**Created** — Nothing.
+
+**Changed** — `docs/01-PRODUCT.md` (D38; UNI-09 and UNI-10; the words of UNI-01, UNI-07 and the roadmap), `docs/00-START-HERE.md`, `docs/milestones/M24-university.md` (what was settled before the start; the scope; §14 in three parts; §19 answered), this file (§2).
+
+**Not done** — The milestone's other sections keep their text of 16 Dec 2026 where the list at its head says otherwise; each is put right by the task that builds it.
+
+**Assumptions** — None: the owner approved the plan as a whole, the additions and the recommended answers with it.
+
+**Open questions** — M24 Q21 (@dev): whether the student app reads `rubrics` or fixed part keys. Q-P5, the price for a university that sells nothing, is still the owner's.
+
+**Verification**
+
+- The milestone was read against the code of `aa9c038`, and five rule books against its marking rules: all five refuse a student with nothing in the exam; `gradeSheetRow` with the default settings gives 40 of 40 and 0 of 60 grade P, a pass.

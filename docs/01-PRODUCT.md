@@ -74,6 +74,7 @@ Taken by the owner on 16 Dec 2026 (D18 to D30: 17 Dec; D31: 19 Dec; D32: 27 Dec;
 | D35 | What comes after institutes, and how is the platform opened for selling? | Three choices shown on 29 Dec 2026; he took the recommended one each time: "Get ready to sell", "A parent buys for them", "On the live server, one night" | M26 is built in two parts, and its first part before M24: what must stand before the first paid sale (copies of the database, alerts, known faults closed, mail from our own domain, the load the server holds). Until its second part, which the law wants by 13 May 2027, whoever pays says they are 18 or older, and a parent buys for a child through the gift that exists (STO-22). The load is measured on the live server, before there are customers, on a database of its own |
 | D36 | What is kept of a video a teacher uploads, and where? | "we will encode it and store in R2 , make it properly why would we pay 9 dollars for it" (29 Dec 2026, on a bill of $9.92 for six operations in R2's Infrequent Access class). Offered to delete originals after 30 days, he first took it and then said: "deleting in 30 days would be very bad as a bussiness desicion so better make industry grade time"; of three choices shown he took "Keep while the video exists" | The qualities students watch and the file the teacher uploaded, both in R2's ordinary storage. The original stays for as long as a lesson holds it, as Mux, Vimeo's paid plans and Kajabi keep theirs, so any video can be made again; it goes when the teacher deletes or replaces the video. No storage class charged by the started million of operations is used. Infrequent Access is looked at again when originals pass about 1,200 GB, where what it saves in a month passes its smallest charge |
 | D37 | Where are files kept, and what do we build to keep them cheaply? | "make a special storage on top of r2 with proper research so we can provide all best service with minimal cost"; "keep everything in r2 as of try to make it cheap later we will think of other as we know r2 is already cheap" (29 Dec 2026) | Everything stays in R2's ordinary storage, and nothing is built for another store. On top of it a layer of our own, after what Mux, YouTube and Facebook do: videos arrive in parts that go on after a break, each file has a record of who uses it, what nobody uses goes by itself, and the size and the cost are shown (M22b). AWS is looked at for originals when the owner's credits there arrive; students watch from Cloudflare either way |
+| D38 | What does the university pack hold beyond its text of December? | "plan next", "follow all research and rules"; the plan approved on 30 Dec 2026, after the milestone was read against the code and against the rule books of five universities and colleges | Three parts, each live by itself: a university and its term set up, marks by its own rules, then outcomes, the survey and files. Added: least marks to pass (today full internal marks and nothing in the exam is a pass), several marking policies by starting year and programme, the best of a part's tests, a term's classes made in one go with their teachers, and a file of grade sheets (UNI-07, UNI-09, UNI-10). A new university starts from 40 + 60 for theory, 50 + 50 for practical and project, 35 % in the exam to pass, no minimum attendance, NBA's 11 outcomes at 80/20. The students' survey starts with nothing chosen, an exception to `04-UX.md` §3. Second sittings, CGPA across terms, grace marks and barring from an exam stay with the exam section's own system |
 
 ## 4. Who it is for, and what the research says each needs
 
@@ -400,7 +401,7 @@ Built in this order (D11), but for M26, whose first part comes before M24 (D35).
 | M22 | **Video delivery and protection** | Adaptive streaming from R2; expiring links; the moving watermark; a limit on simultaneous sign-ins |
 | M23 | **Institutes** | Batches with dates; an earlier batch's lessons in a new one; thousands of students from a file; a test or a series for a batch; questions in two languages; reminders |
 | M23b | **Large live classes** | A class for thousands, broadcast as video; begun when a school wants to pay for live classes (D34) |
-| M24 | **University pack** | Structure, internal marks and outcomes as modules with a short setup; programme outcomes configurable (11 by default); 80/20 attainment; the attendance rule as a setting; the APAAR id; exports that assume no format |
+| M24 | **University pack** | A university set up from pasted lists and one file of people; a term's classes in one go; marking policies with least marks to pass; programme outcomes configurable (11 by default); 80/20 attainment and a survey; the attendance rule as a setting; the APAAR id; exports that assume no format |
 | M25 | **Own domain and site builder** | The paid add-on: the workspace's own domain, template pages published to R2, our name removed |
 | M26 | **Hardening and launch** | Part 1, ready to sell: load and isolation proved, copies of the database and alerts, mail that stops when it bounces. Part 2: DPDP duties in place before 13 May 2027; support and payout commitments published |
 
@@ -593,14 +594,16 @@ One line per requirement; the milestone file holds the detail and the acceptance
 
 | ID | Requirement | Priority |
 |---|---|---|
-| UNI-01 | Structure: schools, departments, programmes, batches and sections, terms, set up in a short guided sequence with CSV import of students | Must |
+| UNI-01 | Structure: schools, departments, programmes, batches and sections, terms and courses, set up from pasted lists in a short guided sequence, with one file of students and teachers | Must |
 | UNI-02 | Internal marks by the workspace's own marking policy, with locks, grade sheets and marks exchange by CSV | Must |
 | UNI-03 | Programme outcomes and specific outcomes configurable per programme; 11 POs by default (NBA 2025) | Must |
 | UNI-04 | Attainment with direct and indirect weights set per workspace, 80/20 by default; indirect attainment from course-exit surveys | Must |
 | UNI-05 | The attendance threshold is a workspace setting | Must |
 | UNI-06 | The APAAR id on a student's membership | Should |
-| UNI-07 | Exports of outcomes, attainment, marks and attendance as CSV and Excel, assuming no accreditation format | Must |
+| UNI-07 | Exports of outcomes, attainment, marks, attendance and grade sheets as CSV and Excel, assuming no accreditation format | Must |
 | UNI-08 | Credits earned through SWAYAM recorded against a programme, within the 40 % cap | Could |
+| UNI-09 | Several marking policies, each from a starting year and for chosen programmes, with least marks to pass for internal marks, the exam and both together, and the best of a part's tests | Must |
+| UNI-10 | A term in one go: a semester for each course of a programme; the term's classes made with their students; teachers from a pasted list; classes opened, closed or taken away together; who comes later joins their section's classes by themselves | Must |
 
 ### 12.7 Own domain and site builder (M25)
 

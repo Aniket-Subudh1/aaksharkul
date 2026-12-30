@@ -3,15 +3,32 @@
 | | |
 |---|---|
 | Depends on | M18 (speed rules, 02 §6). M19 (tenancy, memberships with details and scope, `can()` and `scopeFilter()`, People and its CSV import, the students' address with sign-in by code or by ID and PIN, `joining: 'added'` for a University (T7b), the marking-policy rewording of T2). M20 (module registry and `requireModule`, the settings page as one page of sections (UX-11), the side panel, words by kind, `tests/e2e/ux.spec.ts`, filters without pills). M23 (the word "batch": its §19 Q7 asks M24 to rename the intake to `Intake`; its partial unique index on runs). M26 (DPDP duties that cover the APAAR id) |
-| Requirements | UNI-01, UNI-02, UNI-03, UNI-04, UNI-05, UNI-06 (Should), UNI-07. UNI-08 (Could) is not built |
-| Decisions | D1, D4, D5, D6, D8, D10, D16, D17; the owner's UX rules of 16 Dec 2026 (`docs/04-UX.md`) |
+| Requirements | UNI-01 to UNI-05, UNI-06 (Should), UNI-07, UNI-09, UNI-10. UNI-08 (Could) is not built |
+| Decisions | D38 (what the pack holds), D1, D4, D5, D6, D8, D10, D16, D17; the owner's UX rules of 16 Dec 2026 (`docs/04-UX.md`) |
 | Modules | `structure` (reshaped: guided setup, classes, the attendance rule), `evaluation` (reshaped: the workspace's own marking policy), `outcomes` (reshaped: outcomes per programme, course-exit survey, direct and indirect weights). No new key |
 | Permissions | None added. Used: `structure.manage`, `evaluation.manage`, `evaluation.view`, `outcomes.manage`, `reports.view`, `courses.manage`, `courses.view`, `members.manage`, `members.view`, `workspace.settings` |
-| Collections | New: `surveys`, `surveyResponses`, `exportFiles`. Renamed: `batches` → `intakes`. Changed: `programs` (outcomes), `courses` (`coMap.outcome`), `attainments` (codes, indirect values), `settings` (`evaluation`, `attainment`, new `attendanceRule`), `offerings` (`intakeId`, policy copy), `internalMarks` (parts), `rubricMarks` (component), `assessments` (`countsToward`), `memberships` (`intakeId`, `apaarId`), `gradeSheets` and `syncRuns` (`intakeId`), `curriculumentries` (`stream`, `courseType` removed) |
+| Collections | New: `markingPolicies`, `surveys`, `surveyResponses`, `exportFiles`. Renamed: `batches` → `intakes`. Changed: `programs` (outcomes), `courses` (`coMap.outcome`), `attainments` (codes, indirect values), `settings` (`evaluation` and `grading` give way to `markingPolicies`; `attainment`; new `attendanceRule`), `offerings` (`intakeId`, `elective`, `policy`), `internalMarks` (parts), `rubricMarks` (component), `assessments` (`countsToward`), `memberships` (`intakeId`, `apaarId`), `enrollments` (a source), `terms` (`status` gone), `gradeSheets` and `syncRuns` (`intakeId`; kinds), `curriculumentries` (`semester`) |
 | Routes | New: `/structure` (Departments), `/structure/programmes`, `/structure/terms`, `/structure/programmes/[id]` with `/outcomes` and `/batches`, `/classes`, `/exams`, `/exams/[intakeId]`. New as well: `/settings/marking-policy`, the full-screen editor (M20 shows the old policy as a Settings section with three Edit modals, which this replaces). Changed: `/courses/[offeringId]/marks`, `/courses/[offeringId]/outcomes`, `/courses/[offeringId]` (survey card), `/reports/attainment`, `/api/files/[...key]` (purpose `export`), M20's settings page (three sections), M19's People (APAAR, import columns), `/home` (setup line). Removed: `/admin`, `/admin/departments`, `/admin/programs/**`, `/admin/terms`, `/admin/offerings`, `/admin/exams/**`, `/courses/[offeringId]/marks/[component]`, `/api/exports/internal-marks` |
 | Packages | — (`write-excel-file` 4.1.1 and `papaparse` 5.7.0 are installed, 03 §1.2; their rows gain `worker/jobs/exports.ts` under "May be imported in") |
 | Env vars | — |
 | Components | Added to the inventory (03 §6.4) as required client boundaries: `marking-policy-editor` (`MarkingPolicyEditor`, the full-screen editor, UX-06), `survey-steps` (`SurveySteps`, one outcome per step in the survey modal, UX-05) |
+
+> **Settled on 30 Dec 2026, before the work started** (`01-PRODUCT.md` D38; the plan the owner approved that day). This file was written on 16 Dec, before M20b to M22b were built. It has since been read against the code and against the rule books of five universities and colleges, left unnamed here. Where a section below disagrees, this list wins until the task that builds the section corrects it in its own commit; file and line numbers below are of 16 Dec.
+>
+> - **Three parts, each live by itself (§14).** A university and its term set up (T0 to T5); marks by its own rules (T6 to T9); outcomes, the survey and files (T10 to T13). In each the server comes first, then mock-ups for the owner, then the screens as drawn, then a push with the owner's yes.
+> - **Two checklists (§4 J1).** Once, on `/structure`: departments, programmes, batches and sections, terms, courses with their semesters, people and, from Part 2, the marking policy. Every term, on `/classes`: make the classes, give them their teachers, open them.
+> - **A term in one go (UNI-10).** Each course of a programme has a semester. The academic year turns in June: a term that starts from June to November is odd, from December to May even, so a batch of 2026 is in semester 1 in July 2026 and in 2 in January 2027. One window shows every batch with its semester, which can be changed there, and the classes it will get. The worker makes them, one class a transaction, with the section's students; a course of a basket with a choice gets one class for the whole batch, without students. A second run makes nothing twice. Teachers come from one pasted list. Classes are opened, closed or, while nothing is in them, taken away together.
+> - **Who comes later joins their section's classes by themselves,** and who changes section moves, but never out of a class where they have marks or attendance: that one is named instead. Someone a teacher added by hand is never moved.
+> - **One file for students and teachers,** which also puts right the details of those already here. A row needs an e-mail or a roll number; without an e-mail the roll number is the ID to sign in with. The file makes no PIN: slips are printed a section at a time, as thousands of PINs would keep a request too long.
+> - **A term's state comes from its dates,** not from a field someone must remember to change, and terms may overlap: first-years often begin later.
+> - **`batches` (M23) stays on for universities.** Off, it would take away copying lessons between classes and giving a test to a class. There a run is a "class", and "batch" is the yearly intake only.
+> - **Several marking policies (UNI-09),** a collection in place of §5.7's one form. Each has a name, the starting year it counts from (empty: every batch), its programmes (empty: all), the parts of §5.7, the least marks to pass (internal, exam, both together, each a percentage or none), the best of a part's tests where the part says so, the rounding, and the grade scale, a setting of its own today. A batch takes a policy that names its programme before one for all, and then the one with the latest year not after its own.
+> - **Why least marks:** today 40 of 40 internal marks and 0 of 60 in the exam is grade P, a pass. Below one of them the grade is the scale's last, with the reason on the sheet. A component with no exam asks for no exam mark. Policies made from what exists have none, so no old result changes.
+> - **No `confirmed`.** Classes are refused while no policy covers their batch. A class keeps its own copy; one button on the policy gives its new version to its unlocked classes and names those it cannot change, in place of **Use the current policy** on each class.
+> - **The survey (§4 J5) starts with nothing chosen,** an exception to `04-UX.md` §3: a ready-made answer gets sent by mistake.
+> - **A tenth export, `gradeSheets` (§8.7):** credits, grades, points and the APAAR id, which the national credit bank asks for. Date of birth, gender and the Aadhaar name are not collected.
+> - **What exists moves inside each deploy (§13),** at the start of `scripts/sync-indexes.ts`, before the new release is switched on. New names are written beside the old ones, which go only with the next part, so the release before can come back. No dump is taken and the worker is not stopped. In Part 2 every class's marks are worked out with the new code and compared with the stored ones; one difference stops the deploy.
+> - **Already true:** the curriculum's `stream` and `courseType` went with M19; the marking policy's old pages, `ChipInput`, `overseenDepartments`, `managesDepartment` and `app/(app)/admin/users/` with M19 and M20; the credits of a pasted course need a reader of their own (`parseCredits` does not exist).
 
 ## 1. Goal
 
@@ -69,13 +86,14 @@ Facts from the code:
 
 | Id | What is built |
 |---|---|
-| UNI-01 | Setup checklist on `/structure`: departments (with schools), programmes, batches and sections, terms, courses with codes and credits (part of `structure`, 01 §6.3), students from M19's CSV import with structure columns, the term's classes; the structure and classes screens rebuilt to 04-UX |
-| UNI-02 | The marking policy as the workspace's own (parts, marks, sources, attendance bands, rounding) in a full-screen editor at `/settings/marking-policy`, which M24 creates in place of M20's three Edit modals (M20 §7.11); the grade scale stays M20's Grades section; internal marks, locks, unlock with reason, grade sheets and the exam-section exchange on it; the Marks tab and Exams rebuilt to 04-UX |
+| UNI-01 | Setup checklist on `/structure`: departments (with schools), programmes, batches and sections, terms, courses with codes, credits and semesters (part of `structure`, 01 §6.3), students and teachers from one file; the structure screens rebuilt to 04-UX |
+| UNI-10 | The term's classes made in one go with their students, teachers from a pasted list, classes opened, closed or taken away together, who comes later seated by themselves; the classes screen rebuilt to 04-UX |
+| UNI-02, UNI-09 | Marking policies as the workspace's own (a name, from which starting year, for which programmes; parts, marks, sources, attendance bands, the best of the tests, least marks to pass, rounding, the grade scale) in a full-screen editor, in place of M20's Edit modals (M20 §7.11); internal marks, locks, unlock with reason, grade sheets and the exam-section exchange on it; the Marks tab and Exams rebuilt to 04-UX |
 | UNI-03 | Programme outcomes and specific outcomes per programme (1–15 POs, 0–5 PSOs, each a name and statement); 11 NBA 2025 POs by default; course maps by code |
 | UNI-04 | Direct and indirect weights per workspace (80/20 default); a course-exit survey per class; indirect values per CO, per outcome and per programme; overall attainment |
 | UNI-05 | The minimum attendance as a workspace setting (none by default) and every reader of it |
 | UNI-06 | The APAAR id on a student's membership: entered, imported, masked, exported, audited |
-| UNI-07 | Exports of outcomes, CO maps, attainment, internal marks, marks by part, attendance and the exam-section file, as CSV or Excel, made in the worker |
+| UNI-07 | Exports of outcomes, CO maps, attainment, internal marks, marks by part, attendance, grade sheets and the exam-section file, as CSV or Excel, made in the worker |
 
 ### Out
 
@@ -84,7 +102,8 @@ Facts from the code:
 | UNI-08: SWAYAM credits against a programme within the 40 % cap | Could; waits for the owner (01 §12). Credit transfer has "few takers" (`universities-and-regulation.md` §1). §19 Q14 |
 | Employer, alumni and graduate-exit surveys; co-curricular indirect attainment | UNI-04 names course-exit surveys only |
 | NBA SAR, NAAC SSR or any accreditation template | W10 "exports that do not assume a format"; NAAC's framework not launched |
-| Best-of-N, dropping the lowest, weighting assessments inside a part | Not asked; parts take the mean of their assessments as today (`lib/domain/evaluation.ts:65-68`). §19 Q11 |
+| Second sittings of an exam, CGPA across terms, grace marks, barring from an exam for low attendance | The exam section's own system does these (D38) |
+| Weighting assessments inside a part | Not asked; a part takes the mean of its assessments, or of the best of them (UNI-09) |
 | L-T-P credit display | Credits stay theory-practical-project (`lib/domain/catalog.ts:38-39`). §19 Q12 |
 | A link to the university's exam system or student information system | 01 §10.2 (SSO and SIS links out); the exchange stays a CSV file |
 | A course "type" label replacing `COURSE_TYPES` | Removed with the old customer (M19 T2); a programme's baskets already say core or choice (`lib/schemas/structure.ts:30`) |
@@ -557,45 +576,37 @@ Release order: (1) `mongodump` of the database; (2) stop the worker; (3) deploy 
 
 | # | Task | Files | Done when | Commit |
 |---|---|---|---|---|
-| T1 | The intake model `Batch` → `Intake` | `lib/models/batch.ts` → `intake.ts`; every `batchId` meaning the intake (models, schemas, `lib/schemas/jobs.ts`, DAL with `listBatchesForSelect` → `listIntakesForSelect`, actions, worker, tests) | `npm run check` green; `git grep -n "batchId"` lists only the institute meaning (`scope.batchIds`, `can(…, { batchId })`, M19) | M24(rename): name the university intake Intake in the code |
-| T2 | Models and schemas | `lib/schemas/{settings,outcomes,structure,exams,assessment,marks}.ts`, `lib/models/{program,course,attainment,survey,survey-response,export-file,offering,internal-mark,rubric-mark,assessment,sync-run,curriculum-entry}.ts`, M19's membership model | schemas parse §5's examples; `lib/models/tenant.test.ts` passes (every new model scoped) | M24(models): outcomes per programme, the marking policy's parts, surveys and exports |
-| T3 | Migration | `scripts/migrate-m24.ts`, `package.json` script, `tests/integration/migrate-m24.test.ts` | a seeded old-shape workspace migrates; E2 marks equal; a doctored mark stops the run | M24(migrate): move existing university data to the new shapes |
-| T4 | Marking policy and internal marks | `lib/domain/{evaluation,grades,attendance}.ts` (+ tests), `lib/data/{internal-marks,marks,locks,grade-sheets,exams,projects,classroom,settings}.ts`, `app/(app)/settings/actions.ts`, marks, assessments and projects actions, `app/(app)/exams/actions.ts`, `lib/format.ts` | E1–E9 pass; integration tests of §15 pass; `PART_LABEL`, `CRITERION_LABEL`, `RUBRICS` gone | M24(policy): mark by the workspace's own marking policy |
-| T5 | Programme outcomes and attainment | `lib/schemas/outcomes.ts`, `lib/domain/{outcomes,attainment}.ts`, `lib/data/{structure,courses,attainment,attainment-views}.ts`, catalog actions, `worker/jobs/mail.ts`, `lib/domain/catalog.ts` | first step: compare `NBA_ENGINEERING_POS` with NBA's 2025 SAR and record the result; A1–A7 pass; `OUTCOME_CODES` and `DEFAULT_OUTCOME_TITLES` gone | M24(outcomes): programme outcomes per programme and indirect attainment |
-| T6 | Course-exit survey | `lib/data/surveys.ts`, outcomes actions, `lib/queue.ts`, `lib/schemas/jobs.ts`, `worker/jobs/compute.ts`, `lib/models/notification.ts` | open, answer, close, delayed close and attainment pass integration tests | M24(survey): course-exit surveys feed indirect attainment |
-| T7 | Setup and structure data | `lib/domain/setup.ts` (+ test), `lib/data/structure.ts`, `lib/data/offerings.ts`, `app/(app)/structure/actions.ts`, `app/(app)/classes/actions.ts` | §10.5 vectors; each paste action is all or nothing and audited; scoped reads pass two-department tests | M24(setup): set up a university from pasted lines |
-| T8 | APAAR and import columns | `lib/domain/apaar.ts` (+ test), M19's people actions and CSV parser | §10.6 vectors; duplicates refused; audit masked | M24(people): the APAAR id and structure columns on memberships |
-| T9 | Attendance rule | `lib/schemas/settings.ts`, `lib/data/classroom.ts:313-327,855-909`, People page data | flags follow the setting; none by default | M24(attendance): the minimum attendance as a workspace setting |
-| T10 | Exports | `lib/domain/exports.ts` (+ test), `lib/data/exports.ts`, `app/(app)/exports/actions.ts`, `worker/jobs/exports.ts`, `worker/index.ts`, `lib/queue.ts`, `lib/domain/uploads.ts`, `lib/schemas/uploads.ts`, `app/api/files/[...key]/route.ts`, `lib/rate-limit.ts` caller; delete `app/api/exports/internal-marks/route.ts` | every kind makes CSV and Excel; memory measured (§12); sweep deletes; the exam file writes its run, `lastPushedAt` and audit | M24(exports): format-neutral CSV and Excel files from the worker |
-| T11 | Structure screens | `app/(app)/structure/**`, `components/app-nav.tsx`, `lib/schemas/modules.ts` (the `structure` and `evaluation` hrefs become `/structure`, `/classes`, `/exams`), `app/(app)/home/page.tsx`; delete `app/(app)/admin/{page.tsx,departments,programs,terms}` | S1–S5c, S19 built to §7; UX check passes on them | M24(ui-structure): one structure page with a setup checklist |
-| T12 | Classes screen | `app/(app)/classes/page.tsx`; delete `app/(app)/admin/offerings` | S6 built | M24(ui-classes): classes of a term in one list |
-| T13 | Exams screens | `app/(app)/exams/**`; delete `app/(app)/admin/exams/**` | S7, S8 built; sheet in a side panel with Print | M24(ui-exams): exams by batch, sheets in a side panel |
-| T14 | Marking policy and Marks tab | `components/marking-policy-editor.tsx`, `app/(app)/settings/marking-policy/page.tsx` (new; replaces M20's `app/(app)/settings/policy-section.tsx`), M20's settings page sections, `app/(app)/courses/[offeringId]/marks/page.tsx`; delete `marks/[component]`; `components/new-assessment-dialog.tsx` | S9, S10, S12, S13 built | M24(ui-policy): the marking policy editor and a read-first Marks tab |
-| T15 | Outcomes screens | programme Outcomes tab, `components/course-outcomes.tsx`, `components/co-po-editor.tsx`, `components/co-po-matrix.tsx`, `components/survey-steps.tsx`, course Overview, `app/(app)/reports/attainment/page.tsx`, S11 | S5b, S11, S14–S16 built | M24(ui-outcomes): outcomes, the survey and direct, indirect and overall attainment |
-| T16 | People and export screens | M19's People panel and modals, profile, the Export modal on S5b, S8, S13, S14, S16 | S17, S18 built | M24(ui-exports): export files and the APAAR id on screen |
-| T17 | Journeys and load | `tests/e2e/university.spec.ts`, `tests/e2e/ux.spec.ts` list of pages, `tests/integration/isolation.test.ts` cases, `tests/load` rerun | §15 green; load bar met; `PROGRESS.md` entry | M24(e2e): prove the university journeys |
+| **Part 1** | **Set up a university and a term** (UNI-01, UNI-05, UNI-06, UNI-10) | | | |
+| T0 | The documents | `docs/01-PRODUCT.md`, this file | what the owner approved is written down | M24(docs) |
+| T1 | The intake model `Batch` → `Intake`, and what exists moved | `lib/models/batch.ts` → `intake.ts`; every `batchId` that means the intake (models, schemas, jobs, DAL, actions, worker, tests); `scripts/migrate-m24.ts`, called by `scripts/sync-indexes.ts` | `batchId` is left only where it means a run (`scope.batchIds`, `can(…, { batchId })`, `givenTo.batchIds`); an old-shape workspace moves over, twice without harm | M24(rename) |
+| T2 | Structure from pasted lines | `lib/domain/setup.ts` (+ test), `lib/schemas/structure.ts`, `lib/data/structure.ts`, `app/(app)/structure/actions.ts`, `lib/models/{curriculum-entry,term}.ts` | §10.5; each paste is all or nothing, names every wrong line and is audited; two-department tests pass | M24(setup) |
+| T3 | People: the file, APAAR, slips by section, the minimum attendance | `lib/domain/{csv,apaar,attendance}.ts`, `app/(app)/people/actions.ts`, `lib/data/{people,student-ids,classroom}.ts`, `lib/schemas/settings.ts` | §10.2 and §10.6; the file updates who is here; duplicates refused; the audit masked; flags follow the setting | M24(people) |
+| T4 | The term's classes | `worker/jobs/classes.ts`, `lib/data/offerings.ts`, `app/(app)/classes/actions.ts`, `lib/queue.ts`, `lib/schemas/jobs.ts` | a job stopped halfway and run again seats nobody twice; a late student, a change of section, a class that keeps its student | M24(classes) |
+| T5 | Mock-ups for the owner, then S1 to S6, S12, S18, S19 | `app/(app)/structure/**`, `app/(app)/classes/**`, `app/(app)/people/**`, Settings, Home; `app/(app)/admin/{page.tsx,departments,programs,terms,offerings}` deleted | built as drawn; UX check passes; journeys J1 and J8 | M24(ui-setup) |
+| **Part 2** | **Marks by its own rules** (UNI-02, UNI-09) | | | |
+| T6 | Marking policies and their arithmetic | `lib/models/marking-policy.ts`, `lib/domain/{evaluation,grades}.ts` (+ tests), `lib/schemas/marking.ts`, `lib/data/marking-policies.ts` | §10.1 with the five rule books as vectors; two policies in one term | M24(policy) |
+| T7 | What exists moves over | `scripts/migrate-m24.ts` and its test | every mark equal; one changed mark stops it | M24(migrate) |
+| T8 | Marks, locks, the exam section and grade sheets on the policy; a Dean and a Head of department see their part | `lib/data/{internal-marks,marks,locks,exams,grade-sheets,projects}.ts`, marks, assessments, projects and exams actions, `lib/format.ts` | integration tests of §15; `PART_LABEL`, `CRITERION_LABEL`, `RUBRICS` gone | M24(marks) |
+| T9 | Mock-ups for the owner, then S7 to S10 and S13 | the policy editor, the Marks tab, `app/(app)/exams/**`; `app/(app)/admin/exams` deleted | built as drawn; UX check passes; journeys J2, J3 and J6 | M24(ui-marks) |
+| **Part 3** | **Outcomes, the survey, files** (UNI-03, UNI-04, UNI-07) | | | |
+| T10 | Outcomes of each programme, and attainment | `lib/schemas/outcomes.ts`, `lib/domain/{outcomes,attainment}.ts`, `lib/data/{structure,courses,attainment,attainment-views}.ts`, catalogue actions, `worker/jobs/mail.ts` | A1 to A7; `OUTCOME_CODES` and `DEFAULT_OUTCOME_TITLES` gone | M24(outcomes) |
+| T11 | The survey at the end of a course | `lib/data/surveys.ts`, outcomes actions, the closing job | open, answer, close by hand and by date, attainment | M24(survey) |
+| T12 | Files | `lib/domain/exports.ts`, `lib/data/exports.ts`, `app/(app)/exports/actions.ts`, `worker/jobs/exports.ts`, `app/api/files/[...key]/route.ts`; `app/api/exports/internal-marks/` deleted | every kind makes CSV and Excel; memory measured (§12); the sweep deletes | M24(exports) |
+| T13 | Mock-ups for the owner, then S5b, S11, S14 to S17; the whole journey and the load | outcomes, survey, attainment and export screens; `tests/e2e/university.spec.ts`; `tests/load` | built as drawn; §15 green; a college of 2,400 students made by the real job; the load bar met on the laptop | M24(ui-outcomes), M24(e2e) |
 
-**T1.** Rename in one commit with no other change, so review is a diff of names, following M23 §19 Q7 (`Intake`, collection `intakes`, `intakeId`). The screen word stays "Batch" in a University workspace (01 §6.4).
+**T1.** The rename is one commit with no other change of behaviour, following M23 §19 Q7 (`Intake`, collection `intakes`, `intakeId`). The screen word stays "Batch" in a University workspace (01 §6.4).
 
-**T2.** Update 03 §4.4 (purpose `export`), §4.6 (three notification kinds), §4.7 (settings rows), §4.8 (export rows replace the internal-marks export row), 02 §6.3 (no change to cached readers) and 02 §11 (`makeExport`, `exportCleanup`, `closeSurvey`, scheduler `exportSweep`) in the same commit, as 03 §4 requires.
+**T6, T8.** The student app reads `/api/mobile/v1/courses/<id>/marks`. Its fields stay (`components`, `parts[].label`, `max`, `marks`, `assessments`, `attendance`, `internalPct`, `complete`, `trend`, `points`); `parts[].key` becomes free text, and `rubrics` folds into `parts` with their component (§19 Q21). The change is recorded for the app's team in `PROGRESS.md`.
 
-**T3.** The comparison in step 3 is the guard of law 7: a workspace whose marks would change is not migrated, and the report names the class and the difference.
+**T7.** The comparison is the guard of law 7: a workspace whose marks would change is not moved, the deploy stops, and the log names the class.
 
-**T4.** Remove the old customer's names from the policy comments (`lib/schemas/settings.ts:60,103-104,184-185`, `lib/domain/evaluation.ts:10`); M19 T2 renamed "Examination Policy" to "marking policy" but left the values (M19 §14). `createClasses` refuses until `confirmed`.
+**T10.** The 11 statements of §10.4 were compared word for word with a college's copy of NBA's list; NBA's own site refuses our requests, so they are shown to each university as a start it can edit. The mobile outcomes route keeps its shape; `outcome` is any code.
 
-**T5.** First step: fetch NBA's SAR of 14 Jan 2025 (`https://www.nbaind.org/files/2-SAR-UG-EG-T2-14-1-2025_Format_20250115122255.pdf`) or its 2026 manual from a network that is not refused, and compare the 11 statements; record any difference in `PROGRESS.md` and use NBA's text. The mobile outcomes route (`app/api/mobile/v1/courses/[offeringId]/outcomes/route.ts`) keeps its shape; `outcome` is now any code.
+**T11.** The delayed closing job follows 03 §4.5: its id contains `closesAt`, so a changed date is a new job and the old one finds nothing to do.
 
-**T4, the student app.** `getMyMarks` feeds the app's marks route (`app/api/mobile/v1/courses/[offeringId]/marks/route.ts`). Its fields stay (`components`, `parts[].label`, `max`, `marks`, `assessments`, `attendance`, `internalPct`, `complete`, `trend`, `points`); `parts[].key` becomes free text and `rubrics` folds into `parts` with their component. Record the change for the app's team in `PROGRESS.md` (§19 Q21).
+**T12.** The rule for `test-file` in `app/api/files/[...key]/route.ts` is the model for `export`.
 
-**T6.** The delayed `closeSurvey` job follows 03 §4.5: its id contains `closesAt`, so a changed date is a new job and the old one finds nothing to do.
-
-**T7.** `overseenDepartments`, `departmentScope` and `managesDepartment` (`lib/auth/access.ts:22-75`) are replaced in the files M24 touches by M19's `scopeFilter` and `can(…, { departmentId })`; if M19 T5 did it already, nothing remains.
-
-**T10.** Copy the `test-file` rule of `app/api/files/[...key]/route.ts:123-134` for `export`. Measure Excel memory as §12 says.
-
-**T11–T16.** Each screen uses M20's side panel, `FormDialog`, `DataTable`, `Checklist`, `Section`; no new look-alike (law 4). The tabs are `TabNav`. The two new components join 03 §6.4 in the commit that adds them.
-
-**T17.** The isolation suite gets a case for every new DAL function: `getSetupState`, `listClasses`, `getMarkingPolicy`, `getProgramOutcomes`, `getSurvey`, `listMyExports`, and the export file route.
+**Every part.** The registries of 03 (§3.6, §4.4 to §4.8, §5.3, §6.4) and 02 §11 change in the commit that changes the code. Each new function of `lib/data` gets a case in the isolation suite. Each screen uses the side panel, `FormDialog`, `DataTable`, `Checklist` and `Section` that exist (law 4).
 
 ## 15. Tests
 
@@ -674,27 +685,31 @@ Release order: (1) `mongodump` of the database; (2) stop the worker; (3) deploy 
 
 ## 19. Open questions
 
-| # | Question | Tag | Recommendation | Blocks |
-|---|---|---|---|---|
-| Q1 | Should `batches` (M23) be on for University workspaces? 01 §6.3 turns it on for University, while 01 §6.4 calls a University run a "Class" and the intake shows as "Batch", so one University screen could say "Batch" for two things. (The code rename to `Intake` follows M23 §19 Q7 and is T1.) | @owner | University starts with `batches` off; turn it on only for a university that also runs short batches | none in M24 |
-| Q2 | The default marking policy: 40 internal + 60 exam for theory, 50 + 50 for practical and project, round to nearest. No regulator sets one | @owner | Accept as a starting point; the setup step makes each university confirm it | T2 defaults |
-| Q3 | The default minimum attendance: none, or 75 %? | @owner | None: no national rule (`universities-and-regulation.md` §1) | T9 default |
-| Q4 | The survey scale: four choices scored 0–3, on the same scale as direct levels; no answer preselected, which departs from 04-UX §3 ("one chosen by default") to avoid biasing answers (UX-34 needs your approval) | @owner | Approve both | T6, T15 |
-| Q5 | Overall when a course or programme has no survey answers: show the direct value marked "Direct only" | @owner | Yes | T5 |
-| Q6 | Offer a one-click move of a programme from the old 12 POs to the 11 of 2025? | @owner | No: comparing an older 12-PO list with the 2025 copy, the numbers shift (project management and life-long learning move from PO11 and PO12 to PO10 and PO11; an inference, not an NBA statement), so a mechanical move would change what saved maps mean; programmes edit their own list | none |
-| Q7 | Keep the CO map per course (shared by every programme that lists it) rather than per programme? PSOs then mean "PSO1 of each programme" | @owner, @dev | Keep per course, as today | none |
-| Q8 | Does the APAAR id have a check digit or reserved ranges? None was found published | @dev | Check apaar.education.gov.in before T8; until then 12 digits only | T8 validation |
-| Q9 | 01 §7.3 gives Dean and Head of department no `outcomes.manage`; should a Head of department edit their programmes' outcomes? | @owner | Keep 01 as written; an Admin gives a custom role if wanted | none |
-| Q10 | The academic year starts in June for the year label | @owner | Yes, editable per term later if needed | T7 |
-| Q11 | Best-of-N or dropping the lowest assessment inside a part | @owner | Later, if a customer asks | none |
-| Q12 | Show credits as L-T-P? | @owner | Not now | none |
-| Q13 | Pasted lines and CSV files still pass through a Server Action (≤ 2 MB, 03 §1.3), not a presigned upload. Is that acceptable under 02 §5.3? | @dev | Yes: text is small and parsed once; files to storage stay presigned | none |
-| Q14 | UNI-08: record SWAYAM credits against a programme within the 40 % cap | @owner | Wait for a customer's request (Could) | UNI-08 |
-| Q15 | M20's Grades section edits up to 12 grades × 3 values in a large modal (M20 §7.11): 36 boxes, beyond UX-05's "about eight fields". Move the scale into the marking policy editor? | @dev, @owner | Yes, in T14, if M20's modal fails the UX check | T14 |
-| Q16 | The live-class presence share stays at 75 % by default with the old "Q-17" comment (`lib/schemas/settings.ts:189`) | @owner | Keep 75 %; drop the comment (M19 T2 rewording) | none |
-| Q17 | Can M19's people import of 5,000 rows run in a request? | @dev | M19 decides; M24 only adds columns | T8 |
-| Q18 | A programme has at most 15 POs and 5 PSOs, so a course's map fits a modal without sideways scrolling (§5.2). Enough? | @owner | Yes: NBA lists 11 POs; no source gave a usual count of PSOs | T2 limits |
-| Q19 | The Courses step (codes, titles, credits, programme) is read as part of UNI-01, because `structure` covers "course codes and credits" (01 §6.3); without it a university adds hundreds of courses one at a time | @owner | Keep it in UNI-01 | T7, T11 |
-| Q20 | Three numbers with no source: survey means shown from 5 answers; export files kept 7 days; at most 100,000 rows a file (until measured, §12) | @owner, @dev | Accept; T10 replaces the row cap with the measured figure | T6, T10 |
-| Q21 | Does the student app read `rubrics` or fixed part keys (`midTerm1`) from `/api/mobile/v1/courses/<id>/marks`? | @dev | Check the app's code before T4; if it does, keep `rubrics` in the response for one release | T4 |
-| Q22 | Should a student's roll number be the ID they sign in with, or a separate ID? | @owner | The roll number: students know it, and it is unique in the workspace (M19 §10.5) | T8 |
+Settled with the plan of 30 Dec 2026 (D38), unless the row says otherwise.
+
+| # | Question | Answer |
+|---|---|---|
+| Q1 | Should `batches` (M23) be on for University workspaces? | On. Off, it would take away copying lessons between classes and giving a test to a class. A university's run is a "class", so "batch" means the yearly intake alone |
+| Q2 | The marking policy a new university starts from | 40 + 60 for theory, 50 + 50 for practical and project, 35 % in the exam to pass, rounded to the nearest whole number. No regulator sets one; it is checked before the first class |
+| Q3 | The default minimum attendance | None: no national rule (`universities-and-regulation.md` §1). A workspace that exists keeps the value in effect |
+| Q4 | The survey's scale, and nothing chosen beforehand | Four choices scored 0 to 3, on the scale of the direct levels; nothing chosen, an exception to 04-UX §3 |
+| Q5 | Overall attainment when nobody answered | The direct value, marked "Direct only" |
+| Q6 | A one-click move of a programme from the old 12 POs to the 11 of 2025 | No: the numbers shift, so a mechanical move would change what saved maps mean |
+| Q7 | The CO map per course, or per programme? | Per course, as today |
+| Q8 | Has the APAAR id a check digit? | None was found published: 12 digits only |
+| Q9 | Should a Head of department edit their programmes' outcomes? | 01 §7.3 as written; a custom role gives it where wanted |
+| Q10 | The academic year starts in June | Yes |
+| Q11 | The best of a part's tests | Built (UNI-09) |
+| Q12 | Credits as L-T-P | Not now |
+| Q13 | Pasted lines and the people file pass through a Server Action (2 MB at most) | Yes: text is small and read once; files to storage stay presigned |
+| Q14 | UNI-08, SWAYAM credits | Waits for a customer (Could) |
+| Q15 | The grade scale: 36 boxes in one modal (M20 §7.11) | Moves into the policy's editor (T9) |
+| Q16 | The live-class presence share stays at 75 % | Yes |
+| Q17 | Does a people file of 5,000 rows run in a request? | Yes, without PINs, which are made with the slips of a section |
+| Q18 | At most 15 POs and 5 PSOs a programme | Yes |
+| Q19 | Courses are part of the set-up (UNI-01) | Yes, with their semesters |
+| Q20 | Survey means from 5 answers; files kept 7 days; at most 100,000 rows a file | Yes; T12 replaces the last with the measured figure |
+| Q21 | Does the student app read `rubrics` or fixed part keys from the marks route? | @dev, open: the app's code is not in this repository. The fields stay for one release (T8) |
+| Q22 | The roll number as the ID a student signs in with | Yes |
+
+Open, and not in the way: what a university that sells nothing here pays (Q-P5, `PROGRESS.md` §3).
