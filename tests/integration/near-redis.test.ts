@@ -2,8 +2,8 @@ import { Redis } from 'ioredis';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
 // M18b (SPD-05, AC-M18b-04): what a click needs of Redis goes to the one beside the server, and the queues' Redis is
-// not asked. The near one is this Redis's database 5, which nothing else here uses.
-const NEAR = 'redis://localhost:6379/5';
+// not asked. The near one is this Redis's database 9: emptied here, so never one a part of the suite works in.
+const NEAR = 'redis://localhost:6379/9';
 // Named before the settings are read, which the shared setup does when it connects.
 process.env.REDIS_FAST_URL = NEAR;
 let near: Redis;
