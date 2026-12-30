@@ -4,6 +4,7 @@ import { cacheTags, expireTags } from '@/lib/cache-tags';
 import { makeClass, policyNow, removeClass, studentsOf, termBatches } from '@/lib/data/classes';
 import { assertUnlocked, enrol, noRoom } from '@/lib/data/enrolment';
 import { assertHandRoom, byHand } from '@/lib/data/hand-limit';
+import { rolesGranting } from '@/lib/data/members';
 import { notify } from '@/lib/data/notify';
 import { isDuplicateKey } from '@/lib/db';
 import { classTitle, toJoin, toLeave, type Seat } from '@/lib/domain/classes';
@@ -29,7 +30,8 @@ type Step = { title: string; work: () => Promise<void> };
 type Run = { _id: Types.ObjectId; by: string; term: { _id: Types.ObjectId; code: string } };
 
 const FAILURES_KEPT = 500;
-const classes = (n: number) => `${n.toLocaleString('en-IN')} class${n === 1 ? '' : 'es'}`;
+const count = (n: number) => n.toLocaleString('en-IN');
+const classes = (n: number) => `${count(n)} class${n === 1 ? '' : 'es'}`;
 
 // Each class a transaction of its own, with its students and its place in the count.
 async function makeSteps(run: Run, { batches: picks, departments }: TermClassesJob): Promise<Step[]> {
@@ -72,6 +74,10 @@ async function removeSteps(run: Run, { departments }: TermClassesJob): Promise<S
   return drafts.map(({ _id, title }) => ({
     title,
     work: async () => {
+      // Whoever chose the course was added by a person, whose work it would undo.
+      if (await Enrollment.exists({ offeringId: _id, status: 'active', source: { $ne: 'section' } })) {
+        throw new AppError('CONFLICT', 'It has students someone added, so it is kept.');
+      }
       await removeClass(_id, run.by);
       await SyncRun.updateOne({ _id: run._id }, { $inc: { 'stats.applied': 1 } });
     },
@@ -83,12 +89,12 @@ async function removeSteps(run: Run, { departments }: TermClassesJob): Promise<S
 // students than it holds, lessons in one to take away) is said on the run, and the next is still tried.
 export async function termClasses(job: TermClassesJob, lastTry: boolean): Promise<void> {
   const found = await SyncRun.findOne({ _id: job.runId, status: 'running' }).lean();
-  const term = found && (await Term.findById(found.termId, { code: 1 }).lean());
+  const term = found && (await Term.findById(found.termId, { code: 1, name: 1 }).lean());
   if (!found?.actorId || !term) return;
   const run = { _id: found._id, by: String(found.actorId), term };
   const making = found.kind === 'classes_make';
   const tell = (title: string) =>
-    notify([run.by], { kind: 'classes.done', title, href: `/admin/offerings?term=${String(term._id)}` });
+    notify([run.by], { kind: 'classes.done', title, href: `/classes?term=${String(term._id)}` });
   try {
     const steps = await (making ? makeSteps : removeSteps)(run, job);
     const { applied } = found.stats;
@@ -137,9 +143,11 @@ export async function termClasses(job: TermClassesJob, lastTry: boolean): Promis
       const late = await Membership.distinct('userId', { intakeId, updatedAt: { $gte: found.startedAt } });
       await queueSeats(late.map(String), run.by);
     }
-    const what = making ? `${done === 1 ? 'is' : 'are'} ready` : `${done === 1 ? 'was' : 'were'} taken away`;
-    const missed = failed > 0 ? ` ${classes(failed)} could not be.` : '';
-    await tell(`${classes(done)} of ${term.code} ${what}.${missed}`);
+    const [is, was, them] = [done === 1 ? 'is' : 'are', failed === 1 ? 'was' : 'were', done === 1 ? 'it' : 'them'];
+    const missed = failed > 0 && `${count(failed)} ${was} ${making ? 'not made' : 'kept'}: open to see why.`;
+    const next = making && done > 0 && `Now choose who teaches ${them}.`;
+    const title = `${classes(done)} of ${term.name} ${is} ${making ? 'made' : 'taken away'}.`;
+    await tell([title, missed || next].filter(Boolean).join(' '));
   } catch (error) {
     if (lastTry) {
       const message = 'Something went wrong here. Start it again: what is done already stays.';
@@ -151,7 +159,7 @@ export async function termClasses(job: TermClassesJob, lastTry: boolean): Promis
         },
       );
       if (modifiedCount > 0) {
-        await tell(`The classes of ${term.code} stopped halfway. Start again: what is done already stays.`);
+        await tell(`The classes of ${term.name} stopped halfway. Start again: what is done already stays.`);
       }
     }
     throw error;
@@ -185,7 +193,11 @@ async function change(
     await write(session);
     await writeAudit(
       {
-        ...{ actorId: by, action: 'enrollment.changed', entity: 'offering', entityId: offeringId, offeringId },
+        actorId: by,
+        action: 'enrollment.changed',
+        entity: 'offering',
+        entityId: offeringId,
+        offeringId,
         after: { ...counts, source: 'section', students: studentIds.map(String) },
       },
       session,
@@ -220,12 +232,19 @@ export async function seatStudents({ studentIds, actorId }: SeatStudentsJob, now
     { title: 1, courseId: 1, termId: 1, intakeId: 1, section: 1, elective: 1, lockedAt: 1 },
   ).lean();
   const open = found.map((one) => ({
-    ...{ id: String(one._id), title: one.title, locked: Boolean(one.lockedAt), section: one.section ?? null },
-    ...{ courseId: String(one.courseId), termId: String(one.termId), elective: Boolean(one.elective) },
+    id: String(one._id),
+    title: one.title,
+    locked: Boolean(one.lockedAt),
+    section: one.section ?? null,
+    courseId: String(one.courseId),
+    termId: String(one.termId),
+    elective: Boolean(one.elective),
     intakeId: one.intakeId ? String(one.intakeId) : null,
   }));
   const seats = new Map<string, Seat[]>();
   for (const { studentId, offeringId, status, source } of rows) {
+    // They left the university, not this class (`removeMember`): here again, they belong in it again.
+    if (status === 'dropped' && !source) continue;
     const seat = { classId: String(offeringId), active: status === 'active', bySection: source === 'section' };
     seats.set(String(studentId), [...(seats.get(String(studentId)) ?? []), seat]);
   }
@@ -237,15 +256,18 @@ export async function seatStudents({ studentIds, actorId }: SeatStudentsJob, now
     });
     return Map.groupBy(moves, ({ one }) => one);
   };
-  const failures: { key: string; message: string }[] = [];
+  // A line for each class of each student.
+  const failures: { classId: string; userId: string; key: string; message: string }[] = [];
   let moved = 0;
 
   for (const [one, leaving] of byClass(toLeave)) {
     const ids = leaving.map(({ userId }) => userId);
     const kept = one.locked ? new Set(ids.map(String)) : await withRecords(one.id, ids);
+    const why = one.locked ? 'its marks are locked' : 'they have marks, attendance or work there';
     for (const { userId, name } of leaving) {
       if (!kept.has(String(userId))) continue;
-      failures.push({ key: name, message: `stays in ${one.title}, where they have marks or attendance.` });
+      const message = `Still in ${one.title}: ${why}.`;
+      failures.push({ classId: one.id, userId: String(userId), key: name, message });
     }
     const free = ids.filter((id) => !kept.has(String(id)));
     if (free.length === 0) continue;
@@ -268,22 +290,34 @@ export async function seatStudents({ studentIds, actorId }: SeatStudentsJob, now
       moved += ids.length;
     } catch (error) {
       if (!(error instanceof AppError)) throw error;
-      for (const { name } of joining) failures.push({ key: name, message: `is not in ${one.title}. ${error.message}` });
+      const message = `Not in ${one.title} yet. ${error.message}`;
+      for (const { userId, name } of joining) {
+        failures.push({ classId: one.id, userId: String(userId), key: name, message });
+      }
     }
   }
 
   log.info('students seated', { students: students.length, moved, failed: failures.length });
   if (failures.length === 0) return;
+  // The list is on People. A head of department whose making of classes seated these cannot open it, and whoever changed
+  // the section hears the same from their own change.
+  const reading = await rolesGranting('members.manage');
+  if (await Membership.exists({ userId: actorId, roleIds: { $nin: reading } })) return;
   const run = await SyncRun.create({
-    ...{ kind: 'classes_seat', actorId, status: 'partial', startedAt: now, finishedAt: new Date() },
+    kind: 'classes_seat',
+    actorId,
+    status: 'partial',
+    startedAt: now,
+    finishedAt: new Date(),
     stats: { rows: moved + failures.length, applied: moved, failed: failures.length },
-    failures: failures.slice(0, FAILURES_KEPT),
+    failures: failures.slice(0, FAILURES_KEPT).map(({ key, message }) => ({ key, message })),
   });
-  const people = new Set(failures.map((one) => one.key));
-  const who = people.size === 1 ? failures[0].key : `${people.size.toLocaleString('en-IN')} students`;
+  const people = new Set(failures.map((one) => one.userId)).size;
+  const same = new Set(failures.map((one) => one.classId)).size;
+  const who = people === 1 ? failures[0].key : `${count(people)} students`;
   await notify([actorId], {
     kind: 'classes.done',
-    title: `${classes(failures.length)} of ${who.slice(0, 60)} did not change with the section. Open to see why.`,
+    title: `${classes(same)} of ${who.slice(0, 60)} did not change with the section. Open to see why.`,
     href: `/people?seats=${String(run._id)}`,
   });
 }

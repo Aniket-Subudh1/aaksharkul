@@ -7,6 +7,7 @@ import {
   setMemberStatus,
   transferOwnership,
 } from './actions';
+import { BatchChoice } from './batch-choice';
 import { MoveEmail } from './move-email';
 import { NewPin } from './new-pin';
 import { RoleChoice } from './role-choice';
@@ -56,6 +57,7 @@ export async function MemberPanel({
   // Chosen at first to take over (J5): whoever is acting, when they can teach.
   const me = teaches ? [{ id: viewer.id, name: viewer.name, detail: viewer.email ?? '', staff: true }] : [];
   const { details } = person;
+  const { studies: study, works } = whatTheyAre(person);
   const limits = [...person.schools, ...person.departments, ...person.batches].map((x) => x.name);
   return (
     <>
@@ -71,7 +73,9 @@ export async function MemberPanel({
         {person.lastDay && <Fact label="Last day">{formatDate(istDateToDate(person.lastDay))}</Fact>}
       </Block>
       <Block title="Signing in" action={moves && <MoveEmail person={person} />}>
-        <Fact label={person.email ? 'E-mail' : 'ID'}>{person.email ?? person.loginId}</Fact>
+        <Fact label={person.email ? 'E-mail' : 'ID'} wide={Boolean(person.email)}>
+          {person.email ?? person.loginId}
+        </Fact>
         {person.email && person.loginId && <Fact label="ID">{person.loginId}</Fact>}
         {person.bounces && (
           <div className="col-span-full">
@@ -87,12 +91,22 @@ export async function MemberPanel({
       </Block>
       {structure && (
         <Block title="Details" action={places && <EditDetails person={person} places={places} />}>
-          <Fact label="Roll number">{details.rollNo ?? '—'}</Fact>
-          <Fact label="Employee id">{details.employeeId ?? '—'}</Fact>
-          <Fact label="Department">{details.department?.name ?? '—'}</Fact>
-          <Fact label="Programme">{details.program?.name ?? '—'}</Fact>
-          <Fact label="Batch">{details.intake?.name ?? '—'}</Fact>
-          <Fact label="Section">{details.section ?? '—'}</Fact>
+          {study && (
+            <>
+              <Fact label="Roll number">{details.rollNo ?? '—'}</Fact>
+              <Fact label="Batch">
+                {details.intake ? [details.intake.name, details.section].filter(Boolean).join(' ') : '—'}
+              </Fact>
+              {details.program && <Fact label="Programme">{details.program.name}</Fact>}
+              <Fact label="APAAR id">{details.apaarId ?? '—'}</Fact>
+            </>
+          )}
+          {works && (
+            <>
+              <Fact label="Employee id">{details.employeeId ?? '—'}</Fact>
+              <Fact label="Department">{details.department?.name ?? '—'}</Fact>
+            </>
+          )}
         </Block>
       )}
       {person.courses.length > 0 && (
@@ -100,7 +114,10 @@ export async function MemberPanel({
           <h3 className="text-[0.9375rem] font-semibold">Takes</h3>
           <ul className="grid list-disc gap-1.5 pl-5 text-sm">
             {person.courses.map((course) => (
-              <li key={course.id}>{course.name}</li>
+              <li key={course.id}>
+                {course.name}
+                {course.detail && <span className="text-muted-foreground block text-xs">{course.detail}</span>}
+              </li>
             ))}
           </ul>
           {person.courseCount > person.courses.length && (
@@ -109,7 +126,7 @@ export async function MemberPanel({
         </section>
       )}
       {(manages || resets || pins) && (
-        <div className="flex flex-wrap gap-2 border-t pt-5">
+        <div className="flex flex-wrap gap-2 border-t pt-5 pointer-coarse:gap-y-3.5">
           {resets && (
             <ActionForm
               action={sendMemberReset}
@@ -205,18 +222,26 @@ function EditRoles({ person, roles, places }: { person: MemberDetail; roles: Rol
   );
 }
 
-// The structure module's six details (§7.3). An emptied field is cleared.
+// M24 (§7): a student is told by their roll number, batch and APAAR id, everyone else by their employee id and
+// department; someone who is both, by all of them.
+const whatTheyAre = ({ student, roleIds }: MemberDetail) => ({
+  studies: student,
+  works: !student || roleIds.length > 1,
+});
+
+// The structure module's details (§7.3). An emptied field is cleared, so what is not asked for goes along as it is; the
+// batch says the programme.
 function EditDetails({ person, places }: { person: MemberDetail; places: MemberPlaces }) {
   const { details } = person;
-  const pick = (name: string, label: string, options: MemberPlaces['intakes'], value: string | undefined) => (
-    <Choice
-      name={name}
-      label={label}
-      none="None"
-      options={options.map((o) => ({ value: o.id, label: o.label }))}
-      defaultValue={value ?? ''}
-    />
-  );
+  const { studies, works } = whatTheyAre(person);
+  // Their own batch is offered too when it has finished or is beyond those listed: what is not offered would be emptied.
+  const own = details.intake;
+  const batches =
+    own && !places.intakes.some((one) => one.id === own.id)
+      ? [{ id: own.id, label: own.name, sections: own.sections }, ...places.intakes]
+      : places.intakes;
+  const kept = (name: string, value: string | null | undefined) =>
+    value && <input type="hidden" name={name} value={value} />;
   return (
     <FormDialog
       trigger={<Edit label="Edit details" />}
@@ -227,18 +252,66 @@ function EditDetails({ person, places }: { person: MemberDetail; places: MemberP
       successMessage="Saved."
     >
       <input type="hidden" name="memberId" value={person.id} />
-      <Field name="rollNo" label="Roll number">
-        <Input name="rollNo" maxLength={30} defaultValue={details.rollNo ?? ''} className="sm:w-60" />
-      </Field>
-      <Field name="employeeId" label="Employee id">
-        <Input name="employeeId" maxLength={30} defaultValue={details.employeeId ?? ''} className="sm:w-60" />
-      </Field>
-      {pick('departmentId', 'Department', places.departments, details.department?.id)}
-      {pick('programId', 'Programme', places.programs, details.program?.id)}
-      {pick('intakeId', 'Batch', places.intakes, details.intake?.id)}
-      <Field name="section" label="Section">
-        <Input name="section" maxLength={10} defaultValue={details.section ?? ''} className="sm:w-24" />
-      </Field>
+      {studies ? (
+        <>
+          <Field name="rollNo" label="Roll number">
+            <Input
+              name="rollNo"
+              maxLength={30}
+              autoComplete="off"
+              defaultValue={details.rollNo ?? ''}
+              className="sm:w-60"
+            />
+          </Field>
+          <BatchChoice batches={batches} batchId={details.intake?.id} section={details.section} />
+          <Field
+            name="apaarId"
+            label="APAAR id"
+            hint="12 digits, from the student’s DigiLocker. Leave it empty if they have none."
+          >
+            <Input
+              name="apaarId"
+              inputMode="numeric"
+              maxLength={15}
+              autoComplete="off"
+              defaultValue={details.apaarId ?? ''}
+              className="sm:w-60"
+            />
+          </Field>
+        </>
+      ) : (
+        <>
+          {kept('rollNo', details.rollNo)}
+          {kept('intakeId', details.intake?.id)}
+          {kept('section', details.section)}
+          {kept('apaarId', details.apaarId)}
+        </>
+      )}
+      {works ? (
+        <>
+          <Field name="employeeId" label="Employee id">
+            <Input
+              name="employeeId"
+              maxLength={30}
+              autoComplete="off"
+              defaultValue={details.employeeId ?? ''}
+              className="sm:w-60"
+            />
+          </Field>
+          <Choice
+            name="departmentId"
+            label="Department"
+            none="No department"
+            options={places.departments.map((one) => ({ value: one.id, label: one.label }))}
+            defaultValue={details.department?.id ?? ''}
+          />
+        </>
+      ) : (
+        <>
+          {kept('employeeId', details.employeeId)}
+          {kept('departmentId', details.department?.id)}
+        </>
+      )}
     </FormDialog>
   );
 }
@@ -291,7 +364,17 @@ function Suspend({ person, here, holds, me }: Leaving) {
 function Remove({ person, here, holds, me }: Leaving) {
   const label = `Remove ${person.name}`;
   const title = `Remove ${person.name} from ${here}?`;
-  const message = 'Their submissions and marks stay. They lose access now.';
+  // Suspended, or past their last day, they have no access to lose.
+  const out = person.status === 'suspended' || person.status === 'ended';
+  const message = [
+    'Their submissions and marks stay.',
+    !out && 'They lose access now.',
+    // Only an e-mail finds the account they had.
+    !person.email &&
+      `Added again, they start as a new person. If they may come back, ${out ? 'leave them as they are' : 'suspend them instead'}.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
   const id = <input type="hidden" name="memberId" value={person.id} />;
   if (!needsHeir(holds, 'removed')) {
     return (

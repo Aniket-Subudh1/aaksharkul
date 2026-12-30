@@ -105,6 +105,12 @@ const person = (email: string, name: string, presets: PresetKey[], details: Deta
   details,
 });
 
+// The last day of a term that is still running, on whatever day the tests do: the day given, or later.
+const runsTo = (day: string) => {
+  const later = istDayKey(new Date(Date.now() + 30 * 86_400_000));
+  return istDateToDate(day > later ? day : later);
+};
+
 const upsert = <T>(model: mongoose.Model<T>, filter: object, doc: object) =>
   model.findOneAndUpdate(filter, { $setOnInsert: doc }, { upsert: true, returnDocument: 'after' }).lean();
 
@@ -222,7 +228,7 @@ await withWorkspace(String(workspace._id), async () => {
         name: 'Odd semester 2026',
         academicYear: '2026-27',
         startsOn: new Date('2026-07-01T00:00:00+05:30'),
-        endsOn: new Date('2026-12-31T00:00:00+05:30'),
+        endsOn: runsTo('2026-12-31'),
       },
     ),
     'term 2026-ODD',
@@ -904,7 +910,7 @@ await withWorkspace(String(club._id), async () => {
         name: 'Year 2026–27',
         academicYear: '2026-27',
         startsOn: new Date('2026-07-01T00:00:00+05:30'),
-        endsOn: new Date('2027-06-30T00:00:00+05:30'),
+        endsOn: runsTo('2027-06-30'),
       },
     ),
     'term 2026-27',

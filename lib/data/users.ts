@@ -8,6 +8,7 @@ import { db } from '@/lib/db';
 import { AppError } from '@/lib/errors';
 import { maskEmail } from '@/lib/domain/test-links';
 import { githubConfigured } from '@/lib/integrations/github';
+import { Intake } from '@/lib/models/intake';
 import { Otp } from '@/lib/models/otp';
 import { Membership } from '@/lib/models/membership';
 import { User } from '@/lib/models/user';
@@ -45,12 +46,27 @@ export async function getPhoneSharing(): Promise<{ ending: string; shared: boole
   return { ending: user.phone.slice(-4), shared: membership.phoneShared, school: viewer.workspace.name };
 }
 
-// M24 (UNI-06): the APAAR id this workspace keeps about the viewer, in full: it is their own.
-export async function getOwnApaar(): Promise<string | null> {
+// M24 (UNI-01, UNI-06): what a university keeps about the viewer as its student, their APAAR id in full: it is their
+// own. Null for anyone else.
+export async function getOwnPlace(): Promise<{
+  rollNo: string | null;
+  batch: string | null;
+  apaarId: string | null;
+} | null> {
   const viewer = await requireViewer('account');
-  if (!viewerHas(viewer, 'structure')) return null;
+  if (!viewerHas(viewer, 'structure') || !viewer.membership?.presets.includes('student')) return null;
   await db();
-  return (await Membership.findOne({ userId: viewer.id }, { apaarId: 1 }).lean())?.apaarId ?? null;
+  const member = await Membership.findOne(
+    { userId: viewer.id },
+    { rollNo: 1, intakeId: 1, section: 1, apaarId: 1 },
+  ).lean();
+  if (!member) return null;
+  const intake = member.intakeId ? await Intake.findById(member.intakeId, { name: 1 }).lean() : null;
+  return {
+    rollNo: member.rollNo ?? null,
+    batch: intake && [intake.name, member.section].filter(Boolean).join(' '),
+    apaarId: member.apaarId ?? null,
+  };
 }
 
 // The learner's own tick: whether the workspace they are at may see their phone number. Off until they say so.

@@ -89,6 +89,7 @@ import { istDayKey } from '@/lib/domain/time';
 import { AppError } from '@/lib/errors';
 import { Intake } from '@/lib/models/intake';
 import { Coupon } from '@/lib/models/coupon';
+import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Department } from '@/lib/models/department';
 import { Earning } from '@/lib/models/earning';
 import { EngagementDaily } from '@/lib/models/engagement-daily';
@@ -134,14 +135,16 @@ import {
 import { switchBrowser } from '../next-request';
 
 // M19 T10 (§15.2, AC-M19-01): two workspaces built alike, with the same course, department and programme codes, roll
-// numbers and role names, and one account in both (Teacher in A, Student in B). Every exported function of lib/data is
-// called as A's members, with A's records and with B's: nothing of B may come back, and nothing of B may change. The
-// tests' own fallback workspace is switched off, so each call finds its workspace from the signed-in viewer, as a page
-// does.
+// numbers and role names, and one account in both (a Student of each, and a Teacher in A). Every exported function of
+// lib/data is called as A's members, with A's records and with B's: nothing of B may come back, and nothing of B may
+// change. The tests' own fallback workspace is switched off, so each call finds its workspace from the signed-in viewer,
+// as a page does.
 
 const run = Date.now();
 const DAY = 86_400_000;
 const later = new Date(Date.now() + 30 * DAY);
+// The shared account's APAAR id, which only B was told.
+const APAAR = '210987654321';
 
 type Doc = { _id: Types.ObjectId };
 type World = Awaited<ReturnType<typeof world>>;
@@ -163,14 +166,15 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
   );
   await Workspace.updateOne({ _id: made.id }, { $set: { modules: [...MODULE_KEYS] } });
   return withWorkspace(made.id, async () => {
-    const role = await Role.findOne({ preset: sharedAs }, { _id: 1 }).lean();
+    const held = await Role.find({ preset: { $in: [sharedAs, 'student'] } }, { _id: 1 }).lean();
     const sharedMember = await Membership.create({
       userId: shared._id,
       name: shared.name,
       email: shared.email,
-      roleIds: role ? [role._id] : [],
+      roleIds: held.map((role) => role._id),
       addedBy: owner._id,
-      ...(sharedAs === 'student' && { rollNo: 'R001' }),
+      rollNo: 'R001',
+      ...(sharedAs === 'student' && { apaarId: APAAR }),
     });
     const teacher = sharedAs === 'teacher' ? shared : await makeUser({ presets: ['teacher'] });
     const student = await makeUser({ rollNo: 'R002' });
@@ -196,6 +200,9 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       status: 'current',
     });
     const course = await makeCourse({ code: 'CS101', title: 'Programming' });
+    // M24: the programme lists the course, and whoever teaches it is of the programme's department.
+    await CurriculumEntry.create({ programId: program._id, courseId: course._id, courseCode: 'CS101', semester: 1 });
+    await Membership.updateOne({ userId: teacher._id }, { $set: { departmentId: department._id } });
     const offering = await makeOffering({
       courseId: course._id,
       termId: term._id,
@@ -209,16 +216,26 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
     // M24: a class nobody teaches yet, the run that made it, with one it could not make, and a student who kept a class.
     const place = { programId: program._id, intakeId: intake._id, departmentId: department._id };
     const draft = await makeOffering({
-      ...{ ...place, courseId: course._id, termId: term._id, section: 'B', title: 'CS101 · Programming · B' },
-      ...{ facultyIds: [], status: 'draft' },
+      ...place,
+      courseId: course._id,
+      termId: term._id,
+      section: 'B',
+      title: 'CS101 · Programming · B',
+      facultyIds: [],
+      status: 'draft',
     });
     const partly = { status: 'partial', startedAt: new Date() } as const;
     await SyncRun.create({
-      ...{ ...partly, kind: 'classes_make', termId: term._id, actorId: teacher._id },
+      ...partly,
+      kind: 'classes_make',
+      termId: term._id,
+      actorId: teacher._id,
       failures: [{ key: 'CS101 · Programming · C', message: 'A class holds at most 1,000 students.' }],
     });
     const seatRun = await SyncRun.create({
-      ...{ ...partly, kind: 'classes_seat', actorId: owner._id },
+      ...partly,
+      kind: 'classes_seat',
+      actorId: owner._id,
       failures: [{ key: student.name, message: 'stays in CS101 · Programming · A.' }],
     });
     if (sharedAs === 'student') await enroll(offering._id, shared._id);
@@ -233,8 +250,14 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
     });
     const upload = await Upload.create({
       key: buildKey(made.id, 'lesson-video', id(offering), id(shared), crypto.randomUUID(), 'video/mp4'),
-      ...{ offeringId: offering._id, userId: shared._id, mark: 'c'.repeat(64), fileName: `${name}.mp4` },
-      ...{ contentType: 'video/mp4', size: 9, uploadId: 'stopped', startedAt: new Date() },
+      offeringId: offering._id,
+      userId: shared._id,
+      mark: 'c'.repeat(64),
+      fileName: `${name}.mp4`,
+      contentType: 'video/mp4',
+      size: 9,
+      uploadId: 'stopped',
+      startedAt: new Date(),
     });
     const assessment = await makeAssessment({ offeringId: offering._id, title: 'Quiz 1', createdBy: teacher._id });
     const submission = await Submission.create({
@@ -568,6 +591,7 @@ const TABLE: Record<string, Entry> = {
   'classroom.listMyOfferings': { a: () => classroom.listMyOfferings(1, {}) },
   'classroom.getViewerFacts': { a: () => classroom.getViewerFacts() },
   'classroom.getHomeSummary': { a: () => classroom.getHomeSummary() },
+  'classroom.listClassLabels': { a: () => classroom.listClassLabels() },
   'classroom.getClassroom': {
     a: (c) => classroom.getClassroom(id(c.A.offering)),
     b: (c) => classroom.getClassroom(id(c.B.offering)),
@@ -869,7 +893,10 @@ const TABLE: Record<string, Entry> = {
     b: (c) => offerings.listCurriculumForSelect(id(c.B.program)),
   },
   'offerings.listIntakesForSelect': { a: () => offerings.listIntakesForSelect() },
-  'offerings.listTermsForSelect': { a: () => offerings.listTermsForSelect() },
+  'offerings.listClassTerms': {
+    a: () => offerings.listClassTerms(),
+    b: (c) => offerings.listClassTerms(id(c.B.term)),
+  },
   'offerings.listDepartmentFaculty': {
     a: (c) => offerings.listDepartmentFaculty(id(c.A.department)),
     b: (c) => offerings.listDepartmentFaculty(id(c.B.department)),
@@ -878,8 +905,19 @@ const TABLE: Record<string, Entry> = {
     a: (c) => offerings.offeringNeeds(c.A.term._id),
     b: (c) => offerings.offeringNeeds(c.B.term._id),
   },
-  'offerings.getOfferingStats': { a: () => offerings.getOfferingStats() },
-  'offerings.listOfferings': { a: () => offerings.listOfferings(1, {}) },
+  'offerings.getTermStanding': {
+    a: (c) => offerings.getTermStanding(id(c.A.term)),
+    // Its answer is numbers alone: any class it counts is B's.
+    b: async (c) => (await offerings.getTermStanding(id(c.B.term))).classes > 0 && id(c.B.draft),
+  },
+  'offerings.listOfferings': {
+    a: (c) => offerings.listOfferings(id(c.A.term), 1, {}),
+    b: (c) => offerings.listOfferings(id(c.B.term), 1, {}),
+  },
+  'offerings.getOfferingFacts': {
+    a: (c) => offerings.getOfferingFacts(id(c.A.offering)),
+    b: (c) => offerings.getOfferingFacts(id(c.B.offering)),
+  },
   'offerings.assertUnlocked': { b: (c) => offerings.assertUnlocked(id(c.B.offering)) },
   'offerings.getTermPlan': {
     a: (c) => offerings.getTermPlan(id(c.A.term)),
@@ -893,10 +931,9 @@ const TABLE: Record<string, Entry> = {
     a: (c) => offerings.getSeatRun(id(c.A.seatRun)),
     b: (c) => offerings.getSeatRun(id(c.B.seatRun)),
   },
-  'offerings.listUnstaffed': {
-    a: (c) => offerings.listUnstaffed(id(c.A.term)),
-    // Its lines are codes, which both workspaces have: any at all are B's.
-    b: async (c) => (await offerings.listUnstaffed(id(c.B.term))).total > 0 && id(c.B.draft),
+  'offerings.getTeacherGrid': {
+    a: (c) => offerings.getTeacherGrid(id(c.A.term)),
+    b: (c) => offerings.getTeacherGrid(id(c.B.term), id(c.B.intake)),
   },
   'classes.termBatches': {
     a: (c) => classes.termBatches(id(c.A.term), null),
@@ -1062,7 +1099,14 @@ const TABLE: Record<string, Entry> = {
   'papers.packContents': { skip: 'packs a test already read in scope, in a job (pack.test.ts)' },
   'papers.paperFromPack': { skip: 'puts together what its reader gives it (sittings.test.ts)' },
   'people.roleOptions': { a: () => people.roleOptions(MODULE_KEYS) },
-  'people.listMembers': { a: () => people.listMembers({ page: 1 }) },
+  'people.listMembers': {
+    a: () => people.listMembers({ page: 1 }),
+    b: (c) => people.listMembers({ intakeId: id(c.B.intake), page: 1 }),
+  },
+  'people.listPeoplePlaces': {
+    a: () => people.listPeoplePlaces(),
+    b: (c) => people.listPeoplePlaces(id(c.B.intake)),
+  },
   'people.countBounced': { a: () => people.countBounced() },
   'people.holdingOf': { b: (c) => people.holdingOf(id(c.B.student)) },
   'people.holdingOfViewer': { a: async () => people.holdingOfViewer(await viewer()) },
@@ -1080,7 +1124,10 @@ const TABLE: Record<string, Entry> = {
   'people.beyondViewer': { skip: 'decides on people already read in scope (people-file.test.ts)' },
   'people.peopleNamed': { a: () => people.peopleNamed([{ row: 1, name: '', role: '', rollNo: 'R002' }]) },
   'people.placesNamed': { a: () => people.placesNamed() },
-  'people.countWaitingForSlips': { b: (c) => people.countWaitingForSlips({ intakeId: id(c.B.intake) }) },
+  'people.countWaitingForSlips': {
+    // A number: anyone it counts is B's.
+    b: async (c) => (await people.countWaitingForSlips({ intakeId: id(c.B.intake) })) > 0 && id(c.B.studentMember),
+  },
   'people.mayReset': { skip: 'decides on a holding already read in scope (batches.test.ts)' },
   'people.getMember': {
     a: (c) => people.getMember(id(c.A.student)),
@@ -1316,19 +1363,27 @@ const TABLE: Record<string, Entry> = {
   'sittings.sittingsNow': { skip: 'asks the edge about a test its caller has read in scope (sittings.test.ts)' },
   'sittings.awaitsSittings': { skip: pure },
   'sittings.countArrived': { b: (c) => sittings.countArrived(c.B.assessment._id) },
-  'structure.getStructureCounts': { a: () => structure.getStructureCounts() },
-  'structure.getSetupState': { a: () => structure.getSetupState() },
-  'structure.listDepartments': { a: () => structure.listDepartments(1) },
+  // Which steps are done, by what there is: `getSetupState` counts it from the same reads.
+  'structure.getSetupDone': { a: () => structure.getSetupDone() },
+  // Numbers alone, and A has one school: a second is B's.
+  'structure.getSetupState': {
+    a: async (c) => ((await structure.getSetupState())?.schools ?? 0) > 1 && id(c.B.school),
+  },
+  'structure.listDepartments': {
+    a: () => structure.listDepartments(1),
+    b: (c) => structure.listDepartments(1, id(c.B.school)),
+  },
   'structure.listSchools': { a: () => structure.listSchools() },
   'structure.listDepartmentsForSelect': { a: () => structure.listDepartmentsForSelect() },
   'structure.listPrograms': { a: () => structure.listPrograms(1, {}) },
+  'structure.listProgramPlans': { a: () => structure.listProgramPlans() },
   'structure.getProgram': {
     a: (c) => structure.getProgram(id(c.A.program)),
     b: (c) => structure.getProgram(id(c.B.program)),
   },
   'structure.listCurriculum': {
-    a: (c) => structure.listCurriculum(id(c.A.program), 1, undefined),
-    b: (c) => structure.listCurriculum(id(c.B.program), 1, undefined),
+    a: (c) => structure.listCurriculum(id(c.A.program), 1, {}),
+    b: (c) => structure.listCurriculum(id(c.B.program), 1, {}),
   },
   'structure.listIntakes': {
     a: (c) => structure.listIntakes(id(c.A.program), 1),
@@ -1401,7 +1456,7 @@ const TABLE: Record<string, Entry> = {
   'users.getPendingSignup': { skip: 'a sign-up’s code, before there is any workspace (signup.test.ts)' },
   'users.getGithubLink': { a: () => users.getGithubLink() },
   'users.getPhoneSharing': { a: () => users.getPhoneSharing() },
-  'users.getOwnApaar': { a: () => users.getOwnApaar() },
+  'users.getOwnPlace': { a: () => users.getOwnPlace() },
   'users.sharePhoneHere': {
     skip: 'the learner’s own tick, on their own membership where they are signed in (store-checkout.test.ts)',
   },
@@ -1562,6 +1617,7 @@ beforeAll(async () => {
   forbidden = new Map([...before].map(([key, value]) => [key, value.split(' ')[0] ?? '']));
   forbidden.set(B.id, 'Workspace B');
   for (const person of [B.owner, B.teacher, B.student]) forbidden.set(id(person), 'a person of B only');
+  forbidden.set(APAAR, 'what B keeps of the shared account');
   ownInB = new Set([
     B.id,
     id(B.offering),

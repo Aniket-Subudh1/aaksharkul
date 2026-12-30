@@ -134,8 +134,15 @@ describe('addStudents', () => {
       ok: true,
       data: { added: 2, already: 0 },
     });
-    const active = await Enrollment.find({ offeringId, status: 'active' }, { studentId: 1 }).lean();
-    expect(active.map((e) => String(e.studentId)).sort()).toEqual([byId._id, byRoll._id].map(String).sort());
+    const active = async () =>
+      (await Enrollment.distinct('studentId', { offeringId, status: 'active' })).map(String).sort();
+    expect(await active()).toEqual([byId._id, byRoll._id].map(String).sort());
+    // One student's ID is another's roll number: a list has the numbers.
+    const numbered = await makeUser({ presets: ['student'], rollNo: `BOTH${tag}` });
+    const other = await makeUser({ presets: ['student'] });
+    await Membership.updateOne({ userId: other._id }, { $set: { loginId: `BOTH${tag}` } });
+    expect(await addStudents(form({ offeringId, people: `both${tag}` }))).toMatchObject({ data: { added: 1 } });
+    expect(await active()).toEqual([byId._id, byRoll._id, numbered._id].map(String).sort());
   });
 
   it('says beforehand who is in the course, who teaches it and which ID is nobody’s, to its teacher alone', async () => {

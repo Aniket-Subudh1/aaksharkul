@@ -81,7 +81,13 @@ export function tenantScoped(schema: Schema): void {
 
   schema.pre('aggregate', async function () {
     const id = await workspace();
-    if (id) this.pipeline().unshift({ $match: { workspaceId: id } });
+    if (!id) return;
+    const stages = this.pipeline();
+    const [first] = stages;
+    // MongoDB takes a search by words in the first stage alone, so there the workspace goes into it.
+    const words = first && '$match' in first && '$text' in first.$match ? first.$match : null;
+    if (words) stages[0] = { $match: { ...words, workspaceId: id } };
+    else stages.unshift({ $match: { workspaceId: id } });
   });
 
   schema.pre('insertMany', async function (docs: unknown) {

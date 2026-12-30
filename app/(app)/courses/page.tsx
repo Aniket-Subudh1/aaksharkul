@@ -14,7 +14,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { can } from '@/lib/auth/access';
 import { requireModule, viewerHas } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
-import { listTermsForSelect } from '@/lib/data/offerings';
+import { listClassTerms } from '@/lib/data/offerings';
 import { listDepartmentsForSelect } from '@/lib/data/structure';
 import { listMyOfferings } from '@/lib/data/classroom';
 import { wordsFor } from '@/lib/domain/words';
@@ -42,10 +42,12 @@ async function Courses({ searchParams }: { searchParams: PageProps<'/courses'>['
   // Whoever oversees or runs every course sees every offering, with the term and department to narrow it.
   const isAdmin = can(viewer, 'courses.manage', {}) || can(viewer, 'courses.view', {});
   const structure = viewerHas(viewer, 'structure');
+  // The list of departments is for whoever keeps the structure; anyone else asking for it is sent away from the page.
+  const byDepartment = isAdmin && structure && viewer.permissions.has('structure.manage');
   const [{ rows, total }, terms, departments] = await Promise.all([
     listMyOfferings(page, { q, termId: term, departmentId: department }),
-    isAdmin && structure ? listTermsForSelect() : [],
-    isAdmin && structure ? listDepartmentsForSelect() : [],
+    isAdmin && structure ? listClassTerms() : null,
+    byDepartment ? listDepartmentsForSelect() : [],
   ]);
   const canCreate = !structure && can(viewer, 'courses.create', {});
   const create = (
@@ -68,7 +70,7 @@ async function Courses({ searchParams }: { searchParams: PageProps<'/courses'>['
         description={
           isAdmin
             ? structure
-              ? 'Every course offering. Open one to go inside.'
+              ? 'Every class of the university. Open one to go inside.'
               : 'Every course of the workspace. Open one to add lessons and students.'
             : 'The courses you teach or take.'
         }
@@ -84,29 +86,29 @@ async function Courses({ searchParams }: { searchParams: PageProps<'/courses'>['
             defaultValue: q,
           }}
         >
-          {isAdmin && structure && (
-            <>
-              <FilterChoice
-                name="term"
-                label="Term"
-                all="All terms"
-                options={terms.map((t) => ({ value: t.id, label: t.label }))}
-                defaultValue={term}
-              />
-              <NativeSelect
-                name="department"
-                aria-label="Department"
-                defaultValue={department ?? ''}
-                className="max-w-60"
-              >
-                <NativeSelectOption value="">All departments</NativeSelectOption>
-                {departments.map((d) => (
-                  <NativeSelectOption key={d.id} value={d.id}>
-                    {d.label}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            </>
+          {terms && (
+            <FilterChoice
+              name="term"
+              label="Term"
+              all="All terms"
+              options={terms.options.map((t) => ({ value: t.id, label: t.label }))}
+              defaultValue={term}
+            />
+          )}
+          {byDepartment && (
+            <NativeSelect
+              name="department"
+              aria-label="Department"
+              defaultValue={department ?? ''}
+              className="max-w-60"
+            >
+              <NativeSelectOption value="">All departments</NativeSelectOption>
+              {departments.map((d) => (
+                <NativeSelectOption key={d.id} value={d.id}>
+                  {d.label}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
           )}
         </FilterForm>
       </PageHeader>

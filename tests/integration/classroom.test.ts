@@ -3,21 +3,32 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { fillCalendarFromCourse } from '@/app/(app)/courses/[offeringId]/plan/actions';
 import { getOfferingCourse } from '@/lib/data/courses';
 import { db } from '@/lib/db';
-import { istDayKey } from '@/lib/domain/time';
+import { istDateToDate, istDayKey } from '@/lib/domain/time';
 import { listOfferings, offeringNeeds } from '@/lib/data/offerings';
-import { getHomeSummary, getClassroom, getNextUp, listMyOfferings, listRoster } from '@/lib/data/classroom';
+import { listMembers } from '@/lib/data/people';
+import {
+  getClassroom,
+  getHomeSummary,
+  getNextUp,
+  listClassLabels,
+  listMyOfferings,
+  listRoster,
+} from '@/lib/data/classroom';
 import { Attendance } from '@/lib/models/attendance';
 import { Course } from '@/lib/models/course';
 import { Department } from '@/lib/models/department';
 import { Enrollment } from '@/lib/models/enrollment';
+import { Intake } from '@/lib/models/intake';
 import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
+import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
+import { Role } from '@/lib/models/role';
 import { Setting } from '@/lib/models/setting';
 import { Submission } from '@/lib/models/submission';
 import { Term } from '@/lib/models/term';
-import type { OfferingNeed } from '@/lib/schemas/structure';
+import type { ClassState } from '@/lib/schemas/structure';
 import {
   enroll,
   form,
@@ -37,7 +48,9 @@ const redirectsTo = (path: string) => ({ digest: expect.stringMatching(new RegEx
 beforeAll(async () => {
   await db();
   await Promise.all(
-    [Course, Department, Enrollment, Lesson, LessonProgress, Offering, Program, Term].map((m) => m.createCollection()),
+    [Course, Department, Enrollment, Intake, Lesson, LessonProgress, Offering, Program, Term].map((m) =>
+      m.createCollection(),
+    ),
   );
   await Offering.createIndexes();
 });
@@ -45,6 +58,7 @@ beforeAll(async () => {
 let seq = 0;
 
 // Two departments, each with a faculty member, a head of department and one active offering; plus a draft in dept A.
+// The active one of dept A is for section A of a batch.
 async function world() {
   const n = ++seq;
   const [deptA, deptB] = await Department.create([
@@ -59,11 +73,24 @@ async function world() {
     endsOn: new Date(),
     status: 'current',
   });
+  const intake = await Intake.create({
+    programId: newId(),
+    name: `WP${n} 2026–30`,
+    startYear: 2026,
+    sections: ['A', 'B'],
+  });
   const facultyA = await makeUser({ presets: ['teacher'], departmentId: deptA._id });
   const facultyB = await makeUser({ presets: ['teacher'], departmentId: deptB._id });
   const hodA = await makeUser({ presets: ['hod'], departmentId: deptA._id });
   const base = { termId: term._id, status: 'active' as const };
-  const offA = await makeOffering({ ...base, departmentId: deptA._id, facultyIds: [facultyA._id], title: `A ${n}` });
+  const offA = await makeOffering({
+    ...base,
+    departmentId: deptA._id,
+    intakeId: intake._id,
+    section: 'A',
+    facultyIds: [facultyA._id],
+    title: `A ${n}`,
+  });
   const offB = await makeOffering({ ...base, departmentId: deptB._id, facultyIds: [facultyB._id], title: `B ${n}` });
   const draftA = await makeOffering({
     ...base,
@@ -72,7 +99,7 @@ async function world() {
     facultyIds: [facultyA._id],
     title: `Draft ${n}`,
   });
-  return { deptA, deptB, term, facultyA, facultyB, hodA, offA, offB, draftA };
+  return { deptA, deptB, term, intake, facultyA, facultyB, hodA, offA, offB, draftA };
 }
 
 const ids = async (page = 1, filters = {}) => (await listMyOfferings(page, filters)).rows.map((r) => r.id);
@@ -127,7 +154,6 @@ describe('listMyOfferings', () => {
       { _id: w.offA._id },
       {
         courseId: course._id,
-        section: 'A',
         'plan.publishedAt': new Date(),
         $push: { modules: { title: 'Unit 1', order: 1 } },
       },
@@ -159,6 +185,7 @@ describe('listMyOfferings', () => {
       expect.objectContaining({
         code: course.code,
         courseTitle: 'Computer Networks',
+        batch: w.intake.name,
         section: 'A',
         units: 1,
         view: { as: 'learner', completed: 1, published: 2, videoSec: 900 },
@@ -296,25 +323,102 @@ describe('getHomeSummary', () => {
     const admin = await makeUser({ presets: ['admin'] });
     await signInAs(admin);
     const before = await getHomeSummary();
-    await world();
+    const w = await world();
+    // A class of another term, which Classes does not open with, and someone let in by a test's link are not counted.
+    await makeOffering({ title: 'Last year' });
+    await makeUser({ candidate: true });
     await makeUser({ presets: ['teacher', 'hod'], status: 'invited' });
     const after = await getHomeSummary();
     expect(after.myOfferings).toBeNull();
     expect(after.student).toBeNull();
-    expect(after.admin).toMatchObject({
-      activeOfferings: (before.admin?.activeOfferings ?? 0) + 2,
+    expect(after.admin).toMatchObject({ activeOfferings: 2, users: (before.admin?.users ?? 0) + 4 });
+    expect((await listMembers({ page: 1 })).total).toBe(after.admin?.users);
+    expect(after.admin?.readiness?.term).toEqual({ id: String(w.term._id), name: 'Odd 2026' });
+  });
+
+  it('gives an admin, between two terms, the readiness of the one to come, once that has classes', async () => {
+    await Term.deleteMany({});
+    const day = (days: number) => istDateToDate(istDayKey(new Date(Date.now() + days * 86_400_000)));
+    const term = (code: string, name: string, first: number, last: number) =>
+      Term.create({ code, name, academicYear: '2026-27', startsOn: day(first), endsOn: day(last) });
+    const last = await term('LAST', 'Odd 2026', -200, -20);
+    const next = await term('NEXT', 'Even 2027', 10, 100);
+    await makeOffering({ termId: last._id });
+    await signInAs(await makeUser({ presets: ['admin'] }));
+    const readiness = async () => (await getHomeSummary()).admin?.readiness;
+    expect(await readiness()).toBeNull();
+    const { _id } = await makeOffering({ termId: next._id, status: 'draft' });
+    expect(await readiness()).toMatchObject({
+      term: { id: String(next._id), name: 'Even 2027' },
+      counts: { draft: 1 },
+      gaps: [{ id: String(_id), need: 'draft' }],
     });
-    expect(after.admin?.readiness?.term.code).toMatch(/^WT\d+$/);
+  });
+
+  it('gives whoever keeps the settings and runs no classes their Home without the readiness', async () => {
+    await world();
+    const role = await Role.create({
+      name: 'Office',
+      description: 'Keeps the settings',
+      permissions: ['workspace.settings'],
+      createdBy: newId(),
+    });
+    const person = await makeUser();
+    await Membership.updateOne({ userId: person._id }, { $set: { roleIds: [role._id] } });
+    await signInAs(person);
+    expect((await getHomeSummary()).admin).toMatchObject({ readiness: null });
   });
 });
 
-describe('offeringNeeds and the need filter', () => {
-  it('counts each offering once, by its first gap, and lists the same offerings', async () => {
+describe('listClassLabels', () => {
+  it('says the course, and the batch and section apart, of what someone teaches or takes now', async () => {
+    const w = await world();
+    const course = await makeCourse({ title: 'Programming in C' });
+    const base = { courseId: course._id, termId: w.term._id, intakeId: w.intake._id, facultyIds: [w.facultyA._id] };
+    const [b, whole, closed] = await Promise.all([
+      makeOffering({ ...base, section: 'B' }),
+      makeOffering({ ...base, assistantIds: [w.facultyB._id], facultyIds: [] }),
+      makeOffering({ ...base, section: 'C', status: 'completed' }),
+    ]);
+    await Offering.updateOne({ _id: w.offA._id }, { courseId: course._id });
+    const said = `${course.code} · Programming in C`;
+    await signInAs(w.facultyA);
+    const taught = await listClassLabels();
+    expect(taught[String(w.offA._id)]).toEqual({ course: said, group: `${w.intake.name} A` });
+    expect(taught[String(b._id)]).toEqual({ course: said, group: `${w.intake.name} B` });
+    expect(Object.keys(taught)).not.toContain(String(closed._id));
+    expect(Object.keys(taught)).not.toContain(String(w.offB._id));
+    await signInAs(w.facultyB);
+    expect((await listClassLabels())[String(whole._id)]).toEqual({ course: said, group: w.intake.name });
+
+    const student = await makeUser({ presets: ['student'] });
+    await Promise.all([enroll(b._id, student._id), enroll(w.draftA._id, student._id), enroll(closed._id, student._id)]);
+    await signInAs(student);
+    expect(await listClassLabels()).toEqual({ [String(b._id)]: { course: said, group: `${w.intake.name} B` } });
+  });
+});
+
+describe('People without a filter', () => {
+  it('is read in order from its own index, a candidate never', async () => {
+    await Membership.createIndexes();
+    await makeUser({ candidate: true });
+    const page = Membership.find({ candidate: false }).sort({ _id: -1 }).limit(5);
+    const plan = JSON.stringify(await page.explain('executionStats'));
+    expect(plan).toContain('"totalDocsExamined":5');
+    expect(plan.split('"rejectedPlans"')[0]).toContain('workspaceId_1_candidate_1__id_-1');
+  });
+});
+
+describe('offeringNeeds and the state filter', () => {
+  it('counts each class that is not closed once, by its first gap, and lists the same classes', async () => {
     const w = await world();
     const student = await makeUser({ presets: ['student'] });
+    const course = await makeCourse({ title: 'Computer Networks' });
     const base = { termId: w.term._id, departmentId: w.deptA._id, status: 'active' as const };
     const noTeacher = await makeOffering({ ...base, facultyIds: [], title: 'No teacher' });
     const ready = await makeOffering({ ...base, facultyIds: [w.facultyA._id], title: 'Ready' });
+    const closed = await makeOffering({ ...base, facultyIds: [], status: 'completed', title: 'Closed' });
+    await Offering.updateOne({ _id: w.offA._id }, { courseId: course._id });
     await Offering.updateOne({ _id: ready._id }, { 'plan.publishedAt': new Date() });
     await Offering.updateOne({ _id: w.offB._id }, { 'plan.publishedAt': new Date() });
     await Promise.all([
@@ -326,17 +430,48 @@ describe('offeringNeeds and the need filter', () => {
     await signInAs(await makeUser({ presets: ['admin'] }));
 
     const needs = await offeringNeeds(w.term._id);
-    expect(needs.counts).toEqual({ draft: 1, no_teacher: 1, no_students: 1, no_plan: 1, ready: 1 });
-    expect(needs.gaps.map((g) => g.need)).toEqual(['draft', 'no_teacher', 'no_students', 'no_plan']);
-    expect(needs.gaps[1]).toMatchObject({ id: noTeacher._id.toString(), title: 'No teacher' });
-    const listed = async (need: OfferingNeed) =>
-      (await listOfferings(1, { termId: String(w.term._id), need })).rows.map((r) => r.id);
-    expect(await listed('draft')).toEqual([String(w.draftA._id)]);
+    expect(needs.counts).toEqual({ no_teacher: 1, draft: 1, no_students: 1, no_plan: 1, ready: 1 });
+    expect(needs.gaps.map((g) => [g.need, g.id])).toEqual([
+      ['no_teacher', String(noTeacher._id)],
+      ['draft', String(w.draftA._id)],
+      ['no_students', String(w.offB._id)],
+      ['no_plan', String(w.offA._id)],
+    ]);
+    expect(needs.gaps[3]).toEqual({
+      id: String(w.offA._id),
+      title: w.offA.title,
+      course: { code: course.code, title: 'Computer Networks' },
+      batch: w.intake.name,
+      section: 'A',
+      elective: false,
+      status: 'active',
+      state: 'no_plan',
+      faculty: [{ id: String(w.facultyA._id), name: w.facultyA.name, email: w.facultyA.email }],
+      students: 1,
+      need: 'no_plan',
+    });
+    const listed = async (state: ClassState) =>
+      (await listOfferings(String(w.term._id), 1, { state })).rows.map((r) => r.id);
     expect(await listed('no_teacher')).toEqual([String(noTeacher._id)]);
+    expect(await listed('draft')).toEqual([String(w.draftA._id)]);
     expect(await listed('no_students')).toEqual([String(w.offB._id)]);
     expect(await listed('no_plan')).toEqual([String(w.offA._id)]);
-    const page = await listOfferings(1, { termId: String(w.term._id), need: 'ready' });
+    expect(await listed('closed')).toEqual([String(closed._id)]);
+    const page = await listOfferings(String(w.term._id), 1, { state: 'ready' });
     expect(page).toMatchObject({ total: 1, rows: [{ id: String(ready._id) }] });
+  });
+
+  it('shows the first five that need something, the earliest gap first and then by title', async () => {
+    const termId = newId();
+    await Promise.all([
+      ...['D', 'E', 'B'].map((title) => makeOffering({ termId, title })),
+      ...['C', 'A'].map((title) => makeOffering({ termId, title, status: 'draft' })),
+      makeOffering({ termId, title: 'F', facultyIds: [] }),
+    ]);
+    await signInAs(await makeUser({ presets: ['admin'] }));
+    const { counts, gaps } = await offeringNeeds(termId);
+    expect(gaps.map((g) => g.title)).toEqual(['F', 'A', 'C', 'B', 'D']);
+    expect(counts).toEqual({ no_teacher: 1, draft: 2, no_students: 3, no_plan: 0, ready: 0 });
   });
 
   it('is for admins only', async () => {
@@ -353,6 +488,8 @@ describe('getClassroom', () => {
     expect(await getClassroom(String(w.offA._id))).toMatchObject({
       title: w.offA.title,
       termName: 'Odd 2026',
+      batch: w.intake.name,
+      section: 'A',
       access: 'teach',
       canTeach: true,
     });

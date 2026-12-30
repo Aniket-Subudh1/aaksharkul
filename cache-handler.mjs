@@ -20,8 +20,8 @@ const MAX_BYTES = 64 * 1024 * 1024;
 export const CHANNEL = 'lms:cache:expired';
 export const TAG_KEY = 'lms:cache:tag:';
 export const TAG_TTL_SECONDS = 2 * 60 * 60;
-// Tags that no server entry carries: every action expires one so that the acting person's browser drops the screens
-// it holds (`lib/action.ts`). They are not passed on to other processes.
+// Tags that nothing kept here carries: every action expires one so that the acting person's browser drops the screens it
+// holds (`lib/action.ts`). They are not passed on to other processes.
 export const BROWSER_ONLY = 'screens:';
 
 /**

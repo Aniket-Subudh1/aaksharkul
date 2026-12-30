@@ -222,6 +222,7 @@ export const offeringFacts = cache(async (offeringId: string) => {
     status: 1,
     category: 1,
     termId: 1,
+    intakeId: 1,
     courseId: 1,
     programId: 1,
     facultyIds: 1,

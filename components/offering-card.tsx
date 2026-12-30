@@ -8,7 +8,7 @@ import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/cn';
 import type { MyOfferingRow } from '@/lib/data/classroom';
 import { creditTotal, formatCredits } from '@/lib/domain/catalog';
-import { COURSE_STATUS, formatDuration, formatPct, initials, statusTone } from '@/lib/format';
+import { CLASS_STATUS, COURSE_STATUS, formatDuration, formatPct, initials, statusTone } from '@/lib/format';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -28,6 +28,8 @@ export function OfferingCard({
   const [lead, ...others] = o.faculty;
   const credits = creditTotal(o.credits);
   const { view } = o;
+  // "BTCSE 2026–30 A"
+  const group = [o.batch, o.section].filter(Boolean).join(' ');
   const pct = view.as === 'learner' && view.published > 0 ? (100 * view.completed) / view.published : 0;
   return (
     // Named by the offering's full title, so a screen reader announces the course rather than the whole card.
@@ -53,6 +55,7 @@ export function OfferingCard({
       <span className="flex min-w-0 flex-1 flex-col gap-2.5 px-2 pt-3 pb-2 max-sm:gap-1.5 max-sm:py-1">
         {structure && (
           <span className="flex flex-wrap gap-1.5 text-xs font-medium max-sm:hidden">
+            {group && <span className="bg-muted text-muted-foreground rounded-md px-2 py-0.5">{group}</span>}
             <span className="bg-muted text-muted-foreground rounded-md px-2 py-0.5">
               {credits > 0 ? `${plural(credits, 'credit')} · ${formatCredits(o.credits)}` : 'Non-credit'}
             </span>
@@ -61,7 +64,7 @@ export function OfferingCard({
         <span className="line-clamp-2 text-base leading-snug font-semibold tracking-tight">{o.courseTitle}</span>
         {structure && (
           <span className="text-muted-foreground truncate text-xs sm:hidden">
-            {[o.code, o.termCode, o.section && `Section ${o.section}`].filter(Boolean).join(' · ')}
+            {[o.code, group || o.termCode].join(' · ')}
           </span>
         )}
         <span
@@ -78,7 +81,6 @@ export function OfferingCard({
           <span className="truncate">
             {lead ? `${lead}${others.length > 0 ? ` +${others.length}` : ''}` : noTeacher}
           </span>
-          {structure && o.section && <span className="shrink-0">· Section {o.section}</span>}
         </span>
         {view.as === 'learner' ? (
           <span className="grid gap-1.5 text-xs">
@@ -96,7 +98,9 @@ export function OfferingCard({
           </span>
         ) : (
           <span className="flex items-center justify-between gap-2 text-xs">
-            <Badge variant={statusTone(o.status)}>{COURSE_STATUS[o.status]}</Badge>
+            <Badge variant={statusTone(o.status)} className="normal-case">
+              {(structure ? CLASS_STATUS : COURSE_STATUS)[o.status]}
+            </Badge>
             <span className="text-muted-foreground truncate sm:hidden">{plural(view.students, 'student')}</span>
             {structure && (
               <span className="text-muted-foreground truncate max-sm:hidden">

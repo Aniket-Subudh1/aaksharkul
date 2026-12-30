@@ -221,7 +221,10 @@ export function CoPoEditor({
                   {suggestion.titlesAt.map((p, i) => (
                     <span key={p.id}>
                       {i > 0 && ', '}
-                      <Link href={`/admin/programs/${p.id}`} className="text-foreground underline underline-offset-2">
+                      <Link
+                        href={`/structure/programmes/${p.id}`}
+                        className="text-foreground underline underline-offset-2"
+                      >
                         {p.code}
                       </Link>
                     </span>

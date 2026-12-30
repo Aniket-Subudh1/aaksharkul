@@ -63,10 +63,20 @@ export function Section({
   );
 }
 
-// One label/value pair in a `<dl className="surface grid …">` facts strip.
-export function Fact({ label, children }: { label: string; children: ReactNode }) {
+// One label/value line of a side panel's `<dl>`.
+export function FactRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid min-w-0 gap-1">
+    <div className="flex items-baseline justify-between gap-6 border-b py-3 last:border-b-0">
+      <dt className="text-muted-foreground shrink-0">{label}</dt>
+      <dd className="min-w-0 text-right font-medium tabular-nums">{children}</dd>
+    </div>
+  );
+}
+
+// One label/value pair in a `<dl className="surface grid …">` facts strip; a `wide` one has the line to itself.
+export function Fact({ label, wide = false, children }: { label: string; wide?: boolean; children: ReactNode }) {
+  return (
+    <div className={cn('grid min-w-0 content-start gap-1', wide && 'col-span-full')}>
       <dt className="eyebrow">{label}</dt>
       <dd className="min-w-0 font-medium break-words">{children}</dd>
     </div>

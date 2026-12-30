@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { activeOn, openOn } from '@/lib/domain/membership';
 import type { PersonDetails } from '@/lib/domain/people-file';
 import { permissionsOf } from '@/lib/domain/permissions';
+import { eitherWay, holderOf } from '@/lib/domain/student-id';
 import type { AssessmentDoc } from '@/lib/models/assessment';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Membership, type MembershipDoc } from '@/lib/models/membership';
@@ -40,26 +41,24 @@ export async function presetRoles(...presets: PresetKey[]): Promise<Types.Object
   return (await Role.find({ preset: { $in: presets } }, { _id: 1 }).lean()).map((role) => role._id);
 }
 
-// Whom the typed IDs or roll numbers name, among this workspace's students. Roll numbers are stored as typed, and are
-// usually written in capitals.
+// Whom the typed IDs or roll numbers name, among this workspace's students. One student's ID may be another's roll
+// number: the number is what a list has, so it goes first.
 export async function studentsWithIds(ids: readonly string[]): Promise<Map<string, Types.ObjectId>> {
   if (ids.length === 0) return new Map();
-  const capitals = ids.map((id) => id.toUpperCase());
   const found = await Membership.find(
     {
       ...activeOn(new Date()),
       roleIds: { $in: await presetRoles('student') },
-      $or: [{ loginId: { $in: capitals } }, { rollNo: { $in: [...ids, ...capitals] } }],
+      $or: [{ loginId: { $in: eitherWay(ids) } }, { rollNo: { $in: eitherWay(ids) } }],
     },
     { userId: 1, loginId: 1, rollNo: 1 },
   ).lean();
-  const holder = new Map<string, Types.ObjectId>();
-  for (const { userId, loginId, rollNo } of found) {
-    for (const id of [loginId, rollNo?.toUpperCase()]) if (id) holder.set(id, userId);
-  }
+  const by = (key: 'loginId' | 'rollNo') =>
+    new Map(found.flatMap((one) => (one[key] ? [[one[key], one.userId] as const] : [])));
+  const holders = [by('rollNo'), by('loginId')];
   return new Map(
     ids.flatMap((id) => {
-      const userId = holder.get(id.toUpperCase());
+      const [userId] = holders.flatMap((one) => holderOf(one, id) ?? []);
       return userId ? [[id, userId] as const] : [];
     }),
   );

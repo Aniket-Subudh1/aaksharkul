@@ -38,8 +38,24 @@ export type Places = {
 };
 // `student`: whether the role the row gives is Student.
 type Row = MemberImportRow & { student: boolean };
+// What is wrong with a row, and the first fact of it to put right.
+export type PersonError = CsvError & { at: Exclude<keyof MemberImportRow, 'row'> };
 
 const plain = (text: string) => text.toUpperCase().replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim();
+
+// Whether a name written beside someone's e-mail or roll number can be theirs. Beside an e-mail, which is theirs alone,
+// one word of it is enough. A wrong number is a neighbour's, who may share a surname, so there every word of one name is
+// in the other. Someone invited by e-mail alone goes by what comes before its @ until they say their name: any will do.
+export function mayBeCalled(
+  { name, email }: Pick<PersonHere, 'name' | 'email'>,
+  written: string,
+  beside: 'email' | 'rollNo',
+): boolean {
+  if (name === email?.split('@')[0]) return true;
+  const [theirs, told] = [name, written].map((text) => new Set(plain(text).match(/[\p{L}\p{M}\p{N}]+/gu)));
+  const shared = [...told].filter((word) => theirs.has(word)).length;
+  return shared > 0 && (beside === 'email' || shared === Math.min(theirs.size, told.size));
+}
 
 // Where the row says someone belongs. A batch is written by its year, or by its name as every list shows it; an empty
 // cell leaves what the person has, and a move that would leave a section the new batch lacks asks for one.
@@ -79,6 +95,8 @@ export function matchPeople<R extends Row, P extends PersonHere>(
   rows: readonly R[],
   here: readonly P[],
   places: Places,
+  // Where someone is named already: in a file, the row's number.
+  above = (row: number) => `in row ${row} too`,
 ) {
   const by = (key: 'email' | 'loginId' | 'rollNo' | 'employeeId' | 'apaarId') =>
     new Map(here.flatMap((person) => (person[key] ? [[person[key], person] as const] : [])));
@@ -89,15 +107,16 @@ export function matchPeople<R extends Row, P extends PersonHere>(
     employeeId: by('employeeId'),
     apaarId: by('apaarId'),
   };
-  const errors: CsvError[] = [];
+  const errors: PersonError[] = [];
   const adding: (R & { details: PersonDetails; loginId: string | null })[] = [];
-  const changing: { row: number; person: P; details: PersonDetails }[] = [];
+  // Those who are here, with what their row changes of them: nothing, where it says what is there.
+  const met: { row: R; person: P; details: PersonDetails }[] = [];
   // Whom a row has named already, by their account or by the ID they will sign in with.
   const named = new Map<string, number>();
-  let same = 0;
 
   for (const row of rows) {
-    const problems: string[] = [];
+    const problems: Omit<PersonError, 'row'>[] = [];
+    const known = row.email ? ('email' as const) : ('rollNo' as const);
     const loginId = cleanLoginId(row.rollNo ?? '');
     const byRoll = holders.rollNo.get(row.rollNo ?? '');
     // Someone added by hand with their roll number as their ID, if the name says so too: an ID we drew may be another's
@@ -107,32 +126,46 @@ export function matchPeople<R extends Row, P extends PersonHere>(
     const person = row.email ? holders.email.get(row.email) : (byRoll ?? sameOne);
 
     const others = [
-      { what: `Roll number ${row.rollNo}`, holder: byRoll ?? byId },
-      { what: `Employee id ${row.employeeId}`, holder: holders.employeeId.get(row.employeeId ?? '') },
-      { what: 'This APAAR id', holder: holders.apaarId.get(row.apaarId ?? '') },
+      { at: 'rollNo' as const, what: `Roll number ${row.rollNo}`, holder: byRoll ?? byId },
+      {
+        at: 'employeeId' as const,
+        what: `Employee id ${row.employeeId}`,
+        holder: holders.employeeId.get(row.employeeId ?? ''),
+      },
+      { at: 'apaarId' as const, what: 'This APAAR id', holder: holders.apaarId.get(row.apaarId ?? '') },
     ];
-    for (const { what, holder } of others) {
+    for (const { at, what, holder } of others) {
       if (!holder || holder === person) continue;
       const how = person ? '' : `, who is here ${holder.email ? 'with another e-mail' : 'without an e-mail'}`;
-      problems.push(`${what} is already ${holder.name}'s${how}.`);
+      problems.push({ at, message: `${what} is already ${holder.name}'s${how}.` });
+    }
+    // One typed wrong is somebody else's, and the row would be written on them.
+    if (person && row.name && !mayBeCalled(person, row.name, known)) {
+      const message = row.email
+        ? `This e-mail is already ${person.name}'s. Write their name, or another e-mail.`
+        : `Roll number ${row.rollNo} is already ${person.name}'s. Write their name, or another number.`;
+      problems.push({ at: row.email ? 'name' : 'rollNo', message });
     }
     if (!person && !row.email) {
-      if (!row.student) problems.push('Give an e-mail: only a student signs in with an ID.');
-      else if (!row.name) problems.push('Give a name.');
+      if (!row.student) problems.push({ at: 'email', message: 'Give an e-mail: only a student signs in with an ID.' });
+      else if (!row.name) problems.push({ at: 'name', message: 'Give a name.' });
       else if (!loginId) {
-        problems.push(`${row.rollNo} cannot be an ID to sign in with. Use letters, digits, / . or -.`);
+        const message = `${row.rollNo} cannot be an ID to sign in with. Use letters, digits, / . or -.`;
+        problems.push({ at: 'rollNo', message });
       }
     }
     const key = person?.userId ?? (row.email ? null : loginId);
     const before = key ? named.get(key) : undefined;
-    if (before !== undefined) problems.push(`${person?.name ?? `The ID ${loginId}`} is in row ${before} too.`);
-    else if (key) named.set(key, row.row);
+    if (before !== undefined) {
+      problems.push({ at: known, message: `${person?.name ?? `The ID ${loginId}`} is ${above(before)}.` });
+    } else if (key) named.set(key, row.row);
 
     const place = placeIn(row, person, places);
-    if (typeof place === 'string') problems.push(place);
+    if (typeof place === 'string') problems.push({ at: 'batch', message: place });
     const department = places.departments.find((one) => one.code === row.department);
     if (row.department && !department) {
-      problems.push(`There is no department ${row.department}. Add it under Departments first.`);
+      const message = `There is no department ${row.department}. Add it under Departments first.`;
+      problems.push({ at: 'department', message });
     }
 
     const details = differing(person ?? {}, {
@@ -143,12 +176,14 @@ export function matchPeople<R extends Row, P extends PersonHere>(
       ...(typeof place === 'string' ? {} : place),
     });
     const changes = Object.keys(details).length > 0;
-    if (person?.movedTo && changes) problems.push(`${person.name} was moved to ${person.movedTo}.`);
+    if (person?.movedTo && changes) {
+      problems.push({ at: known, message: `${person.name} was moved to ${person.movedTo}.` });
+    }
 
-    if (problems.length > 0) errors.push({ row: row.row, message: problems.join(' ') });
+    const [first] = problems;
+    if (first) errors.push({ row: row.row, at: first.at, message: problems.map((one) => one.message).join(' ') });
     else if (!person) adding.push({ ...row, details, loginId: row.email ? null : loginId });
-    else if (changes) changing.push({ row: row.row, person, details });
-    else same += 1;
+    else met.push({ row, person, details });
   }
-  return { errors, adding, changing, same };
+  return { errors, adding, met };
 }

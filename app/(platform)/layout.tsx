@@ -6,6 +6,7 @@ import { logout } from '@/app/(auth)/actions';
 import { Lockup } from '@/components/lockup';
 import { NavProgress } from '@/components/nav-progress';
 import { PageSkeleton } from '@/components/page-skeleton';
+import { Toaster } from '@/components/toaster';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { getViewer } from '@/lib/auth/session';
@@ -16,30 +17,32 @@ import { PlatformNav, SellingNav } from './platform-nav';
 // the workspaces the superadmin belongs to.
 export default function PlatformLayout({ children }: LayoutProps<'/'>) {
   return (
-    <div className="mx-auto grid max-w-[82rem] grid-cols-1 gap-4 px-3 py-3 md:px-[1.125rem] md:py-[1.125rem]">
-      <Suspense>
-        <NavProgress />
-      </Suspense>
-      <header className="surface flex min-h-16 flex-wrap items-center gap-x-6 gap-y-2 rounded-3xl py-2 pr-2.5 pl-5">
-        <Link href="/platform" className="flex items-center gap-2.5">
-          <Lockup school={null} markClassName="size-8" nameClassName="text-[1.375rem]" />
-          <span className="bg-primary text-primary-foreground rounded-full px-2.5 py-0.5 text-xs font-semibold">
-            Platform
-          </span>
-        </Link>
-        <PlatformNav />
-        <div className="ml-auto flex items-center gap-2">
-          <Button asChild variant="outline" className="h-10 rounded-full pointer-coarse:h-11">
-            <Link href="/home">My workspaces</Link>
-          </Button>
-          <Suspense>
-            <Account />
-          </Suspense>
-        </div>
-      </header>
-      <SellingNav />
-      <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
-    </div>
+    <Toaster>
+      <div className="mx-auto grid max-w-[82rem] grid-cols-1 gap-4 px-3 py-3 md:px-[1.125rem] md:py-[1.125rem]">
+        <Suspense>
+          <NavProgress />
+        </Suspense>
+        <header className="surface flex min-h-16 flex-wrap items-center gap-x-6 gap-y-2 rounded-3xl py-2 pr-2.5 pl-5">
+          <Link href="/platform" className="flex items-center gap-2.5">
+            <Lockup school={null} markClassName="size-8" nameClassName="text-[1.375rem]" />
+            <span className="bg-primary text-primary-foreground rounded-full px-2.5 py-0.5 text-xs font-semibold">
+              Platform
+            </span>
+          </Link>
+          <PlatformNav />
+          <div className="ml-auto flex items-center gap-2">
+            <Button asChild variant="outline" className="h-10 rounded-full pointer-coarse:h-11">
+              <Link href="/home">My workspaces</Link>
+            </Button>
+            <Suspense>
+              <Account />
+            </Suspense>
+          </div>
+        </header>
+        <SellingNav />
+        <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
+      </div>
+    </Toaster>
   );
 }
 

@@ -27,7 +27,7 @@ const wrong = (field: string, message: string) =>
 // A university's classes have a term, a batch and a section, and are made and named from those.
 function assertOwnNames(viewer: Viewer): void {
   if (viewerHas(viewer, 'structure')) {
-    throw new AppError('CONFLICT', 'In this workspace, classes are set up in Course offerings.');
+    throw new AppError('CONFLICT', 'In this workspace, classes are made under Classes.');
   }
 }
 

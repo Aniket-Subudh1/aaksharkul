@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { z } from 'zod';
+import { said } from './said';
 import { signInWithPassword } from './sign-in';
 import { handIn, ready, startTest } from './take';
 
@@ -92,6 +93,24 @@ test('staff share a standalone test with guests; a guest registers by email code
   await make.getByRole('button', { name: 'Make the link' }).click();
   await expect(make).toBeHidden();
   const url = await faculty.getByText(/\/t\/[\w-]{24}$/).innerText();
+
+  // Once the invitations are sent the list is empty, so the next ones go to nobody twice.
+  const invite = faculty.getByRole('dialog', { name: 'Invite by e-mail' });
+  const openInvite = async () => {
+    await faculty.getByRole('button', { name: 'Actions for Applicants' }).click();
+    await faculty.getByRole('menuitem', { name: 'Invite by e-mail' }).click();
+  };
+  await openInvite();
+  await invite.getByLabel('E-mail address').fill('invited@guests.example.test');
+  await faculty.keyboard.press('Enter');
+  await expect(invite.getByText('1 in the list')).toBeVisible();
+  await invite.getByRole('button', { name: 'Send invitations' }).click();
+  await said(invite, 'Invitations are on their way.');
+  await openInvite();
+  await expect(invite.getByRole('button', { name: 'Send invitations' })).toBeVisible();
+  await expect(invite.getByText('in the list')).toHaveCount(0);
+  await faculty.keyboard.press('Escape');
+  await expect(invite).toBeHidden();
 
   // TP-03: the guest registers with name and email, and confirms the emailed code.
   let guest = await (await browser.newContext()).newPage();

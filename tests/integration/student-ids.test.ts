@@ -14,7 +14,7 @@ import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { mailQueue } from '@/lib/queue';
 import { withWorkspace } from '@/lib/tenancy';
-import { addressHost, form, makeIdStudent, makeUser, signInAs, TEST_WORKSPACE_ID } from '../factories';
+import { addressHost, form, makeIdStudent, makeUser, rowsForm, signInAs, TEST_WORKSPACE_ID } from '../factories';
 import { browser, MAIN_HOST, switchBrowser } from '../next-request';
 
 // M19 T7b step 3 (LRN-07, J10, §8.9, §10.5): students without an e-mail sign in at their school's address with the ID and
@@ -202,7 +202,7 @@ describe('making IDs on People (J2 step 5, J5)', () => {
     const admin = await makeUser({ presets: ['admin'] });
     await signInAs(admin);
     const own = `KV-${Date.now() % 100_000}`;
-    const made = await makeIds(form({ names: `Ravi Kumar\n${own.toLowerCase()}, Asha Rao` }));
+    const made = await makeIds(rowsForm([{ name: 'Ravi Kumar' }, { name: 'Asha Rao', ownId: own.toLowerCase() }]));
     if (!made.ok) throw new Error(made.message);
     expect(made.data).toMatchObject({
       next: '/people/sheet',
@@ -236,27 +236,43 @@ describe('making IDs on People (J2 step 5, J5)', () => {
     }
   });
 
-  it('adds nobody when one line is wrong or an ID is someone else’s, and takes a list of 200', async () => {
+  it('adds nobody when a box is wrong or an ID is someone else’s, said at that box, and takes 200 at once', async () => {
     const taken = await makeIdStudent('Holder');
     await signInAs(await makeUser({ presets: ['admin'] }));
     const before = await Membership.countDocuments();
-    expect(await makeIds(form({ names: 'Meera\nKumar, Ravi' }))).toMatchObject({
-      fieldErrors: { names: ['Line 2: put the ID first, then the name: 21CS045, Ravi Kumar.'] },
+    const named: Record<string, string>[] = [
+      { name: 'Meera', ownId: 'M 1' },
+      {},
+      { ownId: 'm1' },
+      { name: 'Ravi', ownId: ' 7 a ' },
+    ];
+    expect(await makeIds(rowsForm(named))).toMatchObject({ fieldErrors: { name_2: ['Write the name.'] } });
+    expect(await makeIds(rowsForm(named.with(2, { name: 'Asha', ownId: 'm1' })))).toMatchObject({
+      fieldErrors: { ownId_2: ['M1 is on a row above already.'] },
     });
-    expect(await makeIds(form({ names: `Meera\n${taken.loginId}, Ravi` }))).toMatchObject({
-      code: 'CONFLICT',
-      message: `The ID ${taken.loginId} is already Holder's.`,
+    const wrong: Record<string, string>[] = [
+      { name: 'Meera' },
+      { name: 'Ravi', ownId: taken.loginId },
+      { name: 'Asha', ownId: '21_CS' },
+      { name: '21CS046', ownId: 'Uma Rao' },
+    ];
+    expect(await makeIds(rowsForm(wrong))).toMatchObject({
+      code: 'VALIDATION',
+      fieldErrors: {
+        ownId_1: [`${taken.loginId} is already Holder's.`],
+        ownId_2: ['Use 2 to 30 letters and digits, with at least one digit, like 21CS045.'],
+        ownId_3: ['Use 2 to 30 letters and digits, with at least one digit, like 21CS045.'],
+      },
     });
     expect(await Membership.countDocuments()).toBe(before);
-    const names = Array.from({ length: 200 }, (_, i) => `Learner ${i + 1}`).join('\n');
-    const made = await makeIds(form({ names }));
+    const made = await makeIds(rowsForm(Array.from({ length: 200 }, (_, i) => ({ name: `Learner ${i + 1}` }))));
     expect(made.ok && new Set(made.data.sheet.slips.map((s) => s.loginId)).size).toBe(200);
     expect(await Membership.countDocuments()).toBe(before + 200);
   });
 
   it('is for whoever manages people: not a teacher', async () => {
     await signInAs(await makeUser({ presets: ['teacher'] }));
-    expect(await makeIds(form({ names: 'Meera' }))).toMatchObject({ code: 'FORBIDDEN' });
+    expect(await makeIds(rowsForm([{ name: 'Meera' }]))).toMatchObject({ code: 'FORBIDDEN' });
   });
 
   it('gives a new PIN: the old one and its sessions end, and a lock is lifted', async () => {

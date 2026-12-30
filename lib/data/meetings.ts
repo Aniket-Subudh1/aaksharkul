@@ -6,6 +6,7 @@ import { meetingPassHolder } from '@/lib/auth/meeting-pass';
 import { linkHolderOf, meetingLinkUrl } from '@/lib/auth/meeting-link';
 import { requireModule } from '@/lib/auth/modules';
 import { getViewer, requireViewer, type Viewer } from '@/lib/auth/session';
+import { escapeRegex } from '@/lib/data/courses';
 import {
   roomBreakout,
   roomControls,
@@ -89,14 +90,17 @@ const personOf = (p: Candidate, hosts: Types.ObjectId[]): Person => ({
 });
 
 // The people picker (T4): an email finds that person; a roll number or words search the memberships' text index, closest
-// first.
-// Ten at most; an offering's teachers and assistants are those who may teach (`courses.create`) or hold the Assistant
-// preset, an heir (WSP-15) is one who may teach, and staff (a test's helpers) are everyone with a role besides Student.
-// The viewer is left out, except as a teacher.
+// first. Ten at most; an offering's teachers and assistants are those who may teach (`courses.create`) or hold the
+// Assistant preset, an heir (WSP-15) is one who may teach, and staff (a test's helpers) are everyone with a role besides
+// Student. Those who teach are few, so the beginnings of their names find them too. The viewer is left out, except as a
+// teacher.
 export async function findPeople(viewer: Viewer, q: string, scope: PeopleScope): Promise<Person[]> {
   await db();
-  const match = q.includes('@') ? { email: q.toLowerCase() } : { $text: { $search: q } };
   const teaching = scope === 'faculty' || scope === 'heir';
+  const words = { $text: { $search: q } };
+  const begun = {
+    $and: q.split(/\s+/).map((word) => ({ name: { $regex: `(^|[\\s.])${escapeRegex(word)}`, $options: 'i' } })),
+  };
   const [hosts, roles] = await Promise.all([
     rolesGranting('meetings.host'),
     teaching
@@ -105,21 +109,25 @@ export async function findPeople(viewer: Viewer, q: string, scope: PeopleScope):
         ? presetRoles('student')
         : null,
   ]);
-  const found = await Membership.find(
-    {
-      ...match,
-      ...activeOn(new Date()),
-      candidate: false,
-      ...(scope === 'all'
-        ? {}
-        : { roleIds: scope === 'staff' ? { $elemMatch: { $nin: roles ?? [] } } : { $in: roles ?? hosts } }),
-      ...(teaching || scope === 'students' ? {} : { userId: { $ne: new Types.ObjectId(viewer.id) } }),
-    },
-    CANDIDATE_FIELDS,
-  )
-    .sort('$text' in match ? { score: { $meta: 'textScore' } } : {})
-    .limit(30)
-    .lean<Candidate[]>();
+  let found: Candidate[] = [];
+  for (const match of q.includes('@') ? [{ email: q.toLowerCase() }] : teaching ? [begun, words] : [words]) {
+    if (found.length > 0) break;
+    found = await Membership.find(
+      {
+        ...match,
+        ...activeOn(new Date()),
+        candidate: false,
+        ...(scope === 'all'
+          ? {}
+          : { roleIds: scope === 'staff' ? { $elemMatch: { $nin: roles ?? [] } } : { $in: roles ?? hosts } }),
+        ...(teaching || scope === 'students' ? {} : { userId: { $ne: new Types.ObjectId(viewer.id) } }),
+      },
+      CANDIDATE_FIELDS,
+    )
+      .sort('$text' in match ? { score: { $meta: 'textScore' } } : { name: 1 })
+      .limit(30)
+      .lean<Candidate[]>();
+  }
   const shown = scope === 'all' ? await invitable(viewer, found, hosts) : found;
   return shown.slice(0, 10).map((p) => personOf(p, hosts));
 }

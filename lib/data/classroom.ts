@@ -41,6 +41,7 @@ import { Attendance } from '@/lib/models/attendance';
 import { Course } from '@/lib/models/course';
 import { EngagementDaily } from '@/lib/models/engagement-daily';
 import { Enrollment } from '@/lib/models/enrollment';
+import { Intake } from '@/lib/models/intake';
 import { Lesson } from '@/lib/models/lesson';
 import { Listing } from '@/lib/models/listing';
 import { LessonProgress } from '@/lib/models/lesson-progress';
@@ -74,6 +75,8 @@ export type MyOfferingRow = {
   code: string;
   courseTitle: string;
   credits: { theory: number; practice: number; project: number };
+  // M24: a university's batch, and its section when the class has only that one.
+  batch: string | null;
   section: string | null;
   units: number;
   coverKey: string | null;
@@ -136,6 +139,7 @@ export async function listMyOfferings(
       courseId: 1,
       termId: 1,
       departmentId: 1,
+      intakeId: 1,
       section: 1,
       credits: 1,
       modules: 1,
@@ -158,8 +162,9 @@ export async function listMyOfferings(
     !oversees(o);
   const learnIds = docs.filter(learns).map((o) => o._id);
   const teachIds = docs.filter((o) => !learns(o)).map((o) => o._id);
-  const [terms, faculty, courses, students, planned, lessonsOf] = await Promise.all([
+  const [terms, intakes, faculty, courses, students, planned, lessonsOf] = await Promise.all([
     Term.find({ _id: { $in: docs.map((o) => o.termId) } }, { code: 1 }).lean(),
+    Intake.find({ _id: { $in: docs.flatMap((o) => o.intakeId ?? []) } }, { name: 1 }).lean(),
     User.find({ _id: { $in: docs.flatMap((o) => o.facultyIds) } }, { name: 1 }).lean(),
     Course.find({ _id: { $in: docs.map((o) => o.courseId) } }, { code: 1, title: 1 }).lean(),
     Enrollment.aggregate<{ _id: Types.ObjectId; count: number }>([
@@ -170,6 +175,7 @@ export async function listMyOfferings(
     lessonCounts(learnIds, viewer.id),
   ]);
   const termCodes = new Map(terms.map((t) => [String(t._id), t.code]));
+  const batchOf = new Map(intakes.map((b) => [String(b._id), b.name]));
   const names = new Map(faculty.map((f) => [String(f._id), f.name]));
   const courseOf = new Map(courses.map((c) => [String(c._id), c]));
   const studentsOf = new Map(students.map((e) => [String(e._id), e.count]));
@@ -185,6 +191,7 @@ export async function listMyOfferings(
         code: course?.code ?? '',
         courseTitle: course?.title ?? o.title,
         credits: { theory: o.credits.theory, practice: o.credits.practice, project: o.credits.project },
+        batch: batchOf.get(String(o.intakeId)) ?? null,
         section: o.section ?? null,
         units: o.modules.length,
         coverKey: o.coverKey ?? null,
@@ -229,15 +236,59 @@ export type HomeSummary = {
   admin: {
     programs: number;
     courses: number;
+    // Of the term Classes opens with, which `readiness` is about too.
     activeOfferings: number;
-    // Members of the workspace.
+    // Members of the workspace, as People lists them: without those let in only by a test's link.
     users: number;
     // Members by role (a person with two roles counts in both).
     people: { id: string; name: string; count: number }[];
-    // The current term's offerings by their first gap; null when no term exists or the viewer does not run courses.
-    readiness: ({ term: { id: string; code: string } } & OfferingNeeds) | null;
+    // The classes of the term that runs, or is got ready, by their first gap; null while there are none, or for someone
+    // who does not run them.
+    readiness: ({ term: { id: string; name: string } } & OfferingNeeds) | null;
   } | null;
 };
+
+// What Home's rows call a class. Its full title ends in what tells two sections of one course apart, which a row cuts off,
+// so the course stands on one line and its batch and section on the next.
+export type ClassLabel = { course: string; group: string | null };
+
+// Those of the classes the viewer teaches, assists in or takes now, by their ids. None without the academic structure,
+// where a course is called by its title alone.
+export async function listClassLabels(): Promise<Record<string, ClassLabel>> {
+  const viewer = await requireViewer('member');
+  if (!viewerHas(viewer, 'structure') || !viewerHas(viewer, 'courses')) return {};
+  await db();
+  const classes = await Offering.find(
+    {
+      $or: [
+        { facultyIds: viewer.staffId, status: { $ne: 'completed' } },
+        { assistantIds: viewer.staffId, status: { $ne: 'completed' } },
+        { _id: { $in: await enrolledOfferingIds(viewer.id) }, status: 'active' },
+      ],
+    },
+    { title: 1, courseId: 1, intakeId: 1, section: 1 },
+  )
+    .sort({ _id: -1 })
+    .limit(200)
+    .lean();
+  const [courses, intakes] = await Promise.all([
+    Course.find({ _id: { $in: classes.map((o) => o.courseId) } }, { code: 1, title: 1 }).lean(),
+    Intake.find({ _id: { $in: classes.flatMap((o) => o.intakeId ?? []) } }, { name: 1 }).lean(),
+  ]);
+  const nameOf = new Map([
+    ...courses.map((c): [string, string] => [String(c._id), [c.code, c.title].filter(Boolean).join(' · ')]),
+    ...intakes.map((b): [string, string] => [String(b._id), b.name]),
+  ]);
+  return Object.fromEntries(
+    classes.map((o): [string, ClassLabel] => [
+      String(o._id),
+      {
+        course: nameOf.get(String(o.courseId)) ?? o.title,
+        group: [nameOf.get(String(o.intakeId)), o.section].filter(Boolean).join(' ') || null,
+      },
+    ]),
+  );
+}
 
 // M19 §6.4, §7.9: what the viewer does in this workspace, for Home and the menu: teaches or assists in a course, is
 // enrolled in one, or has a test to take (M20b: given to them in any way, not only by a link). Read once per request.
@@ -368,32 +419,33 @@ async function handIns(facultyId: string): Promise<{ toGrade: number; graded: nu
 }
 
 async function adminSummary(viewer: Viewer): Promise<NonNullable<HomeSummary['admin']>> {
-  const [programs, courses, activeOfferings, users, roles, { term }] = await Promise.all([
+  const [programs, courses, users, roles, { term }] = await Promise.all([
     Program.countDocuments({ status: 'active' }),
     Course.countDocuments(),
-    Offering.countDocuments({ status: 'active' }),
-    Membership.countDocuments(),
+    Membership.countDocuments({ candidate: false }),
     Role.find({}, { name: 1 }).sort({ _id: 1 }).limit(40).lean(),
-    termChoices(),
+    termChoices(undefined, true),
   ]);
-  // Each a count on the { workspaceId, roleIds } index.
-  const people = await Promise.all(
-    roles.map(async (r) => ({
-      id: String(r._id),
-      name: r.name,
-      count: await Membership.countDocuments({ roleIds: r._id }),
-    })),
-  );
+  const [activeOfferings, people, needs] = await Promise.all([
+    term ? Offering.countDocuments({ termId: term._id, status: 'active' }) : 0,
+    // Each a count on the { workspaceId, roleIds } index.
+    Promise.all(
+      roles.map(async (r) => ({
+        id: String(r._id),
+        name: r.name,
+        count: await Membership.countDocuments({ roleIds: r._id }),
+      })),
+    ),
+    term && viewer.permissions.has('courses.manage') ? offeringNeeds(term._id) : null,
+  ]);
+  const classes = needs ? Object.values(needs.counts).reduce((sum, n) => sum + n, 0) : 0;
   return {
     programs,
     courses,
     activeOfferings,
     users,
     people,
-    readiness:
-      term && viewer.permissions.has('courses.manage')
-        ? { term: { id: String(term._id), code: term.code }, ...(await offeringNeeds(term._id)) }
-        : null,
+    readiness: term && needs && classes > 0 ? { term: { id: String(term._id), name: term.name }, ...needs } : null,
   };
 }
 
@@ -405,6 +457,8 @@ export type Classroom = {
   termName: string;
   code: string;
   courseTitle: string;
+  // M24: a university's batch, and its section when the class has only that one.
+  batch: string | null;
   section: string | null;
   credits: { theory: number; practice: number; project: number };
   coverKey: string | null;
@@ -432,13 +486,14 @@ export type Classroom = {
 // M18 T2: what the header shows beside the offering's own fields, the same for whoever asks, so it is cached.
 // The ids come from the offering, which is read for every request, so a change of teachers asks under a new key. The
 // tags expire the rest: the count of students (`classroom`), the lesson totals (`content`), the course's code and title
-// (`course`) and the term's name (`structure`). A person's name changes only by an import, and shows after the entry's
-// life.
+// (`course`), the term's name and the batch's (`structure`). A person's name changes only by an import, and shows after
+// the entry's life.
 async function readClassroomFacts(
   workspaceId: string,
   offeringId: string,
-  // None for a course made from its title.
+  // Neither a term nor a batch for a course made from its title.
   termId: string | null,
+  intakeId: string | null,
   courseId: string,
   facultyIds: string[],
   assistantIds: string[],
@@ -452,7 +507,9 @@ async function readClassroomFacts(
     cacheTags.structure(workspaceId),
   );
   await db();
-  return withWorkspace(workspaceId, () => classroomFacts(offeringId, termId, courseId, facultyIds, assistantIds));
+  return withWorkspace(workspaceId, () =>
+    classroomFacts(offeringId, termId, intakeId, courseId, facultyIds, assistantIds),
+  );
 }
 
 type LessonTotals = {
@@ -466,14 +523,15 @@ type LessonTotals = {
 
 async function classroomFacts(
   offeringId: string,
-  // None for a course made from its title.
   termId: string | null,
+  intakeId: string | null,
   courseId: string,
   facultyIds: string[],
   assistantIds: string[],
 ) {
-  const [term, course, faculty, assistants, lessonTotals, students] = await Promise.all([
+  const [term, intake, course, faculty, assistants, lessonTotals, students] = await Promise.all([
     termId ? Term.findById(termId, { name: 1 }).lean() : null,
+    intakeId ? Intake.findById(intakeId, { name: 1 }).lean() : null,
     Course.findById(courseId, { code: 1, title: 1, coordinatorId: 1 }).lean(),
     User.find({ _id: { $in: facultyIds } }, { name: 1, email: 1 }).lean(),
     User.find({ _id: { $in: assistantIds } }, { name: 1, email: 1 })
@@ -504,6 +562,7 @@ async function classroomFacts(
   const totals = lessonTotals[0];
   return {
     termName: term?.name ?? null,
+    batch: intake?.name ?? null,
     code: course?.code ?? null,
     courseTitle: course?.title ?? null,
     coordinatorId: course?.coordinatorId ? String(course.coordinatorId) : null,
@@ -530,6 +589,7 @@ export const getClassroom = cache(async (offeringId: string): Promise<Classroom>
       await workspaceInScope(),
       String(offering._id),
       offering.termId ? String(offering.termId) : null,
+      offering.intakeId ? String(offering.intakeId) : null,
       String(offering.courseId),
       offering.facultyIds.map(String),
       (offering.assistantIds ?? []).map(String),
@@ -546,6 +606,7 @@ export const getClassroom = cache(async (offeringId: string): Promise<Classroom>
     termName: facts.termName ?? '—',
     code: facts.code ?? '',
     courseTitle: facts.courseTitle ?? offering.title,
+    batch: facts.batch,
     section: offering.section ?? null,
     credits: {
       theory: offering.credits.theory,

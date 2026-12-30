@@ -27,7 +27,7 @@ export function RoleChoice({
   departments: Option[];
   inSchools: string[];
   inDepartments: string[];
-  // None where courses do not run in batches.
+  // None where courses do not run in batches, and in a university.
   runs: (Option & { detail: string })[];
   inRuns: string[];
 }) {
@@ -45,7 +45,10 @@ export function RoleChoice({
       <fieldset className="grid gap-2.5">
         <legend className="mb-2 text-sm font-medium">Roles</legend>
         {roles.map((role) => (
-          <label key={role.id} className="flex items-start gap-3 text-sm leading-snug">
+          <label
+            key={role.id}
+            className="flex items-start gap-3 text-sm leading-snug pointer-fine:-my-1 pointer-fine:py-1"
+          >
             <Checkbox
               name="roleIds[]"
               value={role.id}
@@ -97,7 +100,7 @@ function Pick({
     <fieldset className="grid gap-2.5">
       <legend className="mb-2 text-sm font-medium">{legend}</legend>
       {options.map((option) => (
-        <label key={option.id} className="flex items-center gap-3 text-sm">
+        <label key={option.id} className="flex items-center gap-3 text-sm pointer-fine:-my-0.5 pointer-fine:py-0.5">
           <Checkbox name={name} value={option.id} defaultChecked={chosen.includes(option.id)} />
           {option.label}
         </label>

@@ -79,13 +79,14 @@ const offeringSchema = new Schema(
 
 tenantScoped(offeringSchema);
 // Two classes of a course in the same term, batch and section are refused; a course without the structure has runs
-// that name no term (and M23's batches). A range, as on `courses`.
+// that name no term (and M23's batches). Until M24's second part, the release before may come back, and its classes name
+// their batch by the old name alone: they are not all of no batch. A range, as on `courses`.
 offeringSchema.index(
   { courseId: 1, termId: 1, intakeId: 1, section: 1 },
   {
     unique: true,
-    partialFilterExpression: { termId: { $gt: NO_ID } },
-    name: 'courseId_1_termId_1_intakeId_1_section_1_set',
+    partialFilterExpression: { termId: { $gt: NO_ID }, intakeId: { $gt: NO_ID } },
+    name: 'courseId_1_termId_1_intakeId_1_section_1_both_set',
   },
 );
 // The join page finds the run, and so its workspace, from the token alone, as a test link's.
@@ -101,10 +102,11 @@ offeringSchema.index({ facultyIds: 1, status: 1 });
 offeringSchema.index({ assistantIds: 1, status: 1 });
 offeringSchema.index({ departmentId: 1, termId: 1 });
 offeringSchema.index({ intakeId: 1, termId: 1 });
-offeringSchema.index({ termId: 1, status: 1 });
+// A term's classes, by course code (M24).
+offeringSchema.index({ workspaceId: 1, termId: 1, title: 1, _id: 1 });
 offeringSchema.index({ status: 1, _id: -1 });
-// The admin offering list's search box: the title carries the course code and title, term and section (17 Oct 2026).
-offeringSchema.index({ title: 'text' });
+// The search box of Classes: the title carries the course code and title, term, batch and section (17 Oct 2026).
+offeringSchema.index({ workspaceId: 1, title: 'text' });
 
 export type OfferingDoc = InferSchemaType<typeof offeringSchema>;
 export const Offering: Model<OfferingDoc> = mongoose.models.Offering ?? mongoose.model('Offering', offeringSchema);

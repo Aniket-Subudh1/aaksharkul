@@ -24,6 +24,7 @@ import { Program } from '@/lib/models/program';
 import { Project } from '@/lib/models/project';
 import { RubricMark } from '@/lib/models/rubric-mark';
 import { Setting } from '@/lib/models/setting';
+import { Term } from '@/lib/models/term';
 import { SETTINGS } from '@/lib/schemas/settings';
 import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
 
@@ -33,27 +34,33 @@ import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
 
 type Id = string | Types.ObjectId;
 
-// The batches that study now, each with the classes it has yet to get in a term if it is in a given semester; and how
-// many courses of their programmes nobody has said the semester of, which get none.
+// The batches that study now, each with the courses of a given semester and the classes it has yet to get for them in a
+// term; whether any of them has a class there already (`begun`); and how many courses of their programmes nobody has
+// said the semester of, which get none. Terms may overlap, as where first-years begin later: what a batch has in one is
+// not made again in the other.
 export async function termBatches(termId: string, departments: string[] | null, intakeIds?: readonly string[]) {
   await db();
-  // A class lies in a department, so a programme that has none yet gets no classes.
-  const programs = await Program.find(
-    { departmentId: departments ? { $in: departments } : { $ne: null } },
-    { code: 1, departmentId: 1, durationSemesters: 1, baskets: 1 },
-  ).lean();
+  const [programs, term] = await Promise.all([
+    // A class lies in a department, so a programme that has none yet gets no classes.
+    Program.find(
+      { departmentId: departments ? { $in: departments } : { $ne: null } },
+      { code: 1, departmentId: 1, durationSemesters: 1, baskets: 1 },
+    ).lean(),
+    Term.findById(termId, { startsOn: 1, endsOn: 1 }).lean(),
+  ]);
   const programId = { $in: programs.map((program) => program._id) };
-  const [intakes, entries] = await Promise.all([
+  const [intakes, entries, beside] = await Promise.all([
     Intake.find(
       { programId, status: 'active', ...(intakeIds && { _id: { $in: intakeIds } }) },
       { programId: 1, name: 1, startYear: 1, sections: 1 },
     ).lean(),
     CurriculumEntry.find({ programId }, { programId: 1, courseId: 1, semester: 1, basket: 1 }).lean(),
+    term ? Term.find({ startsOn: { $lte: term.endsOn }, endsOn: { $gte: term.startsOn } }, { _id: 1 }).lean() : [],
   ]);
   const [there, archived] = await Promise.all([
     Offering.find(
-      { termId, intakeId: { $in: intakes.map((intake) => intake._id) } },
-      { intakeId: 1, courseId: 1, section: 1 },
+      { termId: { $in: beside.map((one) => one._id) }, intakeId: { $in: intakes.map((intake) => intake._id) } },
+      { termId: 1, intakeId: 1, courseId: 1, section: 1 },
     ).lean(),
     Course.find({ _id: { $in: entries.map((entry) => entry.courseId) }, status: 'archived' }, { _id: 1 }).lean(),
   ]);
@@ -67,24 +74,24 @@ export async function termBatches(termId: string, departments: string[] | null, 
     if (!program) return [];
     const chosen = new Set(program.baskets.flatMap(({ name, scope }) => (scope === 'choice' ? [name] : [])));
     const courses = (coursesOf.get(String(program._id)) ?? []).map(({ courseId, semester, basket }) => ({
-      ...{ courseId: String(courseId), semester, elective: Boolean(basket && chosen.has(basket)) },
+      courseId: String(courseId),
+      semester,
+      elective: Boolean(basket && chosen.has(basket)),
     }));
     const has = (classesOf.get(String(intake._id)) ?? []).map(({ courseId, section }) => ({
-      ...{ courseId: String(courseId), section: section ?? null },
+      courseId: String(courseId),
+      section: section ?? null,
     }));
-    const missing = (semester: number) =>
-      classesToMake(
-        intake.sections,
-        courses.filter((course) => course.semester === semester),
-        has,
-      );
+    const coursesIn = (semester: number) => courses.filter((course) => course.semester === semester);
+    const missing = (semester: number) => classesToMake(intake.sections, coursesIn(semester), has);
     // A programme from before its length was asked for may not have one.
-    return [{ intake, program, semesters: program.durationSemesters ?? 12, missing }];
+    return [{ intake, program, semesters: program.durationSemesters ?? 12, coursesIn, missing }];
   });
   return {
     batches: batches.toSorted(
       (a, b) => a.program.code.localeCompare(b.program.code) || b.intake.startYear - a.intake.startYear,
     ),
+    begun: there.some((one) => one.termId?.equals(termId)),
     noSemester: taught.filter((entry) => !entry.semester).length,
   };
 }
@@ -141,12 +148,26 @@ export async function makeClass(made: NewClass, by: string, session: ClientSessi
     students,
   } = made;
   const credit = courseMode(course.credits) === 'credit';
-  const title = classTitle(course, term, intake, section);
+  // Written to as it is read, so that whoever renames the batch meanwhile waits for this class, and renames it too.
+  const held = await Intake.findByIdAndUpdate(
+    intake._id,
+    { $currentDate: { updatedAt: true } },
+    { session, projection: { name: 1 } },
+  ).lean();
+  const title = classTitle(course, term, held ?? intake, section);
   const [offering] = await Offering.create(
     [
       {
-        ...{ courseId: course._id, termId: term._id, intakeId: intake._id, section, elective },
-        ...{ programId: intake.programId, departmentId, facultyIds, title, status: 'draft' },
+        courseId: course._id,
+        termId: term._id,
+        intakeId: intake._id,
+        section,
+        elective,
+        programId: intake.programId,
+        departmentId,
+        facultyIds,
+        title,
+        status: 'draft',
         category: credit ? 'ugc' : 'skill',
         credits: course.credits,
         evaluation: credit ? policy : null,
@@ -163,7 +184,11 @@ export async function makeClass(made: NewClass, by: string, session: ClientSessi
   if (room.state !== 'open') throw noRoom(room);
   await writeAudit(
     {
-      ...{ actorId: by, action: 'offering.created', entity: 'offering', entityId: offeringId, offeringId },
+      actorId: by,
+      action: 'offering.created',
+      entity: 'offering',
+      entityId: offeringId,
+      offeringId,
       after: { title, students: students.length },
     },
     session,
@@ -178,7 +203,10 @@ const list = new Intl.ListFormat('en-IN', { type: 'conjunction' });
 // recomputed copies, so they go too.
 export async function removeClass(offeringId: Id, by: string): Promise<void> {
   const offering = await Offering.findById(offeringId, {
-    ...{ title: 1, status: 1, coverKey: 1, 'plan.changedAt': 1 },
+    title: 1,
+    status: 1,
+    coverKey: 1,
+    'plan.changedAt': 1,
   }).lean();
   if (!offering) throw new AppError('NOT_FOUND', 'Class not found.');
   if (offering.status !== 'draft') {
@@ -207,8 +235,11 @@ export async function removeClass(offeringId: Id, by: string): Promise<void> {
     await InternalMark.deleteMany({ offeringId }, { session });
     await writeAudit(
       {
-        ...{ actorId: by, action: 'offering.deleted', entity: 'offering' },
-        ...{ entityId: String(offeringId), offeringId: String(offeringId) },
+        actorId: by,
+        action: 'offering.deleted',
+        entity: 'offering',
+        entityId: String(offeringId),
+        offeringId: String(offeringId),
         before: { title: offering.title, enrolments: enrolments.deletedCount },
       },
       session,

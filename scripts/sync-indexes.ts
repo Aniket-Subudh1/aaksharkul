@@ -88,7 +88,15 @@ const retired: Readonly<Record<string, readonly string[]>> = {
   // M20 (§5.2): a course's code is optional, so its unique index counts only the set ones.
   Course: ['workspaceId_1_code_1'],
   // M24: the yearly batch is an intake. Left in place, the unique index would see every new class as one of no batch.
-  Offering: [...OLD_CLASS_INDEXES, 'batchId_1_termId_1'],
+  // A term's classes and their search are found by the workspace first; a collection has one text index.
+  // The third counted the release before's classes, which name no intake, as those of no batch.
+  Offering: [
+    ...OLD_CLASS_INDEXES,
+    'courseId_1_termId_1_intakeId_1_section_1_set',
+    'batchId_1_termId_1',
+    'termId_1_status_1',
+    'title_text',
+  ],
   GradeSheet: ['termId_1_batchId_1_status_1'],
   SyncRun: ['batchId_1_termId_1_startedAt_-1'],
   Term: ['workspaceId_1_status_1'],

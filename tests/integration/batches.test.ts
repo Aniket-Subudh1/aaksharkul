@@ -57,6 +57,7 @@ import {
   makeOffering,
   makeUser,
   newId,
+  rowsForm,
   signInAs,
   TEST_WORKSPACE_ID,
   viewerOf,
@@ -510,13 +511,23 @@ describe('a person limited to batches (J5)', () => {
     expect(await save(['support'], [String(newId())])).toMatchObject({
       fieldErrors: { 'batchIds[]': ['Choose batches of this workspace.'] },
     });
-    // While the workspace runs no batches the form does not ask, and a limit already there is not lost.
-    await modulesAre(KIND_MODULES.individual);
-    expect(await save(['support'], [])).toMatchObject({ ok: true });
-    expect(await scope()).toHaveLength(2);
+    // While the workspace runs no batches the form does not ask, nor in a university, which limits someone by school or
+    // department and has classes by the hundred. A limit already there is not lost.
+    for (const kind of ['individual', 'university'] as const) {
+      await modulesAre(KIND_MODULES[kind]);
+      expect((await getMemberPlaces()).runs).toEqual([]);
+      expect(await save(['support'], [])).toMatchObject({ ok: true });
+      expect(await scope()).toHaveLength(2);
+    }
     await modulesAre(KIND_MODULES.institute);
     expect(await save(['support'], [])).toMatchObject({ ok: true });
     expect(await scope()).toEqual([]);
+    // An Admin runs the whole workspace, so the limit goes where no box could take it away.
+    expect(await save(['support'], [String(a._id)])).toMatchObject({ ok: true });
+    await modulesAre(KIND_MODULES.university);
+    expect(await save(['support', 'admin'], [])).toMatchObject({ ok: true });
+    expect(await scope()).toEqual([]);
+    await modulesAre(KIND_MODULES.institute);
   });
 
   it('gives only what they hold: a role in their batches, not in another or in all of it', async () => {
@@ -570,7 +581,7 @@ describe('a person limited to batches (J5)', () => {
     expect(await addMembers(form({ emails: 'new@example.test', roleId: await roleOf('student') }))).toMatchObject(
       refused,
     );
-    expect(await makeIds(form({ names: 'Asha Rao' }))).toMatchObject(refused);
+    expect(await makeIds(rowsForm([{ name: 'Asha Rao' }]))).toMatchObject(refused);
     const file = new File(['email\nnew@example.test'], 'people.csv', { type: 'text/csv' });
     expect(await importMembers(form({ file }))).toMatchObject(refused);
     expect(await saveGroup(form({ name: 'Mine' }))).toMatchObject(refused);

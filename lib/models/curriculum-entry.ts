@@ -21,6 +21,8 @@ tenantScoped(curriculumEntrySchema);
 curriculumEntrySchema.index({ programId: 1, courseId: 1 }, { unique: true });
 curriculumEntrySchema.index({ programId: 1, basket: 1, courseCode: 1 });
 curriculumEntrySchema.index({ courseId: 1 });
+// How much of a university's curriculum is there, and how much of it is in no semester yet (M24).
+curriculumEntrySchema.index({ workspaceId: 1, programId: 1, semester: 1 });
 
 export type CurriculumEntryDoc = InferSchemaType<typeof curriculumEntrySchema>;
 export const CurriculumEntry: Model<CurriculumEntryDoc> =

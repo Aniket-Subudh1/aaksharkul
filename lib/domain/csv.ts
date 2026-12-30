@@ -9,7 +9,7 @@ import { COMPONENTS, EndSemCsvRow, EXAM_CSV_COLUMNS, EXAM_LIMITS, type Component
 import { EnrollmentCsvRow } from '@/lib/schemas/structure';
 import { MemberCsvRow, PersonCsvRow } from '@/lib/schemas/workspace';
 
-// `row` is 1-based and excludes the header; 0 means the file as a whole.
+// `row` is the number a spreadsheet shows beside the row, so the header is row 1; 0 means the file as a whole.
 
 // M21 (STO-10): a run's file for the bank, one row a payout: who is paid, where, how much (rupees, to the paisa),
 // and the reference its statement will show. A name a spreadsheet would read as a formula is escaped. The columns
@@ -44,46 +44,43 @@ export type CsvResult<T> = { ok: true; rows: T[] } | { ok: false; errors: CsvErr
 
 export const MAX_CSV_ROWS = 5000;
 
-// `titles` are the columns' names as the file has them.
-type Records = { columns: string[]; titles: Map<string, string>; records: Record<string, string>[] };
+// `titles` are the columns' names as the file has them, `columns` their letters and digits alone: "Roll No." is rollno.
+type Records = {
+  titles: string[];
+  columns: string[];
+  records: { row: number; record: Record<string, string> }[];
+};
 
+// Empty rows are left out, wherever they are, but counted, as the spreadsheet counts them.
 function readCsv(
   text: string,
   maxRows = MAX_CSV_ROWS,
 ): { ok: true; data: Records } | { ok: false; errors: CsvError[] } {
-  const titles = new Map<string, string>();
-  const parsed = Papa.parse<Record<string, string>>(text.replace(/^\uFEFF/, ''), {
-    header: true,
-    delimiter: ',',
-    skipEmptyLines: 'greedy',
-    // "Roll No." is rollno.
-    transformHeader: (header) => {
-      const column = header.toLowerCase().replace(/[^a-z0-9]/g, '');
-      titles.set(column, header.trim());
-      return column;
-    },
-  });
-  // A short line only leaves cells empty, which the row rules already report.
-  const broken = parsed.errors.filter((e) => e.code !== 'TooFewFields');
-  if (broken.length > 0) {
+  const wrong = (row: number, message: string) => ({ ok: false as const, errors: [{ row, message }] });
+  const parsed = Papa.parse<string[]>(text.replace(/^\uFEFF/, ''), { delimiter: ',' });
+  const open = parsed.errors.at(0);
+  if (open) return wrong((open.row ?? -1) + 1, 'The quotation marks in this row do not pair up.');
+  const [header, ...rows] = parsed.data.flatMap((cells, at) =>
+    cells.some((one) => one.trim()) ? [{ row: at + 1, cells }] : [],
+  );
+  if (rows.length === 0) return wrong(0, 'The file has no data rows.');
+  if (rows.length > maxRows) {
+    return wrong(0, `The file has more than ${maxRows.toLocaleString('en-IN')} rows. Split it into smaller files.`);
+  }
+  const columns = header.cells.map((title) => title.toLowerCase().replace(/[^a-z0-9]/g, ''));
+  const long = rows.filter(({ cells }) => cells.slice(columns.length).some((one) => one.trim()));
+  if (long.length > 0) {
     return {
       ok: false,
-      errors: broken.map((e) => ({ row: e.row === undefined ? 0 : e.row + 1, message: 'This line is not valid CSV.' })),
+      errors: long.map(({ row }) => ({ row, message: 'This row has more cells than there are columns.' })),
     };
   }
-  if (parsed.data.length === 0) return { ok: false, errors: [{ row: 0, message: 'The file has no data rows.' }] };
-  if (parsed.data.length > maxRows) {
-    return {
-      ok: false,
-      errors: [
-        {
-          row: 0,
-          message: `The file has more than ${maxRows.toLocaleString('en-IN')} rows. Split it into smaller files.`,
-        },
-      ],
-    };
-  }
-  return { ok: true, data: { columns: parsed.meta.fields ?? [], titles, records: parsed.data } };
+  const records = rows.map(({ row, cells }) => ({
+    row,
+    // Of two columns with one name the first is read.
+    record: Object.fromEntries(columns.map((column, i): [string, string] => [column, cells[i] ?? '']).reverse()),
+  }));
+  return { ok: true, data: { titles: header.cells.map((title) => title.trim()), columns, records } };
 }
 
 const missingColumns = (columns: string[], required: readonly string[]): CsvError[] =>
@@ -143,16 +140,16 @@ export function parseMembersCsv(
     const field = fields.get(column);
     if (field && !columnOf.has(field)) columnOf.set(field, column);
   }
+  const used = new Set([...columnOf.values()].map((column) => columns.indexOf(column)));
   if (!columnOf.has('email') && !columnOf.has('rollNo')) {
-    const message = structure ? 'Missing column "email" or "rollno".' : 'Missing column "email".';
+    const message = structure ? 'Missing column "Roll number" or "E-mail".' : 'Missing column "email".';
     return { rows: [], errors: [{ row: 0, message }], unread: [] };
   }
 
   const errors: CsvError[] = [];
   const rows: MemberImportRow[] = [];
   const seen = { email: new Map(), rollNo: new Map(), employeeId: new Map(), apaarId: new Map() };
-  records.forEach((record, i) => {
-    const row = i + 1;
+  records.forEach(({ row, record }) => {
     const cells = Object.fromEntries(
       [...new Set(fields.values())].map((field) => {
         const column = columnOf.get(field);
@@ -172,37 +169,37 @@ export function parseMembersCsv(
     if (twice.length > 0) errors.push({ row, message: twice.map((one) => one.message).join(' ') });
     else rows.push({ ...data, row });
   });
-  return {
-    rows,
-    errors,
-    unread: columns.flatMap((column) => (column && !fields.has(column) ? (titles.get(column) ?? column) : [])),
-  };
+  return { rows, errors, unread: titles.filter((_, i) => columns[i] && !used.has(i)) };
 }
 
 export type EnrollmentRow = EnrollmentCsvRow & { row: number };
 
-// The action matches roll numbers to students.
+// The action matches roll numbers to students. Their column has either name the people file takes for it, so one list
+// does for both.
 export function parseEnrollmentCsv(text: string): CsvResult<EnrollmentRow> {
   const read = readCsv(text);
   if (!read.ok) return read;
   const { columns, records } = read.data;
-  const missing = missingColumns(columns, ['rollno', 'action']);
+  const rollNo = columns.find((column) => column === 'rollno' || column === 'rollnumber');
+  const missing = missingColumns(columns, ['action']);
+  if (rollNo === undefined) {
+    return { ok: false, errors: [{ row: 0, message: 'Missing column "Roll number".' }, ...missing] };
+  }
   if (missing.length > 0) return { ok: false, errors: missing };
 
   const errors: CsvError[] = [];
   const rows: EnrollmentRow[] = [];
   const rollNos = new Map<string, number>();
-  records.forEach((record, i) => {
-    const row = i + 1;
+  records.forEach(({ row, record }) => {
     const parsed = EnrollmentCsvRow.safeParse({
-      rollNo: cell(record, 'rollno'),
+      rollNo: cell(record, rollNo),
       action: cell(record, 'action').toLowerCase(),
     });
     if (!parsed.success) {
       errors.push({ row, message: [...new Set(parsed.error.issues.map((issue) => issue.message))].join(' ') });
       return;
     }
-    const clash = claim(rollNos, parsed.data.rollNo, row, 'Roll number');
+    const clash = claim(rollNos, parsed.data.rollNo.toUpperCase(), row, 'Roll number');
     if (clash) errors.push(clash);
     else rows.push({ ...parsed.data, row });
   });
@@ -224,8 +221,7 @@ export function parseBankCsv(text: string): CsvResult<BankRow> {
   }
   const errors: CsvError[] = [];
   const rows: BankRow[] = [];
-  records.forEach((record, i) => {
-    const row = i + 1;
+  records.forEach(({ row, record }) => {
     const parsed = BankCsvRow.safeParse({
       type: cell(record, 'type'),
       question: cell(record, 'question'),
@@ -268,8 +264,7 @@ export function parseEndSemCsv(text: string): CsvResult<EndSemRow> {
   const errors: CsvError[] = [];
   const rows: EndSemRow[] = [];
   const keys = new Map<string, number>();
-  records.forEach((record, i) => {
-    const row = i + 1;
+  records.forEach(({ row, record }) => {
     const parsed = EndSemCsvRow.safeParse({
       rollNo: cell(record, 'rollno'),
       courseCode: cell(record, 'coursecode'),
@@ -283,11 +278,12 @@ export function parseEndSemCsv(text: string): CsvResult<EndSemRow> {
       return;
     }
     const { rollNo, courseCode, termCode } = parsed.data;
-    const first = keys.get(`${rollNo}|${courseCode}|${termCode}`);
+    const key = `${rollNo.toUpperCase()}|${courseCode}|${termCode}`;
+    const first = keys.get(key);
     if (first !== undefined)
       errors.push({ row, message: `${rollNo} in ${courseCode} already appears in row ${first}.` });
     else {
-      keys.set(`${rollNo}|${courseCode}|${termCode}`, row);
+      keys.set(key, row);
       rows.push({ ...parsed.data, row });
     }
   });

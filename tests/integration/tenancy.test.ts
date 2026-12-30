@@ -45,6 +45,21 @@ describe('reads', () => {
     expect(codes.map((c) => c._id).sort()).toEqual(['PHY101', 'PHY102']);
   });
 
+  it('find only their own workspace’s in an aggregation that searches for a word both have', async () => {
+    const words = { $match: { $text: { $search: 'mechanics' } } };
+    const found = async (over = {}) =>
+      (await Course.aggregate<{ title: string }>([{ $match: { ...words.$match, ...over } }])).map((c) => c.title);
+    expect(await inA(found)).toEqual(['Mechanics']);
+    expect(await inB(found)).toEqual(['Their mechanics']);
+    // Whatever else is asked for still counts, but not another workspace.
+    expect(await inA(() => found({ code: 'PHY102' }))).toEqual([]);
+    expect(await inA(() => found({ workspaceId: new Types.ObjectId(B) }))).toEqual(['Mechanics']);
+    await expect(found()).rejects.toBeInstanceOf(NoWorkspace);
+    // What the caller asked with stays as it was, for the count beside it.
+    await inA(() => Course.aggregate([words]));
+    expect(words).toEqual({ $match: { $text: { $search: 'mechanics' } } });
+  });
+
   it('fail with no workspace in scope, and see every workspace only across them', async () => {
     await expect(Course.find({}).lean()).rejects.toBeInstanceOf(NoWorkspace);
     await expect(Course.aggregate([{ $match: {} }])).rejects.toBeInstanceOf(NoWorkspace);

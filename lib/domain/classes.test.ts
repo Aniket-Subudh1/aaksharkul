@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classesToMake, classTitle, toJoin, toLeave, type OpenClass, type Seat } from './classes';
+import { classesToMake, classTitle, retitled, toJoin, toLeave, type OpenClass, type Seat } from './classes';
 
 const DS = { courseId: 'ds', elective: false };
 const AI = { courseId: 'ai', elective: true };
@@ -13,6 +13,24 @@ describe('classTitle', () => {
     expect(classTitle(course, term, { name: 'BTECE 2026–30' }, null)).toBe(
       'CSE2101 · Data Structures · 2026-ODD · BTECE 2026–30',
     );
+  });
+});
+
+describe('retitled', () => {
+  it('changes the batch a title ends with, and nothing that reads like it before', () => {
+    const [course, term] = [{ code: 'ME2025', title: 'Statics since 2025' }, { code: '2025-ODD' }];
+    const [before, now] = ['2025', 'BTME 2025–29'];
+    for (const section of ['A', null]) {
+      const title = classTitle(course, term, { name: before }, section);
+      expect(retitled(title, before, now, section)).toBe(classTitle(course, term, { name: now }, section));
+    }
+  });
+
+  it('leaves a title that names no batch, or another one', () => {
+    const old = 'CSE2101 · Data Structures · 2025-ODD · A';
+    expect(retitled(old, '2025', 'BTCSE 2025–29', 'A')).toBe(old);
+    const theirs = 'CSE2101 · Data Structures · 2026-ODD · BTECE 2026–30 A';
+    expect(retitled(theirs, 'BTCSE 2026–30', 'BTCSE 2026–29', 'A')).toBe(theirs);
   });
 });
 
@@ -51,11 +69,18 @@ describe('classesToMake', () => {
 });
 
 const open = (id: string, over: Partial<OpenClass> = {}): OpenClass => ({
-  ...{ id, courseId: 'ds', termId: 't1', intakeId: 'b26', section: 'A', elective: false },
+  id,
+  courseId: 'ds',
+  termId: 't1',
+  intakeId: 'b26',
+  section: 'A',
+  elective: false,
   ...over,
 });
 const seat = (classId: string, over: Partial<Seat> = {}): Seat => ({
-  ...{ classId, active: true, bySection: true },
+  classId,
+  active: true,
+  bySection: true,
   ...over,
 });
 const ids = (classes: OpenClass[]) => classes.map((one) => one.id);

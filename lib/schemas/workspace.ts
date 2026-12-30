@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Email } from '@/lib/schemas/auth';
-import { istDate, objectId, richText } from '@/lib/schemas/common';
+import { istDate, objectId, onceEach, readRows, richText } from '@/lib/schemas/common';
 import { MODULE_KEYS, WORKSPACE_KINDS, WORKSPACE_USES } from '@/lib/schemas/modules';
 import { isPermission, PERMISSION_KEYS, PRESET_KEYS, type Permission } from '@/lib/schemas/permissions';
 import { csvFile } from '@/lib/schemas/structure';
@@ -97,8 +97,6 @@ export const AddMembersInput = z.object({
     }),
   roleId: objectId,
 });
-// 200 lines of an ID and a name; `parseIdLines` reads them.
-export const MakeIdsInput = z.object({ names: z.string().max(32_000, 'Add up to 200 at a time.') });
 export const ImportMembersInput = z.object({ file: csvFile });
 // A row of the import: Student when the role is empty. Messages follow "Row N:".
 export const MemberCsvRow = z.object({
@@ -138,6 +136,45 @@ export const PersonCsvRow = MemberCsvRow.extend({
   department: optionalCell(csvText('department', 20)),
 }).refine((row) => row.email || row.rollNo, 'Give an e-mail or a roll number.');
 export type PersonCsvRow = z.infer<typeof PersonCsvRow>;
+
+// M24 (UNI-01): people written on the page, a row each (components/rows-input.tsx): the students of a section, or those
+// who teach and work here.
+const { name: rowName, rollNo, email, employeeId } = PersonCsvRow.shape;
+const PersonRow = z.object({ name: rowName.min(1, 'Write the name.') });
+// Students without an e-mail (J2 step 5): their name, and an ID where they have one of their own.
+const ownId = optionalCell(z.string().transform((typed) => typed.toUpperCase().replace(/\s+/g, '')));
+export const MakeIdsInput = z.looseObject({}).transform((raw, ctx) => {
+  const rows = readRows(PersonRow.extend({ ownId }), raw, ctx);
+  onceEach(rows, ['ownId'], ctx);
+  return { rows };
+});
+const StudentRow = PersonRow.extend({ rollNo, email }).refine((row) => row.rollNo || row.email, {
+  message: 'Give a roll number or an e-mail.',
+  path: ['rollNo'],
+});
+const StaffRow = PersonRow.extend({ email: Email, employeeId });
+export const IntakeRef = z.object({ intakeId: objectId });
+export const AddStudentsInput = z
+  .looseObject({ intakeId: objectId, section: optionalText(10) })
+  .transform(({ intakeId, section, ...raw }, ctx) => {
+    const rows = readRows(StudentRow, raw, ctx);
+    onceEach(rows, ['rollNo', 'email'], ctx);
+    return { intakeId, section, rows };
+  });
+// Whoever has no department is said to have none, so that nobody is left without one by oversight.
+export const AddStaffInput = z
+  .looseObject({
+    roleId: objectId,
+    departmentId: z.preprocess(
+      blank,
+      z.union([objectId, z.literal('none').transform(() => undefined)], 'Choose their department, or No department.'),
+    ),
+  })
+  .transform(({ roleId, departmentId, ...raw }, ctx) => {
+    const rows = readRows(StaffRow, raw, ctx);
+    onceEach(rows, ['email', 'employeeId'], ctx);
+    return { roleId, departmentId, rows };
+  });
 
 export const MemberRef = z.object({ memberId: objectId });
 export const RemoveMemberInput = z.object({ memberId: objectId, heirId: objectId.optional() });

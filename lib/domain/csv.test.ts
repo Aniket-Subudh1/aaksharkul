@@ -22,8 +22,8 @@ describe('parseMembersCsv', () => {
       ),
     ).toEqual({
       rows: [
-        { email: 'meera@example.com', name: 'Meera Das', role: 'Student', row: 1 },
-        { email: 'ravi@example.com', name: '', role: '', row: 2 },
+        { email: 'meera@example.com', name: 'Meera Das', role: 'Student', row: 2 },
+        { email: 'ravi@example.com', name: '', role: '', row: 3 },
       ],
       errors: [],
       unread: ['Roll No.'],
@@ -37,12 +37,38 @@ describe('parseMembersCsv', () => {
       unread: [],
     });
     expect(parseMembersCsv('email\nnot-an-address\na@example.com\nA@example.com')).toEqual({
-      rows: [{ email: 'a@example.com', name: '', role: '', row: 2 }],
+      rows: [{ email: 'a@example.com', name: '', role: '', row: 3 }],
       errors: [
-        { row: 1, message: 'Enter a valid email address.' },
-        { row: 3, message: 'The e-mail "a@example.com" already appears in row 2.' },
+        { row: 2, message: 'Enter a valid email address.' },
+        { row: 4, message: 'The e-mail "a@example.com" already appears in row 3.' },
       ],
       unread: [],
+    });
+  });
+
+  it('numbers the rows as a spreadsheet does, the empty ones too', () => {
+    expect(parseMembersCsv(',\n\nemail,name\n , \na@example.com,Asha\n,,,\nnobody,\n')).toEqual({
+      rows: [{ email: 'a@example.com', name: 'Asha', role: '', row: 5 }],
+      errors: [{ row: 7, message: 'Enter a valid email address.' }],
+      unread: [],
+    });
+  });
+
+  it('names a row whose cells are not where the columns are', () => {
+    const wrong = (text: string) => parseMembersCsv(text).errors;
+    expect(wrong('email,name\n\na@example.com,Asha,\nb@example.com,Rao,Ravi')).toEqual([
+      { row: 4, message: 'This row has more cells than there are columns.' },
+    ]);
+    expect(wrong('email,name\n\na@example.com,Asha\nb@example.com,"Ravi\nc@example.com,Uma\n')).toEqual([
+      { row: 4, message: 'The quotation marks in this row do not pair up.' },
+    ]);
+  });
+
+  it('reads the first of two columns that hold the same, and says the other was not read', () => {
+    expect(parseMembersCsv('Email,Email ID,Name,Name \na@example.com,b@example.com,Asha,Uma')).toEqual({
+      rows: [{ email: 'a@example.com', name: 'Asha', role: '', row: 2 }],
+      errors: [],
+      unread: ['Email ID', 'Name'],
     });
   });
 
@@ -71,7 +97,7 @@ describe('parseMembersCsv', () => {
         errors: [],
         rows: [
           {
-            row: 1,
+            row: 2,
             name: 'Asha Rao',
             role: '',
             rollNo: '26CS001',
@@ -87,12 +113,14 @@ describe('parseMembersCsv', () => {
 
     it('needs an e-mail or a roll number, as a column and in every row', () => {
       expect(read('name,batch\nAsha,2026')).toEqual({
-        ...{ rows: [], unread: [] },
-        errors: [{ row: 0, message: 'Missing column "email" or "rollno".' }],
+        rows: [],
+        unread: [],
+        errors: [{ row: 0, message: 'Missing column "Roll number" or "E-mail".' }],
       });
       expect(read('email,rollno,name\n,,Asha')).toEqual({
-        ...{ rows: [], unread: [] },
-        errors: [{ row: 1, message: 'Give an e-mail or a roll number.' }],
+        rows: [],
+        unread: [],
+        errors: [{ row: 2, message: 'Give an e-mail or a roll number.' }],
       });
     });
 
@@ -108,16 +136,16 @@ describe('parseMembersCsv', () => {
       ['26CS001,12345678901', 'An APAAR id has 12 digits.'],
       ['26CS001,ABCD12345678', 'An APAAR id has 12 digits.'],
     ])('refuses %s', (cells, message) => {
-      expect(read(`rollno,apaar\n${cells}`)).toEqual({ rows: [], errors: [{ row: 1, message }], unread: [] });
+      expect(read(`rollno,apaar\n${cells}`)).toEqual({ rows: [], errors: [{ row: 2, message }], unread: [] });
     });
 
     it('refuses a number that two rows have', () => {
       expect(read('email,rollno,apaar\na@example.com,R1,123456789012\nb@example.com,r1,1234-5678-9012')).toMatchObject({
-        rows: [{ row: 1 }],
+        rows: [{ row: 2 }],
         errors: [
           {
-            row: 2,
-            message: 'Roll number "R1" already appears in row 1. APAAR id "123456789012" already appears in row 1.',
+            row: 3,
+            message: 'Roll number "R1" already appears in row 2. APAAR id "123456789012" already appears in row 2.',
           },
         ],
       });
@@ -130,19 +158,26 @@ describe('parseEnrollmentCsv', () => {
     expect(parseEnrollmentCsv('RollNo,Action\n21CSE001,ADD\n21CSE002,drop')).toEqual({
       ok: true,
       rows: [
-        { row: 1, rollNo: '21CSE001', action: 'add' },
-        { row: 2, rollNo: '21CSE002', action: 'drop' },
+        { row: 2, rollNo: '21CSE001', action: 'add' },
+        { row: 3, rollNo: '21CSE002', action: 'drop' },
       ],
     });
   });
 
+  it('takes the roll numbers under the name the people file gives them', () => {
+    expect(parseEnrollmentCsv('Roll number,Action\n21CSE001,add')).toEqual({
+      ok: true,
+      rows: [{ row: 2, rollNo: '21CSE001', action: 'add' }],
+    });
+  });
+
   it('reports a bad action and a repeated roll number', () => {
-    const result = parseEnrollmentCsv('rollno,action\n21CSE001,remove\n21CSE002,add\n21CSE002,drop');
+    const result = parseEnrollmentCsv('rollno,action\n21CSE001,remove\n21CSE002,add\n21cse002,drop');
     expect(result).toEqual({
       ok: false,
       errors: [
-        { row: 1, message: 'Action must be add or drop.' },
-        { row: 3, message: 'Roll number "21CSE002" already appears in row 2.' },
+        { row: 2, message: 'Action must be add or drop.' },
+        { row: 4, message: 'Roll number "21CSE002" already appears in row 3.' },
       ],
     });
   });
@@ -151,6 +186,13 @@ describe('parseEnrollmentCsv', () => {
     expect(parseEnrollmentCsv('rollno\n21CSE001')).toEqual({
       ok: false,
       errors: [{ row: 0, message: 'Missing column "action".' }],
+    });
+    expect(parseEnrollmentCsv('name\nAsha')).toEqual({
+      ok: false,
+      errors: [
+        { row: 0, message: 'Missing column "Roll number".' },
+        { row: 0, message: 'Missing column "action".' },
+      ],
     });
   });
 });
@@ -207,7 +249,7 @@ describe('parseBankCsv', () => {
     ['no marks', 'number,Q,,4,', 'Marks is'],
   ])('refuses %s, by row', (_, line, message) => {
     const parsed = parseBankCsv(`${header}\n${line}`);
-    expect(parsed.ok ? [] : parsed.errors).toEqual([{ row: 1, message: expect.stringContaining(message) }]);
+    expect(parsed.ok ? [] : parsed.errors).toEqual([{ row: 2, message: expect.stringContaining(message) }]);
   });
 });
 
@@ -300,7 +342,7 @@ describe('parseEndSemCsv', () => {
       ok: true,
       rows: [
         {
-          row: 1,
+          row: 2,
           rollNo: '2501CSE001',
           courseCode: 'DEMO1602',
           termCode: '2026-ODD',
@@ -309,7 +351,7 @@ describe('parseEndSemCsv', () => {
           project: 41.25,
         },
         {
-          row: 2,
+          row: 3,
           rollNo: '2501CSE002',
           courseCode: 'DEMO1014',
           termCode: '2026-ODD',
@@ -345,9 +387,9 @@ describe('parseEndSemCsv', () => {
     expect(result).toEqual({
       ok: false,
       errors: [
-        { row: 1, message: 'theoryexternal "4.567" is not a mark with at most two decimals, or AB.' },
-        { row: 2, message: 'theoryexternal "-3" is not a mark with at most two decimals, or AB.' },
-        { row: 4, message: 'R3 in C1 already appears in row 3.' },
+        { row: 2, message: 'theoryexternal "4.567" is not a mark with at most two decimals, or AB.' },
+        { row: 3, message: 'theoryexternal "-3" is not a mark with at most two decimals, or AB.' },
+        { row: 5, message: 'R3 in C1 already appears in row 4.' },
       ],
     });
   });
@@ -399,7 +441,7 @@ describe('sample files', () => {
     ['people-university.csv', true],
   ])('%s', (name, structure) => {
     const text = readFileSync(`public/samples/${name}`, 'utf8');
-    expect(parseMembersCsv(text, { structure })).toMatchObject({ rows: [{ row: 1 }, {}, {}], errors: [], unread: [] });
+    expect(parseMembersCsv(text, { structure })).toMatchObject({ rows: [{ row: 2 }, {}, {}], errors: [], unread: [] });
   });
 
   it.each([

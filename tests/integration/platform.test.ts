@@ -328,7 +328,9 @@ describe('a visit (WSP-10)', () => {
       new Set(['Platform support']),
     );
 
-    expect(await platformLeave(form({}))).toEqual({ ok: true, data: { next: '/platform' } });
+    await expect(platformLeave(form({}))).rejects.toMatchObject({
+      digest: expect.stringMatching(/^NEXT_REDIRECT;\w+;\/platform;/),
+    });
     expect(await logOf(school.id, 'workspace.leave')).toMatchObject({ entryId: entered?._id });
     expect((await getViewer())?.entry).toBeUndefined();
     expect((await getViewer())?.workspace?.id).not.toBe(school.id);

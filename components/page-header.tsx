@@ -29,7 +29,9 @@ export function PageHeader({
           <h1 className="font-display text-2xl leading-tight text-balance">{title}</h1>
           {description && <p className="text-muted-foreground max-w-prose text-sm">{description}</p>}
         </div>
-        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+        {actions && (
+          <div className="flex flex-wrap items-center gap-2 max-sm:has-data-[ux=filters]:w-full">{actions}</div>
+        )}
       </header>
       {(stats || children) && (
         <div className="grid min-w-0 gap-4 border-t pt-4">

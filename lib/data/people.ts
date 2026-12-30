@@ -21,11 +21,13 @@ import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
 import { Role } from '@/lib/models/role';
 import { School } from '@/lib/models/school';
+import { Term } from '@/lib/models/term';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { pageSize } from '@/lib/schemas/common';
 import type { ModuleKey } from '@/lib/schemas/modules';
 import { PRESET_KEYS, type PresetKey } from '@/lib/schemas/permissions';
+import { MAX_TERM_BATCHES } from '@/lib/schemas/structure';
 import type { Joining } from '@/lib/schemas/workspace';
 import { workspaceInScope } from '@/lib/tenancy';
 
@@ -51,6 +53,9 @@ export type MemberRow = {
   bounces: boolean;
 };
 
+// M24: in a university's list, their roll number, and their batch with its section, or a teacher's department.
+export type ListedMember = MemberRow & { rollNo: string | null; place: string | null };
+
 export type RoleOption = { id: string; name: string; description: string; preset: PresetKey | null };
 
 const rank = (preset: PresetKey | null | undefined) => (preset ? PRESET_KEYS.indexOf(preset) : PRESET_KEYS.length);
@@ -74,6 +79,10 @@ const LISTED = {
   endsAt: 1,
   bouncedAt: 1,
   'moved.at': 1,
+  rollNo: 1,
+  intakeId: 1,
+  section: 1,
+  departmentId: 1,
 } as const;
 
 // M23 (INS-01, §6.2): a page of the people a limited membership reaches, the newest account first, and how many they
@@ -140,7 +149,7 @@ export async function listMembers(filter: {
   // Only those whose e-mails come back, for whoever sees the whole workspace.
   bounced?: boolean;
   page: number;
-}): Promise<{ rows: MemberRow[]; total: number }> {
+}): Promise<{ rows: ListedMember[]; total: number }> {
   const viewer = await requireViewer('members.view');
   await db();
   const q = filter.q?.trim();
@@ -180,6 +189,12 @@ export async function listMembers(filter: {
     return { docs: userIds.flatMap((id) => found.find((m) => m.userId.equals(id)) ?? []), total };
   };
   const [{ docs, total }, roles] = await Promise.all([page(), Role.find({}, { name: 1 }).limit(40).lean()]);
+  const structure = viewerHas(viewer, 'structure');
+  const [intakes, departments] = await Promise.all([
+    structure ? Intake.find({ _id: { $in: docs.flatMap((m) => m.intakeId ?? []) } }, { name: 1 }).lean() : [],
+    structure ? Department.find({ _id: { $in: docs.flatMap((m) => m.departmentId ?? []) } }, { name: 1 }).lean() : [],
+  ]);
+  const placeOf = new Map([...intakes, ...departments].map((one) => [String(one._id), one.name]));
   const invited = new Set(
     (await User.find({ _id: { $in: docs.map((m) => m.userId) }, status: 'invited' }, { _id: 1 }).lean()).map((u) =>
       String(u._id),
@@ -194,8 +209,47 @@ export async function listMembers(filter: {
       roleNames: m.roleIds.flatMap((id) => nameOf.get(String(id)) ?? []),
       status: statusOf(m, invited.has(String(m.userId))),
       bounces: Boolean(m.bouncedAt),
+      rollNo: (structure && m.rollNo) || null,
+      place:
+        (structure && [placeOf.get(String(m.intakeId)), m.section].filter(Boolean).join(' ')) ||
+        placeOf.get(String(m.departmentId)) ||
+        null,
     })),
     total,
+  };
+}
+
+type PeopleBatch = { id: string; name: string; sections: string[] };
+export type PeoplePlaces = {
+  // Those that study now, to find people by and to add them to.
+  batches: PeopleBatch[];
+  // The one asked for, which may have finished: only to find people by.
+  asked?: PeopleBatch;
+  departments: { id: string; label: string }[];
+};
+
+// The batches that study now, with their sections.
+const studying = () =>
+  Intake.find({ status: 'active' }, { name: 1, sections: 1 })
+    .sort({ startYear: -1, name: 1 })
+    .limit(MAX_TERM_BATCHES)
+    .lean();
+
+// M24 (UNI-01): a university's batches with their sections, and its departments; for whoever sees all of its people.
+export async function listPeoplePlaces(asked?: string): Promise<PeoplePlaces> {
+  const viewer = await requireViewer('members.view');
+  if (!viewerHas(viewer, 'structure') || (await peopleReach(viewer))) return { batches: [], departments: [] };
+  await db();
+  const [intakes, one, departments] = await Promise.all([
+    studying(),
+    asked && isValidObjectId(asked) ? Intake.findById(asked, { name: 1, sections: 1 }).lean() : null,
+    Department.find({ status: 'active' }, { code: 1, name: 1 }).sort({ code: 1 }).limit(200).lean(),
+  ]);
+  const batch = ({ _id, name, sections }: (typeof intakes)[number]) => ({ id: String(_id), name, sections });
+  return {
+    batches: intakes.map(batch),
+    ...(one && { asked: batch(one) }),
+    departments: departments.map(({ _id, code, name }) => ({ id: String(_id), label: `${code} · ${name}` })),
   };
 }
 
@@ -367,15 +421,17 @@ export type MemberDetail = MemberRow & {
     rollNo: string | null;
     employeeId: string | null;
     department: Named | null;
+    // Only of someone in no batch, whose name says it.
     program: Named | null;
-    intake: Named | null;
+    intake: (Named & { sections: string[] }) | null;
     section: string | null;
     // M24 (UNI-06): in full for whoever keeps these details, else its last four digits.
     apaarId: string | null;
   };
   lastLoginAt: Date | null;
-  // The courses they take here, newest first: the first ten, and how many in all.
-  courses: Named[];
+  // The courses they take here, newest first: the first ten, and how many in all. A university's class goes by its
+  // course, with the code and the term beside it (M24).
+  courses: (Named & { detail: string | null })[];
   courseCount: number;
   self: boolean;
   // M21 (STO-20, D23): their phone number, where they agreed that this workspace sees it, for whoever holds
@@ -426,15 +482,23 @@ export async function getMember(userId: string): Promise<MemberDetail | null> {
       Department.find({ _id: { $in: member.scope.departmentIds } }, { name: 1 }).lean(),
       Offering.find({ _id: { $in: member.scope.batchIds } }, { title: 1 }).lean(),
       member.departmentId ? Department.findById(member.departmentId, { name: 1 }).lean() : null,
-      member.programId ? Program.findById(member.programId, { name: 1 }).lean() : null,
-      member.intakeId ? Intake.findById(member.intakeId, { name: 1 }).lean() : null,
+      member.programId && !member.intakeId ? Program.findById(member.programId, { name: 1 }).lean() : null,
+      member.intakeId ? Intake.findById(member.intakeId, { name: 1, sections: 1 }).lean() : null,
       mayActOn(viewer, { ...holding, userId }),
       mayReset(viewer, { ...holding, userId }),
       courses ? Enrollment.find(taking, { offeringId: 1 }).sort({ _id: -1 }).limit(10).lean() : [],
       courses ? Enrollment.countDocuments(taking) : 0,
     ]);
-  const offerings = await Offering.find({ _id: { $in: enrolled.map((e) => e.offeringId) } }, { title: 1 }).lean();
-  const titleOf = new Map(offerings.map((o) => [String(o._id), o.title]));
+  const runs = await Offering.find(
+    { _id: { $in: enrolled.map((e) => e.offeringId) } },
+    { title: 1, courseId: 1, termId: 1 },
+  ).lean();
+  const [taught, terms] = viewerHas(viewer, 'structure')
+    ? await Promise.all([
+        Course.find({ _id: { $in: runs.map((run) => run.courseId) } }, { code: 1, title: 1 }).lean(),
+        Term.find({ _id: { $in: runs.flatMap((run) => run.termId ?? []) } }, { name: 1 }).lean(),
+      ])
+    : [[], []];
   return {
     id: userId,
     name: member.name,
@@ -458,7 +522,7 @@ export async function getMember(userId: string): Promise<MemberDetail | null> {
       employeeId: member.employeeId ?? null,
       department: named(department),
       program: named(program),
-      intake: named(intake),
+      intake: intake && { id: String(intake._id), name: intake.name, sections: intake.sections },
       section: member.section ?? null,
       apaarId:
         member.apaarId && !viewer.permissions.has('members.manage')
@@ -467,8 +531,17 @@ export async function getMember(userId: string): Promise<MemberDetail | null> {
     },
     lastLoginAt: user.lastLoginAt ?? null,
     courses: enrolled.flatMap((e) => {
-      const name = titleOf.get(String(e.offeringId));
-      return name ? [{ id: String(e.offeringId), name }] : [];
+      const run = runs.find((one) => one._id.equals(e.offeringId));
+      if (!run) return [];
+      const course = taught.find((one) => one._id.equals(run.courseId));
+      const term = terms.find((one) => run.termId?.equals(one._id));
+      return [
+        {
+          id: String(run._id),
+          name: course?.title ?? run.title,
+          detail: course ? [course.code, term?.name].filter(Boolean).join(' · ') : null,
+        },
+      ];
     }),
     courseCount,
     self: userId === viewer.id,
@@ -502,11 +575,10 @@ type Choice = { id: string; label: string };
 export type MemberPlaces = {
   schools: Choice[];
   departments: Choice[];
-  programs: Choice[];
   // A university's intakes, for a student's details.
-  intakes: Choice[];
+  intakes: (Choice & { sections: string[] })[];
   // M23: the batches someone may be limited to, each with its course, the latest to start first; none where courses do not
-  // run in batches.
+  // run in batches, nor in a university, which limits someone by school or department.
   runs: (Choice & { detail: string })[];
 };
 
@@ -514,17 +586,16 @@ export type MemberPlaces = {
 export async function getMemberPlaces(): Promise<MemberPlaces> {
   const viewer = await requireViewer('members.manage');
   await db();
-  const reach = viewerHas(viewer, 'batches') ? await scopeFilter(viewer, 'members.manage') : null;
-  const [schools, departments, programs, intakes, runs] = await Promise.all([
+  const byBatch = viewerHas(viewer, 'batches') && !viewerHas(viewer, 'structure');
+  const reach = byBatch ? await scopeFilter(viewer, 'members.manage') : null;
+  const [schools, departments, intakes, runs] = await Promise.all([
     School.find({ status: 'active' }, { code: 1, name: 1 }).sort({ code: 1 }).limit(100).lean(),
     Department.find({}, { code: 1, name: 1 }).sort({ code: 1 }).limit(200).lean(),
-    Program.find({}, { code: 1, name: 1 }).sort({ code: 1 }).limit(200).lean(),
-    Intake.find({ status: 'active' }, { programId: 1, name: 1, sections: 1 }).sort({ startYear: -1 }).limit(300).lean(),
+    studying(),
     reach ? Offering.find(reach, { title: 1, courseId: 1 }).sort({ startsOn: -1, _id: -1 }).limit(300).lean() : [],
   ]);
   const courses = await Course.find({ _id: { $in: runs.map((run) => run.courseId) } }, { title: 1 }).lean();
   const courseOf = new Map(courses.map((course) => [String(course._id), course.title]));
-  const codeOf = new Map(programs.map((p) => [String(p._id), p.code]));
   const choice = (doc: { _id: Types.ObjectId; code: string; name: string }) => ({
     id: String(doc._id),
     label: `${doc.code} · ${doc.name}`,
@@ -532,13 +603,7 @@ export async function getMemberPlaces(): Promise<MemberPlaces> {
   return {
     schools: schools.map(choice),
     departments: departments.map(choice),
-    programs: programs.map(choice),
-    intakes: intakes.map((b) => ({
-      id: String(b._id),
-      label: [codeOf.get(String(b.programId)), b.name, b.sections.length > 0 && `sections ${b.sections.join(', ')}`]
-        .filter(Boolean)
-        .join(' · '),
-    })),
+    intakes: intakes.map((b) => ({ id: String(b._id), label: b.name, sections: b.sections })),
     runs: runs.map((run) => ({
       id: String(run._id),
       label: run.title,

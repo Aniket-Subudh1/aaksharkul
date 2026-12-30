@@ -102,6 +102,36 @@ describe('action()', () => {
     expect(updateTag).not.toHaveBeenCalled();
   });
 
+  // The work may read who the viewer is before it writes, and Next hands that read to the page that comes back with the
+  // answer unless its tag was expired later.
+  it('does so once the work is done, however it ends', async () => {
+    const { action, platformAction } = await import('@/lib/action');
+    const { AppError } = await import('@/lib/errors');
+    const { redirect } = await import('next/navigation');
+    const order: string[] = [];
+    updateTag.mockImplementation((tag: string) => void order.push(tag));
+    const ends = [
+      () => 'done',
+      () => {
+        throw new AppError('CONFLICT', 'Taken.');
+      },
+      () => redirect('/home'),
+    ];
+    for (const end of ends) {
+      const run = async () => {
+        order.push('work');
+        return end();
+      };
+      for (const act of [action({ input: z.object({}), can: 'member' }, run), platformAction(z.object({}), run)]) {
+        order.length = 0;
+        viewer.mockResolvedValueOnce({ ...person([]), platformRoles: ['superadmin'] });
+        await act({}).catch(() => 'a redirect is thrown');
+        expect(order).toEqual(['work', 'screens:7']);
+      }
+    }
+    updateTag.mockReset();
+  });
+
   it('maps thrown errors to results without leaking the exception', async () => {
     const { publicAction } = await import('@/lib/action');
     const { AppError } = await import('@/lib/errors');

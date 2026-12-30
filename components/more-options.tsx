@@ -19,8 +19,8 @@ export function MoreOptions({
       <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-4 py-2.5 text-sm font-medium">
         <CaretDownIcon className="size-4 shrink-0 transition-transform group-not-open:-rotate-90" />
         <span>{title}</span>
-        {/* No width of its own: a long note is cut short on a phone rather than widening the modal. */}
-        <span className="text-muted-foreground w-0 flex-1 truncate font-normal">{note}</span>
+        {/* No width of its own: a long note takes two lines on a phone rather than widening the modal. */}
+        <span className="text-muted-foreground line-clamp-2 w-0 flex-1 leading-snug font-normal">{note}</span>
       </summary>
       <div className="grid gap-5 border-t px-4 py-4">{children}</div>
     </details>

@@ -25,6 +25,7 @@ import { AiDraftDialog } from '@/components/ai-draft-dialog';
 import { BloomChip } from '@/components/bloom-chip';
 import { Choice, FilterChoice, Several } from '@/components/choice';
 import { DataTable, PageNav } from '@/components/data-table';
+import { FileDrop } from '@/components/file-drop';
 import { FilterForm } from '@/components/filter-form';
 import { FormDialog } from '@/components/form-dialog';
 import { MoreOptions } from '@/components/more-options';
@@ -34,7 +35,6 @@ import { RowMenu } from '@/components/row-menu';
 import { Section } from '@/components/section';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/cn';
 import { getBank, getBankItem, pickFromBank, type BankRow } from '@/lib/data/bank';
 import { ITEM_LABEL } from '@/lib/format';
@@ -128,7 +128,7 @@ export async function QuestionBank({
         description={
           bank.courseTitle
             ? bank.has.outcomes
-              ? 'For every offering of this course, in any term. Tag questions so papers can be drawn by outcome, level and topic.'
+              ? 'For every class of this course, in any term. Tag questions so papers can be drawn by outcome, level and topic.'
               : 'The questions of this course, for its quizzes and tests. Papers can be drawn by level and topic.'
             : bank.shared
               ? `The workspace’s questions, for everyone who makes tests here.${bank.canEdit ? '' : ' Those who manage the bank change it.'}`
@@ -163,7 +163,7 @@ export async function QuestionBank({
               )}
               <Button asChild variant="outline" size="sm">
                 <Link href={here('import')} scroll={false}>
-                  <UploadSimpleIcon /> Import CSV
+                  <UploadSimpleIcon /> Import from a file
                 </Link>
               </Button>
               {bank.has.ai && (
@@ -381,7 +381,7 @@ export async function QuestionBank({
               ? 'Nothing matches. Clear the search or the filters.'
               : bank.shared
                 ? 'No shared questions yet. Those who manage the bank add them, or copy their own in.'
-                : 'No questions yet. Add one, import a CSV, or save questions from a test with “Save to the bank”.'
+                : 'No questions yet. Add one, import a file, or save questions from a test with “Save to the bank”.'
           }
         />
       </Section>
@@ -491,7 +491,7 @@ export async function QuestionBank({
           key={open}
           openParam="import"
           icon={<PageIcon name="imports" className="size-8" />}
-          title="Import questions from a CSV"
+          title="Import questions from a file"
           description={`Up to ${BANK_LIMITS.csvRows} questions at a time. Every row is checked first; nothing is saved unless all are right.`}
           action={importBankCsv}
           submitLabel="Import"
@@ -501,11 +501,11 @@ export async function QuestionBank({
           {/* A personal bank has no course outcomes, so its sample has no cos column. */}
           <Button asChild variant="outline" size="sm" className="w-fit">
             <a href={bank.courseTitle ? '/samples/question-bank.csv' : '/samples/my-question-bank.csv'} download>
-              <DownloadSimpleIcon /> Download sample CSV
+              <DownloadSimpleIcon /> Download a sample
             </a>
           </Button>
-          <Field name="file" label="CSV file">
-            <Input name="file" type="file" accept=".csv,text/csv" required />
+          <Field name="file" label="Your file">
+            <FileDrop name="file" />
           </Field>
           <MoreOptions title="What each column holds" note="the sample shows one of each type">
             <dl className="grid gap-x-4 gap-y-2 text-[0.8125rem] sm:grid-cols-[7rem_minmax(0,1fr)]">

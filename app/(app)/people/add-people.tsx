@@ -4,14 +4,13 @@ import { useState } from 'react';
 import { UserPlusIcon } from '@phosphor-icons/react';
 import { addMembers, makeIds } from './actions';
 import { keepSheet } from './sheet/kept-sheet';
-import { Field } from '@/components/action-form';
 import { Choice } from '@/components/choice';
 import { FormDialog } from '@/components/form-dialog';
 import { PageIcon } from '@/components/page-icon';
 import { PeopleInput, TYPED } from '@/components/people-input';
+import { RowsElsewhere, RowsInput } from '@/components/rows-input';
 import { Button } from '@/components/ui/button';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { Textarea } from '@/components/ui/textarea';
 import type { RoleOption } from '@/lib/data/people';
 import { isAddress, NOT_AN_ADDRESS, splitPeople } from '@/lib/domain/people-list';
 
@@ -66,42 +65,58 @@ export function AddPeople({ roles }: { roles: RoleOption[] }) {
       {student && (
         <fieldset className="grid gap-2">
           <legend className="mb-2 text-sm font-medium">How will they sign in?</legend>
-          <RadioGroup value={how} onValueChange={(value) => setHow(value === 'id' ? 'id' : 'email')}>
-            {(['email', 'id'] as const).map((value) => (
-              <label key={value} className="flex items-center gap-3 text-sm">
-                <RadioGroupItem value={value} /> {HOW[value]}
-              </label>
-            ))}
-          </RadioGroup>
+          <div>
+            <RadioGroup value={how} onValueChange={(value) => setHow(value === 'id' ? 'id' : 'email')}>
+              {(['email', 'id'] as const).map((value) => (
+                <label key={value} className="flex items-center gap-3 text-sm pointer-fine:-my-0.5 pointer-fine:py-0.5">
+                  <RadioGroupItem value={value} /> {HOW[value]}
+                </label>
+              ))}
+            </RadioGroup>
+            <RowsElsewhere>Adding by e-mail closes this window, and the students you wrote are lost.</RowsElsewhere>
+          </div>
         </fieldset>
       )}
-      {how === 'id' ? (
-        <Field
-          name="names"
-          label="Names"
-          hint="One per line, up to 200. You may put your own ID first: 21CS045, Ravi Kumar"
-        >
-          <Textarea key="names" name="names" required rows={7} spellCheck={false} placeholder="Ravi Kumar" />
-        </Field>
-      ) : (
-        <>
-          <PeopleInput
-            name="emails"
-            label="E-mail address"
-            hint="Press Enter to add it to the list. Paste many at once, up to 50, and they are split for you."
-            placeholder="meera@example.com"
-            people={people}
-            onChange={setPeople}
-            noteOf={noteOf}
-          />
-          <Choice
-            name="roleId"
-            label="Role"
-            options={roles.map((r) => ({ value: r.id, label: r.name, detail: r.description }))}
-            defaultValue={student?.id ?? roles[0]?.id}
-          />
-        </>
-      )}
+      {/* Both stay, so that going from one to the other loses nothing; the one not in use is neither checked nor sent. */}
+      <fieldset hidden={how !== 'id'} disabled={how !== 'id'} className="grid min-w-0 gap-5">
+        <RowsInput
+          label="Students"
+          noun="student"
+          low
+          boxes={[
+            { key: 'name', label: 'Name', width: 'minmax(0,1fr)', max: 120, example: 'Ravi Kumar' },
+            {
+              key: 'ownId',
+              label: 'Their own ID',
+              width: '10rem',
+              kind: 'code',
+              max: 30,
+              also: ' ./',
+              once: true,
+              optional: true,
+              example: '21CS045',
+            },
+          ]}
+          hint="Someone without an ID of their own gets one here: S001, S002 and so on."
+        />
+      </fieldset>
+      <fieldset hidden={how !== 'email'} disabled={how !== 'email'} className="grid min-w-0 gap-5">
+        <PeopleInput
+          name="emails"
+          label="E-mail address"
+          hint="Press Enter to add it to the list. Paste many at once, up to 50, and they are split for you."
+          placeholder="meera@example.com"
+          people={people}
+          onChange={setPeople}
+          noteOf={noteOf}
+        />
+        <Choice
+          name="roleId"
+          label="Role"
+          options={roles.map((r) => ({ value: r.id, label: r.name, detail: r.description }))}
+          defaultValue={student?.id ?? roles[0]?.id}
+        />
+      </fieldset>
     </FormDialog>
   );
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react';
 import { CaretDownIcon, CheckIcon } from '@phosphor-icons/react';
 import { Field, FieldErrors, useFormWords } from '@/components/action-form';
 import { PersonRow } from '@/components/people-input';
@@ -89,7 +89,10 @@ export function Choice({
                 <RadioGroupItem value={option.value} data-flag={option.flag} className="size-5 shrink-0" />
               </label>
             ) : (
-              <label key={option.value} className="flex items-start gap-2.5 text-sm">
+              <label
+                key={option.value}
+                className="flex items-start gap-2.5 text-sm pointer-fine:-my-0.5 pointer-fine:py-0.5"
+              >
                 <RadioGroupItem value={option.value} data-flag={option.flag} className="mt-0.5" />
                 <span className="grid">
                   {option.label}
@@ -110,34 +113,79 @@ export function Choice({
   }
   return (
     <Field name={name} label={label} hint={hint}>
-      {all.length <= DROPDOWN ? (
-        <NativeSelect
-          name={name}
-          required={none === undefined}
-          defaultValue={chosen ?? ''}
-          onChange={(event) => onValueChange?.(event.target.value)}
-        >
-          {chosen === undefined && (
-            <NativeSelectOption value="" disabled>
-              {placeholder}
-            </NativeSelectOption>
-          )}
-          {all.map((option) => (
-            <NativeSelectOption key={option.value} value={option.value} data-flag={option.flag}>
-              {option.label}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      ) : (
-        <Search
-          name={name}
-          options={all}
-          defaultValue={chosen}
-          placeholder={placeholder}
-          onValueChange={onValueChange}
-        />
-      )}
+      <Dropdown
+        name={name}
+        options={all}
+        defaultValue={chosen}
+        placeholder={placeholder}
+        required={none === undefined}
+        onValueChange={onValueChange}
+      />
     </Field>
+  );
+}
+
+// What is wrong with a box, said by whoever shows the words.
+type Told = Pick<ComponentProps<'input'>, 'aria-invalid' | 'aria-describedby'>;
+
+// The bare control, for a caller that names it itself, as a row of boxes does (rows-input.tsx): a dropdown for up to
+// fifteen options, a box that searches them for more. With `value` the caller keeps what is chosen.
+export function Dropdown({
+  name,
+  options,
+  value,
+  defaultValue,
+  placeholder = 'Choose one',
+  required = true,
+  onValueChange,
+  ...told
+}: Told & {
+  name?: string;
+  options: readonly Option[];
+  value?: string;
+  defaultValue?: string;
+  placeholder?: string;
+  required?: boolean;
+  onValueChange?: (value: string) => void;
+}) {
+  const held = value ?? defaultValue ?? '';
+  const offered = options.some((option) => option.value === held);
+  // The browser would show the first option in place of one that is not among them.
+  const chosen = offered ? held : '';
+  const missing = required || (held !== '' && !offered);
+  if (options.length > DROPDOWN) {
+    return (
+      <Combobox
+        name={name}
+        options={options}
+        value={value}
+        defaultValue={defaultValue}
+        placeholder={placeholder}
+        required={missing}
+        onValueChange={onValueChange}
+        {...told}
+      />
+    );
+  }
+  return (
+    <NativeSelect
+      name={name}
+      required={missing}
+      {...told}
+      {...(value === undefined ? { defaultValue: chosen } : { value: chosen })}
+      onChange={(event) => onValueChange?.(event.target.value)}
+    >
+      {!offered && (
+        <NativeSelectOption value="" disabled>
+          {placeholder}
+        </NativeSelectOption>
+      )}
+      {options.map((option) => (
+        <NativeSelectOption key={option.value} value={option.value} data-flag={option.flag}>
+          {option.label}
+        </NativeSelectOption>
+      ))}
+    </NativeSelect>
   );
 }
 
@@ -200,7 +248,10 @@ export function Several({
       )}
       <div className={cn('grid gap-x-6 gap-y-2.5', !single && 'sm:grid-cols-2')}>
         {(searched ? found.slice(0, MATCHES) : options).map((option) => (
-          <label key={option.value} className="flex min-w-0 items-start gap-2.5 text-sm">
+          <label
+            key={option.value}
+            className="flex min-w-0 items-start gap-2.5 text-sm pointer-fine:-my-0.5 pointer-fine:py-0.5"
+          >
             <input
               type="checkbox"
               checked={chosen.includes(option.value)}
@@ -263,7 +314,7 @@ export function FilterChoice({
   const rows = all === undefined ? options : [{ value: '', label: all }, ...options];
   if (rows.length > DROPDOWN) {
     return (
-      <Search
+      <Combobox
         // The address is the truth: a filter cleared elsewhere on the page starts this box over.
         key={defaultValue}
         name={name}
@@ -287,45 +338,82 @@ export function FilterChoice({
   );
 }
 
-// The WAI-ARIA combobox: what is typed narrows the list, the arrows move in it, Enter takes one, Esc or leaving the box
-// puts back what was chosen. Few matches are listed at a time, so the list never scrolls inside a modal.
-function Search({
+// The WAI-ARIA combobox: what is typed narrows the list, the arrows move in it, Enter takes one, Esc puts back what was
+// chosen. So does leaving the box, unless the whole name of one option is typed: that one is taken. Few matches are
+// listed at a time, so the list never scrolls inside a modal. `more` finds people beyond the options at hand, once two
+// letters are typed.
+export function Combobox({
   name,
   label,
   options,
+  value: given,
   defaultValue = '',
   placeholder,
+  required = true,
   className,
+  more,
   onValueChange,
   onPick,
-}: {
-  name: string;
+  ...told
+}: Told & {
+  name?: string;
   label?: string;
   options: readonly Option[];
+  value?: string;
   defaultValue?: string;
   placeholder: string;
+  required?: boolean;
   className?: string;
-  onValueChange?: (value: string) => void;
+  more?: (typed: string) => Promise<readonly Option[]>;
+  onValueChange?: (value: string, option: Option) => void;
   onPick?: (form: HTMLFormElement | null) => void;
 }) {
   const id = useId();
   const { righted } = useFormWords();
   const box = useRef<HTMLInputElement>(null);
-  const [value, setValue] = useState(defaultValue);
+  const [own, setOwn] = useState(defaultValue);
+  const value = given ?? own;
   const [typed, setTyped] = useState<string | null>(null);
   const [active, setActive] = useState(0);
-  const words = (typed ?? '').toLowerCase().split(/\s+/).filter(Boolean);
-  const found = options.filter((option) => words.every((word) => option.label.toLowerCase().includes(word)));
+  const [beyond, setBeyond] = useState<{ typed: string; options: readonly Option[] }>({ typed: '', options: [] });
+  const asked = typed?.trim() ?? '';
+  // Waits for a pause in typing; only the answer to the latest text is shown.
+  useEffect(() => {
+    if (!more || asked.length < 2) return;
+    let current = true;
+    const timer = window.setTimeout(() => {
+      void more(asked).then((answer) => current && setBeyond({ typed: asked, options: answer }));
+    }, 250);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+  }, [more, asked]);
+  const words = asked.toLowerCase().split(/\s+/).filter(Boolean);
+  const near = options.filter((option) =>
+    words.every((word) => `${option.label} ${String(option.detail ?? '')}`.toLowerCase().includes(word)),
+  );
+  const far = beyond.typed === asked ? beyond.options.filter((one) => !near.some((o) => o.value === one.value)) : [];
+  const found = [...near, ...far];
   const shown = typed === null ? [] : found.slice(0, MATCHES);
+  const waiting = Boolean(more) && asked.length >= 2 && beyond.typed !== asked;
+  // `more` has not been asked yet: the options at hand are not everybody.
+  const beginning = Boolean(more) && asked.length < 2;
 
   function pick(option: Option) {
-    setValue(option.value);
+    setOwn(option.value);
     setTyped(null);
     // One picked with the mouse was never typed, so the form does not see the change.
-    righted(name);
-    onValueChange?.(option.value);
+    if (name) righted(name);
+    onValueChange?.(option.value, option);
     // The hidden field holds the new value once this has rendered.
     if (onPick) requestAnimationFrame(() => onPick(box.current?.form ?? null));
+  }
+
+  function leave() {
+    const named = found.filter((option) => option.label.trim().toLowerCase() === asked.toLowerCase());
+    if (named.length === 1 && named[0].value !== value) pick(named[0]);
+    else setTyped(null);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -358,7 +446,7 @@ function Search({
             aria-autocomplete="list"
             aria-activedescendant={shown[active] ? `${id}-${active}` : undefined}
             autoComplete="off"
-            required
+            required={required}
             placeholder={placeholder}
             value={typed ?? options.find((option) => option.value === value)?.label ?? ''}
             onChange={(event) => {
@@ -367,21 +455,24 @@ function Search({
             }}
             onClick={() => typed === null && setTyped('')}
             onKeyDown={onKeyDown}
-            onBlur={() => setTyped(null)}
+            onBlur={leave}
             className="pr-9"
+            {...told}
           />
         </PopoverAnchor>
         <CaretDownIcon
           aria-hidden="true"
           className="text-muted-foreground pointer-events-none absolute top-1/2 right-3.5 size-3.5 -translate-y-1/2 opacity-50"
         />
-        <input
-          type="hidden"
-          name={name}
-          value={value}
-          data-flag={options.find((option) => option.value === value)?.flag}
-          data-state="checked"
-        />
+        {name && (
+          <input
+            type="hidden"
+            name={name}
+            value={value}
+            data-flag={options.find((option) => option.value === value)?.flag}
+            data-state="checked"
+          />
+        )}
       </span>
       <PopoverContent
         align="start"
@@ -407,13 +498,26 @@ function Search({
                 i === active && 'bg-accent',
               )}
             >
-              <span className="min-w-0 flex-1 truncate">{option.label}</span>
+              <span className="min-w-0 flex-1 truncate">
+                {option.label}
+                {option.detail && <span className="text-muted-foreground"> · {option.detail}</span>}
+              </span>
               {option.value === value && <CheckIcon aria-hidden="true" className="size-4 shrink-0" />}
             </li>
           ))}
         </ul>
-        {found.length === 0 && <p className="text-muted-foreground px-2.5 py-2 text-sm">Nothing matches “{typed}”.</p>}
-        {found.length > MATCHES && (
+        {(found.length === 0 || beginning) && (
+          <p className="text-muted-foreground px-2.5 py-2 text-sm">
+            {beginning
+              ? 'Type the beginning of a name, or the e-mail.'
+              : waiting
+                ? 'Looking…'
+                : more
+                  ? `Nobody found for “${asked}”. Try a whole name or the e-mail.`
+                  : `Nothing matches “${asked}”.`}
+          </p>
+        )}
+        {found.length > MATCHES && !beginning && (
           <p className="text-muted-foreground px-2.5 py-1.5 text-xs">
             {found.length - MATCHES} more. Type a few letters of the name.
           </p>

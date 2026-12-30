@@ -6,7 +6,7 @@ import { hashPassword } from '@/lib/auth/password';
 import { presetRoles } from '@/lib/data/members';
 import { db, isDuplicateKey } from '@/lib/db';
 import { activeOn } from '@/lib/domain/membership';
-import { cleanLoginId, ID_LINES, loginIdAt, type IdLine } from '@/lib/domain/student-id';
+import { cleanLoginId, ID_LINES, loginIdAt } from '@/lib/domain/student-id';
 import { AppError } from '@/lib/errors';
 import { Membership } from '@/lib/models/membership';
 import { User } from '@/lib/models/user';
@@ -121,7 +121,7 @@ export async function giveIds(
 // J2 step 5: new students without an e-mail. Each gets an account with no password, active from the start as nothing has
 // to be accepted, and is a Student here. The PINs are hashed before the transaction, which would otherwise hold its locks
 // for as long as 200 of them take.
-export async function makeStudents(people: IdLine[], addedBy: string): Promise<GivenId[]> {
+export async function makeStudents(people: { name: string; ownId?: string }[], addedBy: string): Promise<GivenId[]> {
   await db();
   const [roleIds, rows] = await Promise.all([
     presetRoles('student'),

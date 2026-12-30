@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MemberImportRow } from './csv';
-import { matchPeople, type PersonHere, type Places } from './people-file';
+import { matchPeople, mayBeCalled, type PersonHere, type Places } from './people-file';
 
 const places: Places = {
   departments: [{ id: 'd-cse', code: 'CSE' }],
@@ -67,21 +67,23 @@ describe('matchPeople (M24, UNI-01)', () => {
   });
 
   it('changes only what differs of someone here, and leaves what the row does not say', () => {
-    const { adding, changing, same } = match([
+    const { adding, met } = match([
       row({ email: 'asha@example.test', rollNo: '26CS001', apaarId: '123456789012', section: 'A' }),
       row({ row: 2, email: 'meera@example.test', employeeId: 'E7' }),
     ]);
     expect(adding).toEqual([]);
-    expect(changing).toEqual([{ row: 1, person: asha, details: { apaarId: '123456789012', section: 'A' } }]);
-    expect(same).toBe(1);
+    expect(met.map(({ row, person, details }) => [row.row, person, details])).toEqual([
+      [1, asha, { apaarId: '123456789012', section: 'A' }],
+      [2, meera, {}],
+    ]);
   });
 
   it('finds someone here by the roll number, or by an ID that is one when the name agrees', () => {
-    const { changing } = match([
+    const { met } = match([
       row({ rollNo: '26CS001', section: 'A' }),
       row({ row: 2, name: 'RAVI  KUMAR', rollNo: '26CS002', programme: 'BTCSE', batch: '2026' }),
     ]);
-    expect(changing.map(({ person, details }) => [person.userId, details])).toEqual([
+    expect(met.map(({ person, details }) => [person.userId, details])).toEqual([
       ['u-asha', { section: 'A' }],
       ['u-ravi', { rollNo: '26CS002', programId: 'p-cse', intakeId: 'cse-26' }],
     ]);
@@ -92,8 +94,29 @@ describe('matchPeople (M24, UNI-01)', () => {
   });
 
   it('moves someone to another batch, and out of a section where the new one has none', () => {
-    const { changing } = match([row({ email: 'asha@example.test', programme: 'BTECE', batch: '2026' })]);
-    expect(changing[0].details).toEqual({ programId: 'p-ece', intakeId: 'ece-26', section: null });
+    const { met } = match([row({ email: 'asha@example.test', programme: 'BTECE', batch: '2026' })]);
+    expect(met[0].details).toEqual({ programId: 'p-ece', intakeId: 'ece-26', section: null });
+  });
+
+  it('takes nobody for someone else whose e-mail or roll number was written', () => {
+    const { errors, met } = match([
+      row({ name: 'Ravi Das', email: 'asha@example.test', section: 'A' }),
+      row({ row: 2, name: 'Asha', email: 'meera@example.test' }),
+    ]);
+    expect(met).toEqual([]);
+    expect(errors).toEqual([
+      { row: 1, at: 'name', message: "This e-mail is already Asha Rao's. Write their name, or another e-mail." },
+      { row: 2, at: 'name', message: "This e-mail is already Meera Das's. Write their name, or another e-mail." },
+    ]);
+    // A neighbour in the list with the same surname.
+    expect(match([row({ name: 'Priya Rao', rollNo: '26CS001', section: 'A' })]).errors).toEqual([
+      {
+        row: 1,
+        at: 'rollNo',
+        message: "Roll number 26CS001 is already Asha Rao's. Write their name, or another number.",
+      },
+    ]);
+    expect(match([row({ name: 'Asha Kumari Rao', rollNo: '26CS001', section: 'A' })]).met).toHaveLength(1);
   });
 
   it.each([
@@ -142,19 +165,25 @@ describe('matchPeople (M24, UNI-01)', () => {
     expect(errors).toEqual([
       {
         row: 1,
+        at: 'batch',
         message:
           'There is no programme BTME. Add it under Programmes first. There is no department ME. Add it under Departments first.',
       },
-      { row: 3, message: 'Give a name.' },
+      { row: 3, at: 'name', message: 'Give a name.' },
     ]);
     expect(adding.map((one) => one.row)).toEqual([2]);
   });
 
   it('refuses one person in two rows: by their e-mail and their roll number, or with one ID', () => {
     const twice = match([row({ email: 'asha@example.test' }), row({ row: 2, rollNo: '26CS001' })]);
-    expect(twice.errors).toEqual([{ row: 2, message: 'Asha Rao is in row 1 too.' }]);
+    expect(twice.errors).toEqual([{ row: 2, at: 'rollNo', message: 'Asha Rao is in row 1 too.' }]);
     const oneId = match([row({ name: 'Tara', rollNo: '26 CS 040' }), row({ row: 2, name: 'Uma', rollNo: '26CS040' })]);
-    expect(oneId.errors).toEqual([{ row: 2, message: 'The ID 26CS040 is in row 1 too.' }]);
+    expect(oneId.errors).toEqual([{ row: 2, at: 'rollNo', message: 'The ID 26CS040 is in row 1 too.' }]);
+    // Rows written on the page are not told apart by the numbers they are sent with.
+    const written = [row({ email: 'asha@example.test' }), row({ row: 2, rollNo: '26CS001' })];
+    expect(matchPeople(written, [asha], places, () => 'on a row above already').errors).toEqual([
+      { row: 2, at: 'rollNo', message: 'Asha Rao is on a row above already.' },
+    ]);
   });
 
   it('changes nothing of someone whose records went to another account', () => {
@@ -162,6 +191,27 @@ describe('matchPeople (M24, UNI-01)', () => {
     expect(problem({ email: 'asha@example.test', section: 'A' }, [moved])).toBe(
       'Asha Rao was moved to a***@example.org.',
     );
-    expect(match([row({ email: 'asha@example.test' })], [moved]).same).toBe(1);
+    expect(match([row({ email: 'asha@example.test' })], [moved]).met[0].details).toEqual({});
+  });
+});
+
+describe('mayBeCalled (M24, UNI-01)', () => {
+  // Beside their e-mail, and beside their roll number.
+  it.each([
+    ['Asha', 'Asha Rao', true, true],
+    ['RAO, asha', 'Asha Rao', true, true],
+    ['Asha Kumari Rao', 'Asha Rao', true, true],
+    ['Priya Rao', 'Asha Rao', true, false],
+    ['Ravi Kumar', 'Asha Rao', false, false],
+    ['Ash', 'Asha Rao', false, false],
+    ['आशा राव', 'आशा', true, true],
+    ['आशा राव', 'रवि कुमार', false, false],
+    // Invited by e-mail alone, they have not said their name yet.
+    ['Asha Rao', 'ar.2026', true, true],
+    ['...', '---', false, false],
+  ])('%s for %s: %s, %s', (written, name, byEmail, byNumber) => {
+    const person = { name, email: 'ar.2026@example.test' };
+    expect(mayBeCalled(person, written, 'email')).toBe(byEmail);
+    expect(mayBeCalled(person, written, 'rollNo')).toBe(byNumber);
   });
 });

@@ -229,6 +229,17 @@ export function form(fields: Record<string, string | string[] | File>): FormData
   return fd;
 }
 
+// What a list written on the page posts: the boxes of its second row are `name_1`, `email_1` and so on; `{}` is a row left
+// empty and null one that was taken away again.
+export const rowsForm = (rows: (Record<string, string> | null)[], fields: Record<string, string | string[]> = {}) =>
+  form({
+    ...fields,
+    rows: String(rows.length),
+    ...Object.fromEntries(
+      rows.flatMap((row, i) => Object.entries(row ?? {}).map(([box, value]) => [`${box}_${i}`, value] as const)),
+    ),
+  });
+
 export const recordText = (value: unknown) =>
   JSON.stringify(value, (_key, v: unknown) => (v instanceof Map ? [...v] : v instanceof Set ? [...v] : v)) ?? '';
 

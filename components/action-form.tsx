@@ -13,10 +13,11 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
+import { unstable_rethrow } from 'next/navigation';
 import { CheckCircleIcon, CircleNotchIcon, WarningCircleIcon } from '@phosphor-icons/react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ConfirmSubmit } from '@/components/confirm-submit';
-import { useUndo, type Undo } from '@/components/toaster';
+import { useSaid, useUndo, type Undo } from '@/components/toaster';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
 import { TAB_WORKSPACE, type ActionResult } from '@/lib/errors';
@@ -32,7 +33,7 @@ const FormWords = createContext<{ errors: Errors; righted: (place: string) => vo
 export const useFormWords = () => use(FormWords);
 const noSubscription = () => () => {};
 
-const isControl = (el: unknown): el is Control =>
+export const isControl = (el: unknown): el is Control =>
   el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement;
 
 const BOXES = 'input:not([type=hidden]), select, textarea';
@@ -53,6 +54,9 @@ function problemOf(el: Control): string | null {
     if (el.getAttribute('role') === 'combobox') return 'Choose one.';
     if (el.type === 'checkbox') return 'Tick this to go on.';
     if (el.type === 'file') return 'Choose a file.';
+    if (el.type === 'date') return 'Choose a day.';
+    if (el.type === 'time') return 'Choose a time.';
+    if (el.type === 'datetime-local') return 'Choose a day and a time.';
     return isPicked(el) ? 'Choose one.' : 'Fill this in.';
   }
   if (validity.typeMismatch) {
@@ -81,12 +85,19 @@ const placeOf = (el: Control) =>
   el.closest<HTMLElement>('[data-field]')?.dataset.field ??
   (el.name && el.form?.querySelector(`[data-errors="${CSS.escape(el.name)}"]`) ? el.name : null);
 
-// A create answers `{ next }`, the page to open (03 §4.1).
+// What a person sees of a box: the tick boxes, the radio buttons and the text editor we draw keep one of the browser's
+// beside them, hidden, which the form sends.
+const shownOf = (el: Control): HTMLElement =>
+  (el.type === 'hidden' && el.parentElement?.querySelector<HTMLElement>('[contenteditable=true]')) ||
+  (el.getAttribute('aria-hidden') === 'true' && el.parentElement?.querySelector('button')) ||
+  el;
+
 // A box the form brings into view may sit in a folded section, or in several.
 function unfold(el: Element) {
   for (let fold = el.closest('details'); fold; fold = fold.parentElement?.closest('details') ?? null) fold.open = true;
 }
 
+// A create answers `{ next }`, the page to open.
 export function nextOf(data: unknown) {
   return typeof data === 'object' && data !== null && 'next' in data && typeof data.next === 'string'
     ? data.next
@@ -107,6 +118,19 @@ export function bodyOf(fields: Record<string, string>, body = new FormData()): F
   if (workspace) body.set(TAB_WORKSPACE, workspace);
   return body;
 }
+
+// For a save whose answer never came: the connection was lost, or a deploy has put another action in its place, which no
+// second try finds. What was written stays in the form. It may have been saved all the same, so the words do not say it
+// was not. A redirect also comes as an error, and is passed on.
+const unheard = (error: unknown): ActionResult<unknown> => {
+  unstable_rethrow(error);
+  return {
+    ok: false,
+    code: 'INTERNAL',
+    message:
+      'No answer came back. Nothing here is lost: check your connection and press the button again. If it happens again, reload the page.',
+  };
+};
 
 export function ActionForm({
   action,
@@ -162,16 +186,27 @@ export function ActionForm({
 }) {
   const form = useRef<HTMLFormElement>(null);
   const opened = useRef<Window | null>(null);
+  const refusal = useRef<HTMLDivElement>(null);
+  // What had the cursor when the form was sent: its boxes and its button are off until the answer is here.
+  const sender = useRef<Element | null>(null);
+  // What was refused, until this form has shown it.
+  const unseen = useRef<string | null>(null);
   const showUndo = useUndo();
+  const tell = useSaid();
   // What the form found itself, and the server's answers the person has started to put right since.
   const [found, setFound] = useState<Errors>({});
   const [changed, setChanged] = useState<readonly string[]>([]);
   const [state, formAction, pending] = useActionState<Result, FormData>(async (_prev, fd) => {
-    const result = await action(fd);
+    const result = await action(fd).catch(unheard);
     const away = opened.current;
     opened.current = null;
     setChanged([]);
-    if (!result.ok) away?.close();
+    if (!result.ok) {
+      away?.close();
+      // The form may be gone already, as when its panel was closed meanwhile.
+      if (form.current) unseen.current = result.message;
+      else tell(result.message);
+    }
     if (result.ok) {
       if (!keepValues) form.current?.reset();
       onSuccess?.(result.data);
@@ -181,26 +216,49 @@ export function ActionForm({
       const next = nextOf(result.data);
       if (next && newWindow) (away ?? window).location.assign(next);
       else if (next && !onSuccess) window.location.assign(next);
+      // A form that shows nothing of its own when it is done, and may be gone by then, says what the action did.
+      const did = messageOf(result.data);
+      if (did && !(next || onSuccess || undo || successMessage || replaceOnSuccess)) tell(did);
     }
     return result;
   }, null);
   useEffect(() => onPendingChange?.(pending), [pending, onPendingChange]);
   const answered = state && !state.ok ? state.fieldErrors : undefined;
-  const refused = useEffectEvent((names: string[]) => {
+  const refused = useEffectEvent((result: Result) => {
+    unseen.current = null;
+    if (!result || result.ok) return;
+    // Unless the person has gone on elsewhere meanwhile.
+    const had = sender.current;
+    if (had instanceof HTMLElement && form.current?.contains(had) && document.activeElement?.contains(form.current)) {
+      had.focus({ preventScroll: true });
+    }
+    // Two lists in one form may name their boxes alike; the one not in use is disabled.
+    const inUse = (selector: string) =>
+      [...(form.current?.querySelectorAll<HTMLElement>(selector) ?? [])].find((el) => !el.closest(':disabled'));
     // Where each is said: at its box, or in the words of a group of boxes (`FieldErrors`).
-    const places = names.flatMap((name) => {
-      const box = form.current?.querySelector<HTMLElement>(`[data-field="${CSS.escape(name)}"] :is(${BOXES})`);
-      return box ?? form.current?.querySelector<HTMLElement>(`[data-errors="${CSS.escape(name)}"]`) ?? [];
+    const places = Object.keys(result.fieldErrors ?? {}).flatMap((name) => {
+      const box = inUse(`[data-field="${CSS.escape(name)}"] :is(${BOXES})`);
+      return box ?? inUse(`[data-errors="${CSS.escape(name)}"]`) ?? [];
     });
-    const place = places[0];
-    if (!place) return;
+    // The first on the page, whatever the order of the answer.
+    const [place] = places.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    if (!place) return refusal.current?.scrollIntoView({ block: 'nearest' });
     const step = place.closest<HTMLElement>('[data-step][hidden]')?.dataset.step;
     if (step) return onStep?.(Number(step));
     unfold(place);
-    if (isControl(place)) goTo(place);
+    if (isControl(place)) goTo(shownOf(place));
     else place.scrollIntoView({ block: 'nearest' });
   });
-  useEffect(() => refused(Object.keys(answered ?? {})), [answered]);
+  useEffect(() => {
+    // In braces: `scrollIntoView` answers with a promise in newer browsers, which React would call as a clean-up.
+    refused(state);
+  }, [state]);
+  // The page that comes back with an answer may have this form no more, as when someone else has done the same just
+  // before: what was refused is then said at the foot of the screen.
+  const goes = useEffectEvent(() => {
+    if (unseen.current) tell(unseen.current);
+  });
+  useEffect(() => () => goes(), []);
 
   // Says what is wrong with one box beside it, or clears what was said. A box with no place for words gets its border
   // in red and the browser's own bubble.
@@ -236,9 +294,7 @@ export function ActionForm({
     const [first] = wrong;
     if (!first) return true;
     unfold(first);
-    // The radio buttons we draw keep a hidden one of the browser's beside them.
-    const hidden = first.getAttribute('aria-hidden') === 'true';
-    goTo((hidden && first.closest('[data-field]')?.querySelector('button')) || first);
+    goTo(shownOf(first));
     if (placeOf(first) === null) first.reportValidity();
     return false;
   }
@@ -293,13 +349,15 @@ export function ActionForm({
         // The button that submitted the form posts its own name and value (M04: "Save and open the next").
         const submitter = event.nativeEvent instanceof SubmitEvent ? event.nativeEvent.submitter : null;
         const fd = bodyOf({}, new FormData(event.currentTarget, submitter));
+        sender.current = document.activeElement;
         if (newWindow) opened.current = window.open('', newWindow);
         startTransition(() => formAction(fd));
       }}
       className="grid gap-5"
     >
       {state && !state.ok && (
-        <Alert variant="destructive" className="border-destructive/25 bg-destructive/5">
+        // Brought into view, it stops below the top bar of the page.
+        <Alert ref={refusal} variant="destructive" className="border-destructive/25 bg-destructive/5 scroll-mt-24">
           <WarningCircleIcon weight="duotone" />
           <AlertDescription>{state.message}</AlertDescription>
         </Alert>
@@ -421,17 +479,37 @@ export function Field({
   );
 }
 
-// For a group of controls that share one error list (a grid of rows), where `Field`'s single <label> does not fit.
+// Where `Field`'s single <label> does not fit: a tick box, a choice, the text editor, or a group of boxes that share one
+// list of words (a grid of rows). What is one box or one choice is tied to the words here.
 export function FieldErrors({ name }: { name: string }) {
+  const id = useId();
+  const words = useRef<HTMLDivElement>(null);
   const errors = useFormWords().errors[name];
+  const wrong = errors !== undefined && errors.length > 0;
+  useEffect(() => {
+    if (!wrong) return;
+    const boxes = [...(words.current?.closest('form')?.elements ?? [])].flatMap((el) =>
+      isControl(el) && el.name === name ? [el] : [],
+    );
+    const box = boxes[0]?.closest('[role=radiogroup]') ?? (boxes.length === 1 ? shownOf(boxes[0]) : null);
+    if (!box) return;
+    const before = box.getAttribute('aria-describedby');
+    box.setAttribute('aria-invalid', 'true');
+    box.setAttribute('aria-describedby', before ? `${before} ${id}` : id);
+    return () => {
+      box.removeAttribute('aria-invalid');
+      if (before) box.setAttribute('aria-describedby', before);
+      else box.removeAttribute('aria-describedby');
+    };
+  }, [id, name, wrong]);
   return (
-    <div data-errors={name} role="alert" hidden={!errors?.length}>
+    <div ref={words} id={id} data-errors={name} role="alert" hidden={!wrong}>
       {errors && <Words errors={errors} />}
     </div>
   );
 }
 
-function Words({ errors }: { errors: string[] }) {
+export function Words({ errors }: { errors: string[] }) {
   return errors.map((error) => (
     <p key={error} className="text-destructive flex gap-1.5 text-sm">
       <WarningCircleIcon weight="fill" aria-hidden="true" className="mt-0.5 size-4 shrink-0" />

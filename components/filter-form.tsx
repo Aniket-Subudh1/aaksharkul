@@ -3,50 +3,41 @@
 import type { FormEvent, ReactNode } from 'react';
 import Form from 'next/form';
 import { useFormStatus } from 'react-dom';
-import { CircleNotchIcon, FunnelSimpleIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
-import { Button } from '@/components/ui/button';
+import { CircleNotchIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
 import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/cn';
 
 // A list's toolbar (17 Oct 2026): the search box on the left, the filters on the right, all 32 px and square-cornered. A filter
-// applies as soon as it changes; the search applies on Enter. `plain` keeps labelled fields and a visible button, for a
-// filter step inside another card or a dialog.
+// applies as soon as it changes; the search applies on Enter. Below a laptop's width the search takes the room there is (M24): a line of
+// its own when the filters need one, and a filter without a search has a phone's whole line.
 export function FilterForm({
   action,
   search,
   submitLabel = 'Apply',
-  plain = false,
   children,
 }: {
   action: string;
   search?: { name: string; label: string; placeholder: string; defaultValue?: string };
   submitLabel?: string;
-  plain?: boolean;
   children?: ReactNode;
 }) {
-  if (plain) {
-    return (
-      <Form
-        action={action}
-        scroll={false}
-        data-ux="filters"
-        onChange={applyFilter}
-        className="flex flex-wrap items-end gap-3"
-      >
-        {children}
-        <Submit label={submitLabel} />
-      </Form>
-    );
-  }
   return (
     <Form
       action={action}
       scroll={false}
       data-ux="filters"
       onChange={applyFilter}
-      className="[&_select]:bg-card [&_input[type=date]]:bg-card flex flex-wrap items-center gap-2 [&_input[type=date]]:w-auto"
+      className="[&_select]:bg-card [&_input[type=date]]:bg-card flex flex-wrap items-center gap-2 max-sm:w-full max-sm:[&_:is(select,[role=combobox])]:pr-6.5 max-sm:[&_:is(select,[role=combobox])]:pl-3 max-sm:[&_:is(select,[role=combobox])]:tracking-tight max-sm:[&_:is(select,[role=combobox])+svg]:right-2.5 [&_input[type=date]]:w-auto"
     >
       {search && <SearchField {...search} />}
-      <div className="flex flex-wrap items-center gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2 sm:ml-auto max-sm:[&_[data-slot=native-select-wrapper]]:w-full">
+      <div
+        className={cn(
+          'flex flex-wrap items-center gap-2 max-sm:w-full',
+          search
+            ? 'max-sm:grid max-sm:grid-cols-2 xl:ml-auto max-sm:[&_[data-slot=native-select-wrapper]]:w-full'
+            : 'sm:ml-auto max-sm:[&_[data-slot=native-select-wrapper]]:min-w-36 max-sm:[&_[data-slot=native-select-wrapper]]:flex-1',
+        )}
+      >
         {children}
         {!search && <Pending />}
       </div>
@@ -81,7 +72,7 @@ function SearchField({
 }) {
   const { pending } = useFormStatus();
   return (
-    <label className="relative min-w-44 flex-1 sm:max-w-80">
+    <label className="relative min-w-44 flex-1 sm:max-xl:min-w-60 xl:max-w-80">
       <span className="sr-only">{label}</span>
       {pending ? (
         <CircleNotchIcon className="text-muted-foreground absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 animate-spin" />
@@ -105,17 +96,7 @@ function Pending() {
   return (
     <CircleNotchIcon
       aria-hidden="true"
-      className={pending ? 'text-muted-foreground size-4 animate-spin' : 'size-4 opacity-0'}
+      className={pending ? 'text-muted-foreground size-4 animate-spin' : 'size-4 opacity-0 max-sm:hidden'}
     />
-  );
-}
-
-function Submit({ label }: { label: string }) {
-  const { pending } = useFormStatus();
-  return (
-    <Button type="submit" variant="outline" disabled={pending} aria-busy={pending}>
-      {pending ? <CircleNotchIcon className="animate-spin" /> : <FunnelSimpleIcon weight="duotone" />}
-      {label}
-    </Button>
   );
 }

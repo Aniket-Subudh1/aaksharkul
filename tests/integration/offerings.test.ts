@@ -1,6 +1,12 @@
 import type { Types } from 'mongoose';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { createOfferings, deleteOffering, setOfferingStatus, updateOfferingFaculty } from '@/app/(app)/classes/actions';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  createOfferings,
+  deleteOffering,
+  refreshEvaluation,
+  setOfferingStatus,
+  updateOfferingFaculty,
+} from '@/app/(app)/classes/actions';
 import { saveModule } from '@/app/(app)/courses/[offeringId]/content/actions';
 import { publishResults } from '@/app/(app)/courses/[offeringId]/assessments/actions';
 import {
@@ -10,9 +16,18 @@ import {
   setOfferingAssistants,
 } from '@/app/(app)/courses/actions';
 import { db } from '@/lib/db';
-import { getOfferingStats, listOfferings } from '@/lib/data/offerings';
+import {
+  getOfferingFacts,
+  getTermStanding,
+  listClassTerms,
+  listCurriculumForSelect,
+  listIntakesForSelect,
+  listOfferings,
+  type OfferingFilter,
+} from '@/lib/data/offerings';
 import { listMyOfferings, listRoster } from '@/lib/data/classroom';
 import type { Credits } from '@/lib/domain/catalog';
+import { istDateToDate, istDayKey } from '@/lib/domain/time';
 import { Attendance } from '@/lib/models/attendance';
 import { AuditLog } from '@/lib/models/audit-log';
 import { Intake } from '@/lib/models/intake';
@@ -24,12 +39,24 @@ import { Membership } from '@/lib/models/membership';
 import { InternalMark } from '@/lib/models/internal-mark';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
+import { Role } from '@/lib/models/role';
 import { RubricMark } from '@/lib/models/rubric-mark';
 import { Setting } from '@/lib/models/setting';
 import { Term } from '@/lib/models/term';
 import { SETTINGS } from '@/lib/schemas/settings';
-import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
-import { enroll, form, makeAssessment, makeCourse, makeOffering, makeUser, newId, signInAs } from '../factories';
+import { MAX_ENROLLMENTS, type ClassState, type OFFERING_STATUSES } from '@/lib/schemas/structure';
+import { withWorkspace } from '@/lib/tenancy';
+import {
+  enroll,
+  form,
+  makeAssessment,
+  makeCourse,
+  makeOffering,
+  makeProgram,
+  makeUser,
+  newId,
+  signInAs,
+} from '../factories';
 
 const { deleteObjects } = vi.hoisted(() => ({ deleteObjects: vi.fn(async (keys: string[]) => void keys) }));
 vi.mock('@/lib/integrations/storage', () => ({ deleteObjects }));
@@ -70,7 +97,12 @@ async function setup(opts: { credits?: Credits; listed?: boolean; withDepartment
     departmentId: opts.withDepartment === false ? null : department._id,
     durationSemesters: 8,
   });
-  const intake = await Intake.create({ programId: program._id, name: '2025', startYear: 2025, sections: ['A', 'B'] });
+  const intake = await Intake.create({
+    programId: program._id,
+    name: `PR${n} 2025–29`,
+    startYear: 2025,
+    sections: ['A', 'B'],
+  });
   const term = await Term.create({
     code: `T${n}`,
     name: 'Term',
@@ -113,6 +145,9 @@ async function setup(opts: { credits?: Credits; listed?: boolean; withDepartment
 }
 
 const asAdmin = async () => signInAs(await makeUser({ presets: ['admin'] }));
+const said = (message: string) => ({ ok: true, data: { message } });
+// A person's id, or a class's, as a form carries it.
+const idOf = ({ _id }: { _id: Types.ObjectId }) => String(_id);
 
 describe('createOfferings (AC-M01b-06)', () => {
   it('is for admins only', async () => {
@@ -132,7 +167,10 @@ describe('createOfferings (AC-M01b-06)', () => {
     ]);
     // M19: someone suspended in this workspace is not enrolled.
     await Membership.updateOne({ userId: suspended._id }, { status: 'suspended' });
-    expect(await createOfferings(s.fields({ 'sections[]': ['A', 'B'] }))).toEqual({ ok: true, data: { created: 2 } });
+    expect(await createOfferings(s.fields({ 'sections[]': ['A', 'B'] }))).toEqual({
+      ok: true,
+      data: { created: 2, message: '2 classes made.' },
+    });
 
     const offerings = await Offering.find({ courseId: s.course._id }).sort({ section: 1 }).lean();
     expect(offerings.map((o) => o.title)).toEqual([
@@ -235,6 +273,23 @@ describe('createOfferings (AC-M01b-06)', () => {
     });
   });
 
+  it('names whoever was chosen and no longer teaches here, and makes nothing', async () => {
+    await asAdmin();
+    const s = await setup();
+    await Membership.updateOne({ userId: s.faculty._id }, { status: 'suspended' });
+    const gone = (message: string) => ({
+      ok: false,
+      code: 'VALIDATION',
+      message,
+      fieldErrors: { otherFaculty: [message] },
+    });
+    expect(await createOfferings(s.fields())).toEqual(gone(`${s.faculty.name} no longer teaches here.`));
+    expect(await createOfferings(s.fields({ 'faculty[]': [String(newId())] }))).toEqual(
+      gone('Someone you chose no longer teaches here.'),
+    );
+    expect(await Offering.countDocuments({ courseId: s.course._id })).toBe(0);
+  });
+
   it('needs the course in the programme, a department, real sections and faculty accounts', async () => {
     await asAdmin();
     const unlisted = await setup({ listed: false });
@@ -269,6 +324,9 @@ describe('createOfferings (AC-M01b-06)', () => {
 });
 
 describe('updateOfferingFaculty and setOfferingStatus', () => {
+  const teach = (offeringId: string, ...people: { _id: Types.ObjectId }[]) =>
+    updateOfferingFaculty(form({ offeringId, 'faculty[]': people.map(idOf) }));
+
   it('replaces the faculty list', async () => {
     await asAdmin();
     const [one, two] = await Promise.all([makeUser({ presets: ['teacher'] }), makeUser({ presets: ['teacher'] })]);
@@ -293,22 +351,66 @@ describe('updateOfferingFaculty and setOfferingStatus', () => {
     });
   });
 
+  it('lets whoever is on the class stay while they are suspended here, and takes on nobody else who is', async () => {
+    await asAdmin();
+    const teachers = await Promise.all(Array.from({ length: 4 }, () => makeUser({ presets: ['teacher'] })));
+    const [there, leaving, suspended, coming] = teachers;
+    const offering = await makeOffering({ facultyIds: [there._id, leaving._id] });
+    const id = String(offering._id);
+    await Membership.updateMany({ userId: { $in: [there._id, suspended._id] } }, { status: 'suspended' });
+    const gone = (name: string) => {
+      const message = `${name} no longer teaches here.`;
+      return { ok: false, code: 'VALIDATION', message, fieldErrors: { otherFaculty: [message] } };
+    };
+    const taught = async () => (await Offering.findById(id).lean())?.facultyIds;
+    expect(await teach(id, there, suspended)).toEqual(gone(suspended.name));
+    expect(await taught()).toEqual([there._id, leaving._id]);
+
+    expect(await teach(id, coming, there)).toEqual({ ok: true });
+    expect(await taught()).toEqual([there._id, coming._id]);
+    expect(await AuditLog.find({ action: 'offering.faculty_changed', entityId: id }).lean()).toMatchObject([
+      { before: { facultyIds: [there, leaving].map(idOf) }, after: { facultyIds: [there, coming].map(idOf) } },
+    ]);
+    // Once off it they cannot be put back.
+    expect(await teach(id, coming)).toEqual({ ok: true });
+    expect(await teach(id, coming, there)).toEqual(gone(there.name));
+    expect(await taught()).toEqual([coming._id]);
+  });
+
   it('moves draft to active to completed and no other way', async () => {
     await asAdmin();
     const offering = await makeOffering({ status: 'draft' });
     const id = String(offering._id);
     const set = (status: string) => setOfferingStatus(form({ offeringId: id, status }));
-    expect(await set('completed')).toMatchObject({ ok: false, code: 'CONFLICT' });
-    expect(await set('active')).toMatchObject({ ok: true });
-    expect(await set('active')).toMatchObject({ ok: false, code: 'CONFLICT' });
-    expect(await set('completed')).toMatchObject({ ok: true });
-    expect(await set('active')).toMatchObject({ ok: false, code: 'CONFLICT' });
+    const refused = (message: string) => ({ ok: false, code: 'CONFLICT', message });
+    const openedBefore = refused('Only a class that was not opened yet can be opened.');
+    const notOpen = refused('Only an open class can be closed.');
+    expect(await set('completed')).toMatchObject(notOpen);
+    expect(await set('active')).toEqual(said('Its students can see it now.'));
+    expect(await set('active')).toMatchObject(openedBefore);
+    expect(await set('completed')).toEqual(said('The class is closed.'));
+    expect(await set('completed')).toMatchObject(notOpen);
+    expect(await set('active')).toMatchObject(openedBefore);
     expect((await Offering.findById(id))?.status).toBe('completed');
     expect(await set('draft')).toMatchObject({ ok: false, code: 'VALIDATION' });
     expect(await setOfferingStatus(form({ offeringId: String(newId()), status: 'active' }))).toMatchObject({
       ok: false,
       code: 'NOT_FOUND',
     });
+  });
+
+  it('does not open a class that has no teacher yet', async () => {
+    await asAdmin();
+    const { _id } = await makeOffering({ status: 'draft', facultyIds: [] });
+    const open = () => setOfferingStatus(form({ offeringId: String(_id), status: 'active' }));
+    expect(await open()).toEqual({
+      ok: false,
+      code: 'CONFLICT',
+      message: 'Say who teaches it. Then it can be opened.',
+    });
+    expect((await Offering.findById(_id))?.status).toBe('draft');
+    expect(await teach(String(_id), await makeUser({ presets: ['teacher'] }))).toEqual({ ok: true });
+    expect(await open()).toEqual(said('Its students can see it now.'));
   });
 });
 
@@ -329,7 +431,7 @@ describe('deleteOffering', () => {
     });
     const id = String(offering._id);
 
-    expect(await deleteOffering(form({ offeringId: id }))).toEqual({ ok: true, data: undefined });
+    expect(await deleteOffering(form({ offeringId: id }))).toEqual(said('The class is deleted.'));
     expect(await Offering.exists({ _id: id })).toBeNull();
     expect(await Enrollment.countDocuments({ offeringId: id })).toBe(0);
     expect(await InternalMark.countDocuments({ offeringId: id })).toBe(0);
@@ -386,7 +488,8 @@ describe('changeEnrollments', () => {
     await Enrollment.create({ offeringId: offering._id, studentId: b._id, status: 'dropped' });
     await Enrollment.create({ offeringId: offering._id, studentId: c._id, status: 'active' });
     await signInAs(faculty);
-    const csv = `rollno,action\n${a.rollNo},add\n${b.rollNo},add\n${c.rollNo},drop\n`;
+    // The column's name may be the people file's, and so may the way the numbers are written.
+    const csv = `Roll number,Action\n${a.rollNo?.toLowerCase()},add\n${b.rollNo},add\n${c.rollNo},drop\n`;
     expect(await changeEnrollments(upload(id, csv))).toEqual({ ok: true, data: { added: 2, dropped: 1 } });
     const statuses = Object.fromEntries(
       (await Enrollment.find({ offeringId: offering._id })).map((e) => [String(e.studentId), e.status]),
@@ -394,6 +497,21 @@ describe('changeEnrollments', () => {
     expect(statuses).toEqual({ [String(a._id)]: 'active', [String(b._id)]: 'active', [String(c._id)]: 'dropped' });
     const audit = await AuditLog.find({ action: 'enrollment.changed', offeringId: offering._id });
     expect(audit.map((e) => e.after)).toEqual([{ added: 2, dropped: 1, source: 'csv' }]);
+  });
+
+  it('goes by the roll number alone, and first by one that is just as it is written', async () => {
+    const { faculty, offering, id, students } = await teaching();
+    const [numbered, small, big] = students;
+    const other = await makeUser({ presets: ['student'], rollNo: `E${next()}-9` });
+    await Membership.updateOne({ userId: other._id }, { loginId: numbered.rollNo });
+    await Membership.updateOne({ userId: small._id }, { rollNo: big.rollNo?.toLowerCase() });
+    await signInAs(faculty);
+    const add = (rollNo?: string | null) => changeEnrollments(upload(id, `rollno,action\n${rollNo},add\n`));
+    expect(await add(numbered.rollNo)).toMatchObject({ ok: true, data: { added: 1 } });
+    expect(await add(big.rollNo?.toLowerCase())).toMatchObject({ ok: true, data: { added: 1 } });
+    expect((await Enrollment.distinct('studentId', { offeringId: offering._id })).map(String).sort()).toEqual(
+      [numbered, small].map(idOf).sort(),
+    );
   });
 
   it('treats adding an enrolled student as no change and writes no audit entry', async () => {
@@ -415,7 +533,7 @@ describe('changeEnrollments', () => {
     expect(result).toMatchObject({
       ok: false,
       code: 'VALIDATION',
-      fieldErrors: { file: ['Row 4: Action must be add or drop.'] },
+      fieldErrors: { file: ['Row 5: Action must be add or drop.'] },
     });
     const second = await changeEnrollments(
       upload(id, `rollno,action\n${students[0].rollNo},add\nNOPE-1,add\n${students[1].rollNo},drop\n`),
@@ -423,10 +541,7 @@ describe('changeEnrollments', () => {
     expect(second).toMatchObject({
       ok: false,
       fieldErrors: {
-        file: [
-          'Row 2: No student has roll number NOPE-1.',
-          `Row 3: ${students[1].rollNo} is not enrolled in this offering.`,
-        ],
+        file: ['Row 3: No student has roll number NOPE-1.', `Row 4: ${students[1].rollNo} is not in this course.`],
       },
     });
     expect(await Enrollment.countDocuments({ offeringId: offering._id })).toBe(0);
@@ -437,7 +552,7 @@ describe('changeEnrollments', () => {
     await signInAs(faculty);
     expect(await changeEnrollments(upload(id, 'roll,what\nx,y\n'))).toMatchObject({
       ok: false,
-      fieldErrors: { file: ['Missing column "rollno".', 'Missing column "action".'] },
+      fieldErrors: { file: ['Missing column "Roll number".', 'Missing column "action".'] },
     });
     expect(await changeEnrollments(upload(id, 'rollno,action\n'))).toMatchObject({
       ok: false,
@@ -600,53 +715,393 @@ describe('the roster (M03b T7)', () => {
   });
 });
 
+// The titles on a page of a term's classes for what the page asks for, and how many there are in all.
+const listed = async (termId: Types.ObjectId, filters: OfferingFilter = {}, page = 1) => {
+  const { rows, total } = await listOfferings(String(termId), page, filters);
+  return { titles: rows.map((row) => row.title), total };
+};
+const only = (...titles: string[]) => ({ titles, total: titles.length });
+
 describe('listOfferings', () => {
-  it('filters, pages and shows faculty and active student counts', async () => {
+  it('shows each class of the term with its batch, section, course, teachers, active students and state', async () => {
     await asAdmin();
-    const s = await setup();
+    const [s, whole] = [await setup(), await setup()];
     await Promise.all([s.student('A'), s.student('A')]);
+    const termId = String(s.term._id);
     expect(await createOfferings(s.fields())).toMatchObject({ ok: true });
+    const chosen = whole.fields({ termId, 'sections[]': ['*'], elective: 'true' });
+    expect(await createOfferings(chosen)).toMatchObject({ ok: true });
     const offering = await Offering.findOne({ courseId: s.course._id });
     await Enrollment.updateOne({ offeringId: offering?._id }, { $set: { status: 'dropped' } });
 
-    const byTerm = await listOfferings(1, { termId: String(s.term._id) });
-    expect(byTerm.total).toBe(1);
-    expect(byTerm.rows[0]).toMatchObject({
-      termCode: s.term.code,
-      status: 'draft',
-      students: 1,
-      faculty: [{ name: s.faculty.name, email: s.faculty.email }],
+    expect(await listOfferings(termId, 1, {})).toEqual({
+      total: 2,
+      rows: [
+        {
+          id: String(offering?._id),
+          title: offering?.title,
+          course: { code: s.course.code, title: s.course.title },
+          batch: s.intake.name,
+          section: 'A',
+          elective: false,
+          status: 'draft',
+          state: 'draft',
+          faculty: [{ id: String(s.faculty._id), name: s.faculty.name, email: s.faculty.email }],
+          students: 1,
+        },
+        expect.objectContaining({ batch: whole.intake.name, section: null, elective: true, students: 0 }),
+      ],
     });
-    expect((await listOfferings(1, { status: 'completed', termId: String(s.term._id) })).total).toBe(0);
-    expect((await listOfferings(1, { departmentId: String(s.department._id) })).total).toBe(1);
-    const all = await listOfferings(1, { status: 'draft' });
-    expect(all.rows.length).toBeLessThanOrEqual(10);
-    expect(all.total).toBe(await Offering.countDocuments({ status: 'draft' }));
-    const unfiltered = await listOfferings(1, { termId: undefined, departmentId: undefined, status: undefined });
-    expect(unfiltered.total).toBe(await Offering.countDocuments());
+  });
+
+  it('lists ten a page in the order of their titles, all of them and those of one state', async () => {
+    await asAdmin();
+    const termId = newId();
+    const titles = Array.from({ length: 12 }, (_, i) => `Class ${String.fromCharCode(65 + i)}`);
+    const made = [...titles.slice(6), ...titles.slice(0, 6)];
+    await Promise.all(made.map((title) => makeOffering({ termId, title })));
+    await makeOffering({ title: 'Class of another term' });
+    for (const filters of [{}, { state: 'no_students' as const }]) {
+      expect(await listed(termId, filters)).toEqual({ titles: titles.slice(0, 10), total: 12 });
+      expect(await listed(termId, filters, 2)).toEqual({ titles: titles.slice(10), total: 12 });
+    }
+  });
+
+  it('says the first thing a class still needs, and of a closed one that it is closed, whatever it lacks', async () => {
+    await asAdmin();
+    const [termId, student] = [newId(), await makeUser()];
+    const classes: [ClassState, (typeof OFFERING_STATUSES)[number], string[]][] = [
+      ['closed', 'completed', []],
+      ['closed', 'completed', ['teacher', 'student', 'plan']],
+      ['no_teacher', 'draft', []],
+      ['no_teacher', 'active', ['student', 'plan']],
+      ['draft', 'draft', ['teacher']],
+      ['draft', 'draft', ['teacher', 'student', 'plan']],
+      ['no_students', 'active', ['teacher']],
+      ['no_students', 'active', ['teacher', 'dropped student', 'plan']],
+      ['no_plan', 'active', ['teacher', 'student']],
+      ['ready', 'active', ['teacher', 'student', 'plan']],
+    ];
+    for (const [i, [, status, has]] of classes.entries()) {
+      const { _id } = await makeOffering({
+        termId,
+        title: `Class ${i}`,
+        status,
+        facultyIds: has.includes('teacher') ? [newId()] : [],
+        plan: has.includes('plan') ? { version: 1, publishedAt: new Date() } : { version: 0 },
+      });
+      if (has.includes('student')) await enroll(_id, student._id);
+      if (has.includes('dropped student')) await enroll(_id, student._id, 'dropped');
+    }
+    const { rows } = await listOfferings(String(termId), 1, {});
+    expect(rows.map((row) => row.state)).toEqual(classes.map(([state]) => state));
+  });
+
+  it('finds them by department, batch and state, alone and together', async () => {
+    await asAdmin();
+    const [termId, science, arts, first, second] = Array.from({ length: 5 }, newId);
+    const waiting = { termId, facultyIds: [] };
+    await Promise.all([
+      makeOffering({ ...waiting, title: 'A', departmentId: science, intakeId: first }),
+      makeOffering({ termId, title: 'B', departmentId: science, intakeId: first, status: 'draft' }),
+      makeOffering({ ...waiting, title: 'C', departmentId: science, intakeId: second }),
+      makeOffering({ ...waiting, title: 'D', departmentId: arts }),
+      makeOffering({ facultyIds: [], title: 'Another term', departmentId: science, intakeId: first }),
+    ]);
+    const [departmentId, intakeId, state] = [String(science), String(first), 'no_teacher' as const];
+    const nothing = { q: undefined, departmentId: undefined, intakeId: undefined, state: undefined };
+    expect(await listed(termId, nothing)).toEqual(only('A', 'B', 'C', 'D'));
+    expect(await listed(termId, { departmentId })).toEqual(only('A', 'B', 'C'));
+    expect(await listed(termId, { intakeId })).toEqual(only('A', 'B'));
+    expect(await listed(termId, { state })).toEqual(only('A', 'C', 'D'));
+    expect(await listed(termId, { departmentId, state })).toEqual(only('A', 'C'));
+    expect(await listed(termId, { departmentId, intakeId, state })).toEqual(only('A'));
+    expect(await listed(termId, { departmentId: String(arts), intakeId })).toEqual(only());
+  });
+
+  it('finds them by a word of their title, the closest first, alone and with the other filters', async () => {
+    await asAdmin();
+    const [termId, departmentId, intakeId] = Array.from({ length: 3 }, newId);
+    const water = 'ZZQB1001 · Hydroponic Gardening · T · A';
+    const desert = 'ZZQB1002 · Desert Gardening · T · A';
+    const roof = 'ZZQB1003 · Rooftop Gardening · T · A';
+    await makeOffering({ termId, title: water, departmentId, intakeId, facultyIds: [] });
+    await makeOffering({ termId, title: desert, status: 'draft' });
+    await makeOffering({ termId, title: roof });
+    await makeOffering({ title: 'ZZQB1001 · Hydroponic Gardening · U · A' });
+    // Another workspace's class of that name, though it named our term.
+    await withWorkspace(String(newId()), () => makeOffering({ termId, title: water }));
+    expect(await listed(termId, { q: 'hydroponic' })).toEqual(only(water));
+    expect(await listed(termId, { q: 'ZZQB1002' })).toEqual(only(desert));
+    const closest = await listed(termId, { q: 'desert gardening' });
+    expect([closest.titles[0], closest.total]).toEqual([desert, 3]);
+    for (const place of [{ departmentId: String(departmentId) }, { intakeId: String(intakeId) }]) {
+      expect(await listed(termId, { q: 'gardening', ...place })).toEqual(only(water));
+    }
+    expect(await listed(termId, { q: 'gardening', state: 'draft' })).toEqual(only(desert));
+    expect(await listed(termId, { q: 'gardening', state: 'closed' })).toEqual(only());
+    await signInAs(await makeUser({ presets: ['hod'], departmentId }));
+    expect(await listed(termId, { q: 'gardening' })).toEqual(only(water));
+  });
+
+  it('is read from indexes that begin with the workspace, a page of a term without sorting it', async () => {
+    await asAdmin();
+    const termId = newId();
+    await Promise.all(Array.from({ length: 12 }, () => makeOffering({ termId, title: 'Bonsai' })));
+    const read = vi.spyOn(Offering, 'aggregate');
+    const planOf = async (filters: OfferingFilter) => {
+      read.mockClear();
+      await listOfferings(String(termId), 1, filters);
+      const [stages] = read.mock.calls[0];
+      const [chosen] = JSON.stringify(await Offering.aggregate(stages).explain('executionStats')).split(
+        '"rejectedPlans"',
+      );
+      return chosen;
+    };
+    const page = await planOf({});
+    expect(page).toContain('"indexName":"workspaceId_1_termId_1_title_1__id_1"');
+    expect(page).not.toContain('"stage":"SORT"');
+    expect(await planOf({ q: 'bonsai' })).toContain('"indexName":"workspaceId_1_title_text"');
+    read.mockRestore();
   });
 });
 
-describe('the offering search and counts', () => {
-  it('finds offerings by a word of their title and counts them by status', async () => {
+describe('getTermStanding', () => {
+  it('counts a term’s classes: with a teacher, open, closed, not opened yet, and those ready to be', async () => {
     await asAdmin();
-    const term = newId();
+    const termId = newId();
+    const make = (n: number, status: (typeof OFFERING_STATUSES)[number], facultyIds = [newId()]) =>
+      Array.from({ length: n }, () => makeOffering({ termId, status, facultyIds }));
     await Promise.all([
-      makeOffering({ termId: term, title: 'ZZQB1001 · Hydroponic Gardening · T · A', status: 'active' }),
-      makeOffering({ termId: term, title: 'ZZQB1002 · Desert Survival · T · A', status: 'draft' }),
+      ...make(1, 'draft', []),
+      ...make(2, 'draft'),
+      ...make(1, 'active', []),
+      ...make(4, 'active'),
+      ...make(1, 'completed', []),
+      makeOffering({ status: 'active' }),
     ]);
-    const found = await listOfferings(1, { q: 'hydroponic' });
-    expect(found.rows.map((r) => r.title)).toEqual(['ZZQB1001 · Hydroponic Gardening · T · A']);
-    expect(found.total).toBe(1);
-    expect((await listOfferings(1, { q: 'ZZQB1002', status: 'active' })).total).toBe(0);
-    expect(await getOfferingStats()).toEqual({
-      total: await Offering.countDocuments(),
-      active: await Offering.countDocuments({ status: 'active' }),
-      draft: await Offering.countDocuments({ status: 'draft' }),
-      completed: await Offering.countDocuments({ status: 'completed' }),
+    expect(await getTermStanding(String(termId))).toEqual({
+      classes: 9,
+      staffed: 6,
+      open: 5,
+      closed: 1,
+      drafts: 3,
+      toOpen: 2,
+      whole: true,
+      batches: [],
+      departments: [],
     });
-    await signInAs(await makeUser({ presets: ['teacher'] }));
-    await expect(getOfferingStats()).rejects.toMatchObject({ digest: expect.stringMatching(/;\/home;/) });
+  });
+
+  it('names the batches and departments the term has classes of, once each and in order', async () => {
+    await asAdmin();
+    const [one, two, other] = [await setup(), await setup(), await setup()];
+    // It is over, and may still be looked at.
+    await Intake.updateOne({ _id: one.intake._id }, { $set: { name: 'ZZ 2021–25', status: 'graduated' } });
+    await Department.updateOne({ _id: one.department._id }, { $set: { code: 'ZZ' } });
+    const termId = newId();
+    for (const [place, term] of [
+      [one, termId],
+      [two, termId],
+      [two, termId],
+      [other, newId()],
+    ] as const) {
+      await makeOffering({ termId: term, departmentId: place.department._id, intakeId: place.intake._id });
+    }
+    expect(await getTermStanding(String(termId))).toMatchObject({
+      classes: 3,
+      batches: [
+        { id: idOf(two.intake), label: two.intake.name },
+        { id: idOf(one.intake), label: 'ZZ 2021–25' },
+      ],
+      departments: [
+        { id: idOf(two.department), label: `${two.department.code} · ${two.department.name}` },
+        { id: idOf(one.department), label: `ZZ · ${one.department.name}` },
+      ],
+    });
+  });
+});
+
+describe('what a class is made from', () => {
+  it('is a course of the programme that is still taught, by code, chosen by its students or not', async () => {
+    await asAdmin();
+    const program = await makeProgram({
+      baskets: [
+        { name: 'Electives', scope: 'choice' },
+        { name: 'Foundation', scope: 'core' },
+      ],
+    });
+    const list = async (code: string, basket: string | null, over: Parameters<typeof makeCourse>[0] = {}) => {
+      const course = await makeCourse({ code, credits: { theory: 3, practice: 0, project: 0 }, ...over });
+      await CurriculumEntry.create({ programId: program._id, courseId: course._id, courseCode: code, basket });
+      return course;
+    };
+    const project = await list('ZZC3', null, { credits: { theory: 2, practice: 0, project: 1 } });
+    const elective = await list('ZZC1', 'Electives');
+    const foundation = await list('ZZC2', 'Foundation');
+    await list('ZZC4', null, { status: 'archived' });
+    const offered = [
+      { id: idOf(elective), label: `ZZC1 · ${elective.title} · 3-0-0`, elective: true, project: false },
+      { id: idOf(foundation), label: `ZZC2 · ${foundation.title} · 3-0-0`, elective: false, project: false },
+      { id: idOf(project), label: `ZZC3 · ${project.title} · 2-0-1`, elective: false, project: true },
+    ];
+    expect(await listCurriculumForSelect(idOf(program))).toEqual(offered);
+    // To a head of department, the courses of their own programmes alone.
+    await signInAs(await makeUser({ presets: ['hod'], departmentId: program.departmentId }));
+    expect(await listCurriculumForSelect(idOf(program))).toEqual(offered);
+    expect(await listCurriculumForSelect(idOf(await makeProgram()))).toEqual([]);
+  });
+
+  it('is for a batch that studies now, the latest to start first', async () => {
+    const departmentId = newId();
+    const [first, second] = [await makeProgram({ departmentId }), await makeProgram({ departmentId })];
+    await Intake.create([
+      { programId: first._id, name: 'M 2024', startYear: 2024 },
+      { programId: first._id, name: 'M 2026', startYear: 2026 },
+      { programId: first._id, name: 'M 2025', startYear: 2025, status: 'graduated' },
+      { programId: second._id, name: 'A 2026', startYear: 2026 },
+      { programId: second._id, name: 'Z 2025', startYear: 2025 },
+    ]);
+    await signInAs(await makeUser({ presets: ['hod'], departmentId }));
+    expect((await listIntakesForSelect()).map((batch) => batch.label)).toEqual([
+      'A 2026',
+      'M 2026',
+      'Z 2025',
+      'M 2024',
+    ]);
+  });
+});
+
+describe('listClassTerms', () => {
+  const dayFromNow = (days: number) => istDateToDate(istDayKey(new Date(Date.now() + days * 86_400_000)));
+  const term = (code: string, name: string, first: number, last: number) =>
+    Term.create({ code, name, academicYear: '2026-27', startsOn: dayFromNow(first), endsOn: dayFromNow(last) });
+
+  // A university with these terms alone.
+  beforeEach(async () => {
+    await Term.deleteMany({});
+    await asAdmin();
+  });
+
+  it('offers them by name, the newest first, with the code beside two of one name', async () => {
+    const before = await term('ODD-25', 'Odd semester', -400, -250);
+    const summer = await term('SUMMER', 'Summer term', -90, -60);
+    const now = await term('ODD-26', 'Odd semester', -30, 100);
+    expect((await listClassTerms()).options).toEqual([
+      { id: String(now._id), label: 'ODD-26 · Odd semester' },
+      { id: String(summer._id), label: 'Summer term' },
+      { id: String(before._id), label: 'ODD-25 · Odd semester' },
+    ]);
+  });
+
+  it('shows the one asked for, else the one running, between two the one to come, and none where there is none', async () => {
+    const shown = async (asked?: string) => (await listClassTerms(asked)).term?.label;
+    expect(await listClassTerms()).toEqual({ options: [], term: null });
+    const last = await term('T1', 'The last', -200, -20);
+    expect(await shown()).toBe('The last');
+    await term('T3', 'The one after', 100, 200);
+    const next = await term('T2', 'The next', 10, 90);
+    expect((await listClassTerms()).term).toEqual({
+      id: String(next._id),
+      label: 'The next',
+      startsOn: istDayKey(next.startsOn),
+      endsOn: istDayKey(next.endsOn),
+    });
+    await term('T4', 'Running', -5, 5);
+    expect(await shown()).toBe('Running');
+    expect(await shown(String(last._id))).toBe('The last');
+    expect(await shown(String(newId()))).toBe('Running');
+  });
+});
+
+describe('getOfferingFacts', () => {
+  it('tells of one class what its panel shows', async () => {
+    await asAdmin();
+    const s = await setup();
+    const { _id, title } = await makeOffering({
+      termId: s.term._id,
+      courseId: s.course._id,
+      intakeId: s.intake._id,
+      section: 'B',
+      facultyIds: [s.faculty._id],
+      credits: { theory: 3, practice: 0, project: 1 },
+      elective: true,
+      plan: { version: 1, publishedAt: new Date() },
+    });
+    await enroll(_id, newId());
+    expect(await getOfferingFacts(String(_id))).toEqual({
+      id: String(_id),
+      title,
+      course: { code: s.course.code, title: s.course.title },
+      batch: s.intake.name,
+      section: 'B',
+      status: 'active',
+      state: 'ready',
+      faculty: [{ id: String(s.faculty._id), name: s.faculty.name, email: s.faculty.email }],
+      students: 1,
+      term: s.term.name,
+      credits: '3-0-1',
+      elective: true,
+      planPublished: true,
+      runs: true,
+      refreshable: true,
+    });
+  });
+
+  it('offers today’s marking policy for a class with credits that is not locked, to whoever keeps the policy', async () => {
+    const departmentId = newId();
+    const plain = await makeOffering({ departmentId });
+    const locked = await makeOffering({ departmentId, lockedAt: new Date() });
+    const skill = await makeOffering({ departmentId, category: 'skill' });
+    const facts = async ({ _id }: { _id: Types.ObjectId }) => getOfferingFacts(String(_id));
+    await asAdmin();
+    expect(await facts(plain)).toMatchObject({ refreshable: true });
+    expect(await facts(locked)).toMatchObject({ refreshable: false });
+    expect(await facts(skill)).toMatchObject({ refreshable: false });
+    expect(await refreshEvaluation(form({ offeringId: String(skill._id) }))).toMatchObject({
+      ok: false,
+      message: 'A course without credits has no marking policy.',
+    });
+    // A head of department runs it and does not keep the policy; a dean only looks at it.
+    await signInAs(await makeUser({ presets: ['hod'], departmentId }));
+    expect(await facts(plain)).toMatchObject({ runs: true, refreshable: false });
+    await signInAs(await makeUser({ presets: ['dean'] }));
+    expect(await facts(plain)).toMatchObject({ runs: false, refreshable: false });
+  });
+
+  it('is given today’s marking policy by whoever keeps the policy of its department, and no other class is', async () => {
+    const departmentId = newId();
+    const role = await Role.create({
+      name: 'Keeps the policy',
+      description: 'x',
+      permissions: ['evaluation.manage'],
+      createdBy: newId(),
+    });
+    const keeper = await makeUser({ presets: ['hod'], departmentId });
+    await Membership.updateOne({ userId: keeper._id }, { $push: { roleIds: role._id } });
+    const now = SETTINGS.evaluation.schema.parse({});
+    const evaluation = { ...now, theoryMidTerm1: 10, theoryEndSem: 65 };
+    const [theirs, other] = [await makeOffering({ departmentId, evaluation }), await makeOffering({ evaluation })];
+    await signInAs(keeper);
+    expect(await getOfferingFacts(idOf(theirs))).toMatchObject({ refreshable: true });
+    expect(await refreshEvaluation(form({ offeringId: idOf(theirs) }))).toEqual(
+      said('This class has today’s marking policy now.'),
+    );
+    expect(await refreshEvaluation(form({ offeringId: idOf(other) }))).toEqual({
+      ok: false,
+      code: 'NOT_FOUND',
+      message: 'Class not found.',
+    });
+    const policyOf = async ({ _id }: { _id: Types.ObjectId }) => (await Offering.findById(_id).lean())?.evaluation;
+    expect(await Promise.all([theirs, other].map(policyOf))).toEqual([now, evaluation]);
+    const entries = await AuditLog.find({ action: 'offering.evaluation_refreshed', actorId: keeper._id }).lean();
+    expect(entries).toMatchObject([{ entityId: theirs._id, before: evaluation, after: now }]);
+  });
+
+  it('has nothing of another workspace’s class, nor of one that is not here', async () => {
+    const theirs = await withWorkspace(String(newId()), () => makeOffering());
+    await asAdmin();
+    for (const id of [String(theirs._id), String(newId()), 'not-an-id']) expect(await getOfferingFacts(id)).toBeNull();
   });
 });
 
@@ -658,7 +1113,10 @@ describe('heads of department on Offerings (M14)', () => {
   it('creates offerings for their own department and is refused another department', async () => {
     const own = await setup();
     await signInAs(await hodOf(own.department));
-    expect(await createOfferings(own.fields())).toEqual({ ok: true, data: { created: 1 } });
+    expect(await createOfferings(own.fields())).toEqual({
+      ok: true,
+      data: { created: 1, message: '1 class made.' },
+    });
     const other = await setup();
     expect(await createOfferings(other.fields())).toMatchObject({ ok: false, code: 'FORBIDDEN' });
     expect(await Offering.exists({ courseId: other.course._id })).toBeNull();
@@ -692,17 +1150,110 @@ describe('heads of department on Offerings (M14)', () => {
     });
   });
 
-  it('lists only their department’s offerings, whatever department the page asks for', async () => {
-    const own = await setup();
-    const other = await setup();
-    const mine = await makeOffering({ departmentId: own.department._id, title: `Mine ${next()}` });
-    const theirs = await makeOffering({ departmentId: other.department._id, title: `Theirs ${next()}` });
+  type Place = Awaited<ReturnType<typeof setup>>;
+  // Someone who oversees the school that these departments make up.
+  const deanOf = async (...places: Place[]) => {
+    const schoolId = newId();
+    const ids = places.map(({ department }) => department._id);
+    await Department.updateMany({ _id: { $in: ids } }, { $set: { schoolId } });
+    return makeUser({ presets: ['dean'], schoolId });
+  };
+  // One term with a class for the batch of each: A, B and C.
+  const classesOf = async (...places: Place[]) => {
+    const termId = newId();
+    const titles = ['A', 'B', 'C'];
+    const made = await Promise.all(
+      places.map(({ department, intake }, i) =>
+        makeOffering({ termId, departmentId: department._id, intakeId: intake._id, title: titles[i] }),
+      ),
+    );
+    return { termId, ids: made.map(({ _id }) => String(_id)) };
+  };
+
+  it('shows them only their department’s part of a term, whatever the address asks for', async () => {
+    const [own, other] = [await setup(), await setup()];
+    const { termId, ids } = await classesOf(own, other);
     await signInAs(await hodOf(own.department));
-    const ids = async (departmentId?: string) => (await listOfferings(1, { departmentId })).rows.map((r) => r.id);
-    expect(await ids()).toContain(String(mine._id));
-    expect(await ids()).not.toContain(String(theirs._id));
-    expect(await ids(String(other.department._id))).not.toContain(String(theirs._id));
-    expect((await getOfferingStats()).total).toBe(await Offering.countDocuments({ departmentId: own.department._id }));
+    expect(await listed(termId)).toEqual(only('A'));
+    const [departmentId, intakeId] = [String(other.department._id), String(other.intake._id)];
+    for (const asked of [{ departmentId }, { intakeId }, { departmentId, state: 'no_students' as const }]) {
+      expect(await listed(termId, asked)).toEqual(only());
+    }
+    expect(await getTermStanding(String(termId))).toMatchObject({
+      classes: 1,
+      open: 1,
+      whole: true,
+      batches: [{ id: idOf(own.intake) }],
+      departments: [{ id: idOf(own.department) }],
+    });
+    expect(await Promise.all(ids.map(getOfferingFacts))).toMatchObject([{ title: 'A' }, null]);
+    expect(await listIntakesForSelect()).toMatchObject([
+      {
+        id: String(own.intake._id),
+        label: own.intake.name,
+        department: { id: String(own.department._id), label: `${own.department.code} · ${own.department.name}` },
+      },
+    ]);
+  });
+
+  it('shows a dean only their school’s part of it, whatever the address asks for', async () => {
+    const [one, two, outside] = [await setup(), await setup(), await setup()];
+    const { termId, ids } = await classesOf(one, two, outside);
+    await signInAs(await deanOf(one, two));
+    expect(await listed(termId)).toEqual(only('A', 'B'));
+    const [departmentId, intakeId] = [String(outside.department._id), String(outside.intake._id)];
+    for (const asked of [{ departmentId }, { intakeId }, { departmentId, state: 'no_students' as const }]) {
+      expect(await listed(termId, asked)).toEqual(only());
+    }
+    const standing = await getTermStanding(String(termId));
+    expect(standing).toMatchObject({ classes: 2, open: 2, whole: true });
+    expect(standing.departments.map(({ id }) => id).sort()).toEqual([one, two].map((s) => idOf(s.department)).sort());
+    expect(await Promise.all(ids.map(getOfferingFacts))).toMatchObject([{ title: 'A' }, { title: 'B' }, null]);
+    expect((await listIntakesForSelect()).map((batch) => batch.id).sort()).toEqual(
+      [one, two].map(({ intake }) => String(intake._id)).sort(),
+    );
+  });
+
+  it('shows whoever runs single classes those alone, and does not call the term’s theirs', async () => {
+    const [own, other] = [await setup(), await setup()];
+    const { termId, ids } = await classesOf(own, own, other);
+    const role = await Role.create({
+      name: 'Runs some classes',
+      description: 'x',
+      permissions: ['courses.manage'],
+      createdBy: newId(),
+    });
+    const keeper = await makeUser();
+    const limited = { roleIds: [role._id], 'scope.batchIds': [ids[0]] };
+    await Membership.updateOne({ userId: keeper._id }, { $set: limited });
+    await signInAs(keeper);
+    expect(await listed(termId)).toEqual(only('A'));
+    expect(await getTermStanding(String(termId))).toMatchObject({
+      classes: 1,
+      whole: false,
+      batches: [{ id: idOf(own.intake) }],
+      departments: [{ id: idOf(own.department) }],
+    });
+  });
+
+  it('finds a dean the classes of one department of their school', async () => {
+    const [one, two] = [await setup(), await setup()];
+    const { termId } = await classesOf(one, two);
+    await signInAs(await deanOf(one, two));
+    expect(await listed(termId, { departmentId: String(two.department._id) })).toEqual(only('B'));
+  });
+
+  it('sends whoever neither runs classes nor oversees them Home', async () => {
+    await signInAs(await makeUser({ presets: ['teacher'] }));
+    const id = String(newId());
+    const reads = [
+      () => listClassTerms(),
+      () => listIntakesForSelect(),
+      () => listOfferings(id, 1, {}),
+      () => getTermStanding(id),
+      () => getOfferingFacts(id),
+    ];
+    for (const read of reads) await expect(read()).rejects.toMatchObject({ digest: expect.stringMatching(/;\/home;/) });
   });
 
   it('is refused for a dean, who oversees but does not set up offerings', async () => {

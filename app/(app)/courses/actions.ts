@@ -21,6 +21,7 @@ import { notify } from '@/lib/data/notify';
 import { db } from '@/lib/db';
 import { formatCsvErrors, parseEnrollmentCsv, type CsvError } from '@/lib/domain/csv';
 import { activeOn } from '@/lib/domain/membership';
+import { eitherWay, holderOf } from '@/lib/domain/student-id';
 import { istDateToDate, istDayKey } from '@/lib/domain/time';
 import { parseKey } from '@/lib/domain/uploads';
 import { wordsFor } from '@/lib/domain/words';
@@ -373,19 +374,18 @@ export const changeEnrollments = action(
     const parsed = parseEnrollmentCsv(await file.text());
     if (!parsed.ok) throw csvRejected(formatCsvErrors(parsed.errors));
 
+    // By roll number alone: one student's ID to sign in with may be another's number.
     const students = await Membership.find(
       {
-        rollNo: { $in: parsed.rows.map((r) => r.rollNo) },
+        rollNo: { $in: eitherWay(parsed.rows.map((r) => r.rollNo)) },
         ...activeOn(new Date()),
         roleIds: { $in: await presetRoles('student') },
       },
       { userId: 1, rollNo: 1 },
-    )
-      .lean()
-      .then((members) => members.map((m) => ({ _id: m.userId, rollNo: m.rollNo })));
-    const studentIds = new Map(students.map((s) => [s.rollNo, s._id]));
+    ).lean();
+    const studentIds = new Map(students.flatMap((one) => (one.rollNo ? [[one.rollNo, one.userId] as const] : [])));
     const current = await Enrollment.find(
-      { offeringId, studentId: { $in: students.map((s) => s._id) } },
+      { offeringId, studentId: { $in: [...studentIds.values()] } },
       { studentId: 1, status: 1 },
     ).lean();
     const status = new Map(current.map((e) => [String(e.studentId), e.status]));
@@ -394,7 +394,7 @@ export const changeEnrollments = action(
     const joining: Types.ObjectId[] = [];
     const dropped: Types.ObjectId[] = [];
     for (const { row, rollNo, action: change } of parsed.rows) {
-      const studentId = studentIds.get(rollNo);
+      const studentId = holderOf(studentIds, rollNo);
       if (!studentId) {
         errors.push({ row, message: `No student has roll number ${rollNo}.` });
         continue;
@@ -404,7 +404,7 @@ export const changeEnrollments = action(
         joining.push(studentId);
       } else if (change === 'drop') {
         if (!active) {
-          errors.push({ row, message: `${rollNo} is not enrolled in this offering.` });
+          errors.push({ row, message: `${rollNo} is not in this course.` });
           continue;
         }
         dropped.push(studentId);
@@ -553,7 +553,7 @@ export const setOfferingAssistants = action(
       assistantIds: 1,
       departmentId: 1,
     }).lean();
-    if (!offering) throw new AppError('NOT_FOUND', 'Offering not found.');
+    if (!offering) throw new AppError('NOT_FOUND', 'Course not found.');
     const teaches = offering.facultyIds.some((id) => id.equals(viewer.staffId));
     if (!teaches && !(await canAtRun(viewer, 'courses.manage', offering))) notFound();
     const wanted = [...new Set(ids)];

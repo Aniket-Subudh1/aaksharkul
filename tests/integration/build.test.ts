@@ -318,7 +318,7 @@ describe('the question bank (TP-05)', () => {
     const file = (text: string) => new File([text], 'bank.csv', { type: 'text/csv' });
     const bad = [header, 'one answer,Q,A|B,3,1,,,,', 'one answer,Q2,A|B,1,1,,,CO9,'].join('\n');
     const rejected = await importBankCsv({ offeringId: w.offeringId, file: file(bad) });
-    expect(rejected).toMatchObject({ code: 'VALIDATION', fieldErrors: { file: [expect.stringContaining('Row 1')] } });
+    expect(rejected).toMatchObject({ code: 'VALIDATION', fieldErrors: { file: [expect.stringContaining('Row 2')] } });
     expect(await BankItem.countDocuments({ courseId: w.course._id })).toBe(0);
     expect(await importBankCsv({ offeringId: w.offeringId, file: file(good) })).toEqual({
       ok: true,

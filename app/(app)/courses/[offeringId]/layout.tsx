@@ -21,7 +21,7 @@ import { creditTotal, formatCredits } from '@/lib/domain/catalog';
 import { courseChecklist } from '@/lib/domain/course-checklist';
 import { tabOn } from '@/lib/domain/modules';
 import { wordsFor } from '@/lib/domain/words';
-import { COURSE_STATUS, formatDuration, statusTone } from '@/lib/format';
+import { CLASS_STATUS, COURSE_STATUS, formatDuration, statusTone } from '@/lib/format';
 import type { CourseTab } from '@/lib/schemas/modules';
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
@@ -100,7 +100,10 @@ async function ClassroomHeader({ params }: { params: LayoutProps<'/courses/[offe
   const name = batches ? classroom.title : classroom.courseTitle;
   const facts = [
     ...(batches ? [classroom.courseTitle] : []),
-    ...(structure ? [classroom.code, classroom.termName, classroom.section && `Section ${classroom.section}`] : []),
+    // M24: "BTCSE 2026–30 A" tells one class of a course from another.
+    ...(structure
+      ? [classroom.code, [classroom.batch, classroom.section].filter(Boolean).join(' '), classroom.termName]
+      : []),
     ...(alone ? [] : [teachers.length > 0 ? teachers.join(', ') : words.noTeacher]),
     ...(structure || stats.modules > 1 ? [plural(stats.modules, 'module')] : []),
     stats.lessons > stats.quizzes ? plural(stats.lessons - stats.quizzes, 'lesson') : 'No lessons yet',
@@ -174,7 +177,9 @@ async function ClassroomHeader({ params }: { params: LayoutProps<'/courses/[offe
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                 <h1 className="font-display text-xl leading-tight text-balance sm:text-[1.375rem]">{name}</h1>
                 {(!learn || classroom.status === 'completed') && (
-                  <Badge variant={statusTone(classroom.status)}>{COURSE_STATUS[classroom.status]}</Badge>
+                  <Badge variant={statusTone(classroom.status)} className="normal-case">
+                    {(structure ? CLASS_STATUS : COURSE_STATUS)[classroom.status]}
+                  </Badge>
                 )}
               </div>
               <p className="text-muted-foreground mt-1 text-sm max-sm:line-clamp-2">{facts.join(' · ')}</p>

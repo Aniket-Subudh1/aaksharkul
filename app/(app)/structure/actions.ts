@@ -1,6 +1,5 @@
 'use server';
 
-import { isDeepStrictEqual } from 'node:util';
 import { refresh, updateTag } from 'next/cache';
 import mongoose, { Types, type ClientSession } from 'mongoose';
 import { action } from '@/lib/action';
@@ -10,19 +9,8 @@ import type { Viewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
 import { db, isDuplicateKey } from '@/lib/db';
 import { DEFAULT_OUTCOME_TITLES, formatCredits, normalizeCode } from '@/lib/domain/catalog';
-import {
-  academicYearOf,
-  importWords,
-  intakeName,
-  lineErrors,
-  readCourses,
-  readDepartments,
-  readIntakes,
-  readProgrammes,
-  readTerms,
-  wrongLines,
-  type LineError,
-} from '@/lib/domain/setup';
+import { retitled } from '@/lib/domain/classes';
+import { academicYearOf, addedWords, intakeName, sectionNames, termCode } from '@/lib/domain/setup';
 import { istDateToDate, istDayKey } from '@/lib/domain/time';
 import { AppError } from '@/lib/errors';
 import { Course } from '@/lib/models/course';
@@ -35,17 +23,22 @@ import { Program } from '@/lib/models/program';
 import { School } from '@/lib/models/school';
 import { Term } from '@/lib/models/term';
 import {
-  AddProgrammeCourse,
-  PasteLines,
+  AddCourses,
+  AddDepartments,
+  AddIntakes,
+  AddPrograms,
+  AddSchools,
+  AddTerms,
+  RemoveBasket,
   RemoveProgrammeCourse,
-  SaveBaskets,
+  SaveBasket,
   SaveDepartment,
   SaveIntake,
   SaveProgram,
+  SaveProgrammeCourse,
   SaveProgramOutcomes,
   SaveSchool,
   SaveTerm,
-  SETUP_LINES,
 } from '@/lib/schemas/structure';
 import { workspaceInScope } from '@/lib/tenancy';
 
@@ -57,9 +50,8 @@ import { workspaceInScope } from '@/lib/tenancy';
 const MAX_CURRICULUM = 1000;
 const MAX_BASKETS = 12;
 
-// One record made or changed, with the line of the activity log that says by whom and what it was before. `write`
-// answers the record made, or the one changed as it was.
-async function keep(
+// One record changed, with the line of the activity log that says by whom and what it was before: what `write` answers.
+async function change(
   viewer: Viewer,
   {
     what,
@@ -67,20 +59,14 @@ async function keep(
     id,
     after,
     taken,
-  }: { what: string; entity?: string; id?: string; after: object; taken: string },
-  write: (session: ClientSession) => Promise<{ _id: Types.ObjectId } | null>,
-): Promise<string> {
+  }: { what: string; entity?: string; id: string; after: object; taken: string },
+  write: (session: ClientSession) => Promise<object | null>,
+): Promise<void> {
   try {
-    return await mongoose.connection.transaction(async (session) => {
-      const record = await write(session);
-      if (!record) throw new AppError('NOT_FOUND', `This ${what} is no longer here.`);
-      const { _id, ...before } = record;
-      const entry = { actorId: viewer.id, entity, entityId: String(_id), after };
-      await writeAudit(
-        id ? { ...entry, action: `${what}.updated`, before } : { ...entry, action: `${what}.created` },
-        session,
-      );
-      return String(_id);
+    await mongoose.connection.transaction(async (session) => {
+      const before = await write(session);
+      if (!before) throw new AppError('NOT_FOUND', `This ${what} is no longer here.`);
+      await writeAudit({ actorId: viewer.id, action: `${what}.updated`, entity, entityId: id, before, after }, session);
     });
   } catch (error) {
     if (isDuplicateKey(error)) throw new AppError('CONFLICT', taken);
@@ -101,17 +87,13 @@ async function programOf(viewer: Viewer, programId: string) {
 export const saveSchool = action({ input: SaveSchool, can: 'structure.manage' }, async ({ id, ...fields }, viewer) => {
   requireWhole(viewer, 'change its schools');
   await db();
-  await keep(
+  await change(
     viewer,
     { what: 'school', id, after: fields, taken: `A school with code ${fields.code} already exists.` },
-    async (session) =>
-      id
-        ? School.findOneAndUpdate(
-            { _id: id },
-            { $set: fields },
-            { session, projection: { code: 1, name: 1, status: 1 } },
-          ).lean()
-        : (await School.create([fields], { session }))[0],
+    (session) =>
+      School.findOneAndUpdate({ _id: id }, { $set: fields }, { session })
+        .select({ _id: 0, code: 1, name: 1, status: 1 })
+        .lean(),
   );
   updateTag(cacheTags.structure(await workspaceInScope()));
   refresh();
@@ -123,75 +105,86 @@ export const saveDepartment = action(
     await db();
     // An empty choice takes the department out of its school.
     const fields = { ...rest, schoolId: schoolId ? new Types.ObjectId(schoolId) : null };
-    const current = id ? await Department.findById(id, { schoolId: 1 }).lean() : null;
-    if (id && !current) throw new AppError('NOT_FOUND', 'Department not found.');
+    const current = await Department.findById(id, { schoolId: 1 }).lean();
+    if (!current) throw new AppError('NOT_FOUND', 'Department not found.');
     // Whoever keeps a school keeps its departments, and moves none into another or out of theirs.
-    const schools = [fields.schoolId, ...(current ? [current.schoolId] : [])];
+    const schools = [fields.schoolId, current.schoolId];
     if (!schools.every((school) => can(viewer, 'structure.manage', { schoolId: school ? String(school) : null }))) {
       requireWhole(viewer, 'change its departments');
     }
     if (schoolId && !(await School.exists({ _id: schoolId }))) {
       throw new AppError('VALIDATION', 'Choose an existing school.');
     }
-    await keep(
+    await change(
       viewer,
       { what: 'department', id, after: fields, taken: `A department with code ${fields.code} already exists.` },
-      async (session) =>
-        id
-          ? Department.findOneAndUpdate(
-              { _id: id },
-              { $set: fields },
-              { session, projection: { code: 1, name: 1, status: 1, schoolId: 1 } },
-            ).lean()
-          : (await Department.create([fields], { session }))[0],
+      (session) =>
+        Department.findOneAndUpdate({ _id: id }, { $set: fields }, { session })
+          .select({ _id: 0, code: 1, name: 1, status: 1, schoolId: 1 })
+          .lean(),
     );
     updateTag(cacheTags.structure(await workspaceInScope()));
     refresh();
   },
 );
 
-// A batch is called by its programme's code and the years it runs, so both follow a programme that changes.
+// A batch is called by its programme's code and the years it runs, and its classes after it. A finished batch keeps the
+// years it ran, and a closed class its title.
+async function renameClasses(intakeId: Types.ObjectId, before: string, now: string, session: ClientSession) {
+  const classes = await Offering.find({ intakeId, status: { $ne: 'completed' } }, { title: 1, section: 1 })
+    .session(session)
+    .lean();
+  const renamed = classes.map(({ _id, title, section }) => ({
+    updateOne: { filter: { _id }, update: { $set: { title: retitled(title, before, now, section ?? null) } } },
+  }));
+  await Offering.bulkWrite(renamed, { session });
+}
+
 async function renameIntakes(
-  programId: Types.ObjectId | string,
-  code: string,
-  semesters: number,
+  programId: string,
+  before: string,
+  { code, durationSemesters }: { code: string; durationSemesters: number },
   session: ClientSession,
 ) {
-  const intakes = await Intake.find({ programId }, { startYear: 1 }).session(session).lean();
-  await Intake.bulkWrite(
-    intakes.map(({ _id, startYear }) => ({
-      updateOne: { filter: { _id }, update: { $set: { name: intakeName(code, startYear, semesters) } } },
-    })),
-    { session },
-  );
+  const intakes = await Intake.find({ programId }, { name: 1, startYear: 1, status: 1 }).session(session).lean();
+  for (const { _id, name, startYear, status } of intakes) {
+    const now = status === 'active' ? intakeName(code, startYear, durationSemesters) : name.replace(before, code);
+    if (now === name) continue;
+    await Intake.updateOne({ _id }, { $set: { name: now } }, { session });
+    await renameClasses(_id, name, now, session);
+  }
 }
 
 export const saveProgram = action({ input: SaveProgram, can: 'structure.manage' }, async ({ id, ...rest }, viewer) => {
   await db();
   const fields = { ...rest, departmentId: new Types.ObjectId(rest.departmentId) };
-  if (id) await programOf(viewer, id);
+  await programOf(viewer, id);
   if (
     !(await Department.exists({ _id: fields.departmentId })) ||
     !(await canAtRun(viewer, 'structure.manage', { departmentId: fields.departmentId }))
   ) {
     throw new AppError('VALIDATION', 'Choose an existing department.');
   }
-  const made = await keep(
+  // A course beyond its last semester would be in none of them, and no class would be made of it.
+  const beyond = await CurriculumEntry.countDocuments({ programId: id, semester: { $gt: fields.durationSemesters } });
+  if (beyond > 0) {
+    const [are, them] = beyond === 1 ? ['1 course is', 'it'] : [`${beyond} courses are`, 'them'];
+    const message = `${are} in a later semester. Move ${them} first.`;
+    throw new AppError('CONFLICT', message, { durationSemesters: [message] });
+  }
+  await change(
     viewer,
     {
-      ...{ what: 'programme', entity: 'program', id, after: fields },
+      what: 'programme',
+      entity: 'program',
+      id,
+      after: fields,
       taken: `A programme with code ${fields.code} already exists.`,
     },
     async (session) => {
-      if (!id) {
-        const outcomeTitles = DEFAULT_OUTCOME_TITLES.map((o) => ({ ...o }));
-        return (await Program.create([{ ...fields, outcomeTitles }], { session }))[0];
-      }
-      const before = await Program.findOneAndUpdate(
-        { _id: id },
-        { $set: fields },
-        { session, projection: { code: 1, name: 1, departmentId: 1, durationSemesters: 1, status: 1 } },
-      ).lean();
+      const before = await Program.findOneAndUpdate({ _id: id }, { $set: fields }, { session })
+        .select({ _id: 0, code: 1, name: 1, departmentId: 1, durationSemesters: 1, status: 1 })
+        .lean();
       // Classes copy the department; moving a programme that has them would leave those copies wrong.
       if (
         before?.departmentId &&
@@ -201,7 +194,7 @@ export const saveProgram = action({ input: SaveProgram, can: 'structure.manage' 
         throw new AppError('CONFLICT', 'This programme has classes, so it cannot move to another department.');
       }
       if (before && (before.code !== fields.code || before.durationSemesters !== fields.durationSemesters)) {
-        await renameIntakes(id, fields.code, fields.durationSemesters, session);
+        await renameIntakes(id, before.code, fields, session);
       }
       return before;
     },
@@ -209,7 +202,6 @@ export const saveProgram = action({ input: SaveProgram, can: 'structure.manage' 
   const workspaceId = await workspaceInScope();
   updateTag(cacheTags.catalog(workspaceId));
   updateTag(cacheTags.structure(workspaceId));
-  if (!id) return { next: `/admin/programs/${made}` };
   refresh();
 });
 
@@ -238,108 +230,117 @@ export const saveProgramOutcomes = action(
   },
 );
 
-// Basket rows keep their ids; a renamed basket takes its courses with it, and a basket that still lists courses
-// cannot be removed.
-export const saveBaskets = action(
-  { input: SaveBaskets, can: 'structure.manage' },
-  async ({ programId, baskets, removed }, viewer) => {
+// One change to what a programme teaches, with its line in the activity log: what `write` answers, or no line for null.
+async function changeCurriculum(
+  viewer: Viewer,
+  programId: string,
+  write: (session: ClientSession) => Promise<{ before?: object; after: object } | null>,
+): Promise<void> {
+  await mongoose.connection.transaction(async (session) => {
+    const line = await write(session);
+    if (!line) return;
+    const about = { action: 'programme.curriculum_changed', entity: 'program', entityId: programId };
+    await writeAudit({ actorId: viewer.id, ...about, ...line }, session);
+  });
+  updateTag(cacheTags.catalog(await workspaceInScope()));
+  refresh();
+}
+
+type Basket = { name: string; title?: string | null; scope?: string | null; minCredits?: number | null };
+const factsOf = ({ name, title, scope, minCredits }: Basket) => ({ name, title, scope, minCredits });
+
+// One basket made or changed, as the others are at that moment. A renamed one takes its courses with it.
+export const saveBasket = action(
+  { input: SaveBasket, can: 'structure.manage' },
+  async ({ programId, basketId, name, title = null, scope = null, minCredits = null }, viewer) => {
     await db();
-    const program = await programOf(viewer, programId);
-    const current = new Map(program.baskets.map((b) => [String(b._id), b]));
-    if ([...removed, ...baskets.flatMap((b) => b.basketId ?? [])].some((id) => !current.has(id))) {
-      throw new AppError('CONFLICT', 'The baskets changed while you were editing. Reload the page and try again.');
-    }
-    for (const id of removed) {
-      const name = current.get(id)?.name;
-      const listed = await CurriculumEntry.countDocuments({ programId, basket: name });
-      if (listed > 0) {
-        throw new AppError('CONFLICT', `${name} lists ${listed} course${listed === 1 ? '' : 's'}. Move them first.`);
+    await programOf(viewer, programId);
+    const fields = { name, title, scope, minCredits };
+    await changeCurriculum(viewer, programId, async (session) => {
+      const { baskets = [] } = (await Program.findById(programId, { baskets: 1 }).session(session).lean()) ?? {};
+      const current = baskets.find((one) => String(one._id) === basketId);
+      if (basketId && !current) throw new AppError('NOT_FOUND', 'This basket is no longer here.');
+      if (baskets.some((one) => one !== current && plain(one.name) === plain(name))) {
+        const message = `${name} is here already. Give this one another name.`;
+        throw new AppError('CONFLICT', message, { name: [message] });
       }
-    }
-    const renames = baskets.flatMap((b) => {
-      const before = b.basketId ? current.get(b.basketId)?.name : undefined;
-      return before && before !== b.name ? [{ from: before, to: b.name }] : [];
-    });
-    const next = baskets.map(({ basketId, ...b }) => ({
-      _id: basketId ? new Types.ObjectId(basketId) : new Types.ObjectId(),
-      ...b,
-    }));
-    await mongoose.connection.transaction(async (session) => {
-      // Through a placeholder, so swapping two names never merges their courses.
-      for (const [i, { from }] of renames.entries()) {
-        await CurriculumEntry.updateMany(
-          { programId, basket: from },
-          { $set: { basket: `__renaming_${i}` } },
-          { session },
-        );
+      if (!current && baskets.length >= MAX_BASKETS) {
+        throw new AppError('VALIDATION', `A programme has at most ${MAX_BASKETS} baskets.`);
       }
-      for (const [i, { to }] of renames.entries()) {
-        await CurriculumEntry.updateMany(
-          { programId, basket: `__renaming_${i}` },
-          { $set: { basket: to } },
-          { session },
-        );
-      }
+      const next = current
+        ? baskets.map((one) => (one === current ? { ...one, ...fields } : one))
+        : [...baskets, fields];
       await Program.updateOne({ _id: programId }, { $set: { baskets: next } }, { session });
-      await writeAudit(
-        {
-          actorId: viewer.id,
-          action: 'programme.curriculum_changed',
-          entity: 'program',
-          entityId: programId,
-          before: { baskets: program.baskets.map((b) => b.name) },
-          after: { baskets: next.map((b) => b.name), renamed: renames },
-        },
-        session,
-      );
+      if (current && current.name !== name) {
+        await CurriculumEntry.updateMany({ programId, basket: current.name }, { $set: { basket: name } }, { session });
+      }
+      return { ...(current && { before: { basket: factsOf(current) } }), after: { basket: fields } };
     });
-    updateTag(cacheTags.catalog(await workspaceInScope()));
-    refresh();
   },
 );
 
-export const addProgrammeCourse = action(
-  { input: AddProgrammeCourse, can: 'structure.manage' },
-  async ({ programId, code: typed, basket, semester = null }, viewer) => {
-    const code = normalizeCode(typed);
+// Only an empty one: its courses would be in a basket that is not there.
+export const removeBasket = action(
+  { input: RemoveBasket, can: 'structure.manage' },
+  async ({ programId, basketId }, viewer) => {
     await db();
-    const [program, course] = await Promise.all([
-      programOf(viewer, programId),
-      Course.findOne({ code }, { code: 1 }).lean(),
-    ]);
-    if (!course) {
-      throw new AppError('VALIDATION', `There is no course ${code} in the catalogue.`, {
-        code: ['Add the course to the catalogue first.'],
-      });
-    }
-    if (basket && !program.baskets.some((b) => b.name === basket)) {
-      throw new AppError('VALIDATION', `${basket} is not a basket of this programme.`);
-    }
-    if (
-      !(await CurriculumEntry.exists({ programId, courseId: course._id })) &&
-      (await CurriculumEntry.countDocuments({ programId })) >= MAX_CURRICULUM
-    ) {
-      throw new AppError('VALIDATION', `A programme lists at most ${MAX_CURRICULUM} courses.`);
-    }
-    await mongoose.connection.transaction(async (session) => {
-      await CurriculumEntry.updateOne(
-        { programId, courseId: course._id },
-        { $set: { courseCode: course.code, basket: basket ?? null, semester } },
-        { upsert: true, session },
-      );
-      await writeAudit(
-        {
-          actorId: viewer.id,
-          action: 'programme.curriculum_changed',
-          entity: 'program',
-          entityId: programId,
-          after: { added: course.code, basket: basket ?? null, semester },
-        },
-        session,
-      );
+    await programOf(viewer, programId);
+    await changeCurriculum(viewer, programId, async (session) => {
+      const program = await Program.findById(programId, { baskets: 1 }).session(session).lean();
+      const basket = program?.baskets.find((one) => String(one._id) === basketId);
+      if (!basket) return null;
+      const listed = await CurriculumEntry.countDocuments({ programId, basket: basket.name }).session(session);
+      if (listed > 0) {
+        const [courses, them] = listed === 1 ? ['1 course', 'it'] : [`${listed} courses`, 'them'];
+        throw new AppError('CONFLICT', `${basket.name} lists ${courses}. Move ${them} first.`);
+      }
+      await Program.updateOne({ _id: programId }, { $pull: { baskets: { _id: basket._id } } }, { session });
+      return { before: { basket: factsOf(basket) }, after: { removed: basket.name } };
     });
-    updateTag(cacheTags.catalog(await workspaceInScope()));
-    refresh();
+  },
+);
+
+// Where in a programme one of its courses goes.
+async function placeOf(viewer: Viewer, programId: string, semester: number | null, basket: string | null) {
+  const program = await programOf(viewer, programId);
+  if (basket && !program.baskets.some((one) => one.name === basket)) {
+    throw new AppError('VALIDATION', `${basket} is not a basket of this programme.`);
+  }
+  if (semester && semester > (program.durationSemesters ?? 0)) {
+    const message = `${program.code} has no semester ${semester}.`;
+    throw new AppError('VALIDATION', message, { semester: [message] });
+  }
+  return { semester, basket };
+}
+
+export const saveProgrammeCourse = action(
+  { input: SaveProgrammeCourse, can: 'structure.manage' },
+  async ({ programId, courseId, semester = null, basket = null }, viewer) => {
+    await db();
+    const place = await placeOf(viewer, programId, semester, basket);
+    await changeCurriculum(viewer, programId, async (session) => {
+      const before = await CurriculumEntry.findOneAndUpdate({ programId, courseId }, { $set: place }, { session })
+        .select({ _id: 0, courseCode: 1, semester: 1, basket: 1 })
+        .lean();
+      if (!before) throw new AppError('NOT_FOUND', 'This course is no longer in the programme.');
+      return { before, after: { courseCode: before.courseCode, ...place } };
+    });
+  },
+);
+
+// One taken out by mistake, put back where it was.
+export const addProgrammeCourse = action(
+  { input: SaveProgrammeCourse, can: 'structure.manage' },
+  async ({ programId, courseId, semester = null, basket = null }, viewer) => {
+    await db();
+    const place = await placeOf(viewer, programId, semester, basket);
+    const course = await Course.findById(courseId, { code: 1 }).lean();
+    if (!course) throw new AppError('NOT_FOUND', 'This course is no longer in the catalogue.');
+    await changeCurriculum(viewer, programId, async (session) => {
+      const fields = { $set: { courseCode: course.code, ...place } };
+      await CurriculumEntry.updateOne({ programId, courseId }, fields, { upsert: true, session });
+      return { after: { added: course.code, ...place } };
+    });
   },
 );
 
@@ -348,23 +349,10 @@ export const removeProgrammeCourse = action(
   async ({ programId, courseId }, viewer) => {
     await db();
     await programOf(viewer, programId);
-    const entry = await CurriculumEntry.findOne({ programId, courseId }, { courseCode: 1 }).lean();
-    if (!entry) return;
-    await mongoose.connection.transaction(async (session) => {
-      await CurriculumEntry.deleteOne({ _id: entry._id }, { session });
-      await writeAudit(
-        {
-          actorId: viewer.id,
-          action: 'programme.curriculum_changed',
-          entity: 'program',
-          entityId: programId,
-          after: { removed: entry.courseCode },
-        },
-        session,
-      );
+    await changeCurriculum(viewer, programId, async (session) => {
+      const entry = await CurriculumEntry.findOneAndDelete({ programId, courseId }, { session }).lean();
+      return entry && { after: { removed: entry.courseCode } };
     });
-    updateTag(cacheTags.catalog(await workspaceInScope()));
-    refresh();
   },
 );
 
@@ -373,36 +361,42 @@ export const saveIntake = action(
   async ({ id, programId, startYear, sections, status }, viewer) => {
     await db();
     const program = await programOf(viewer, programId);
+    const current = await Intake.findOne({ _id: id, programId }, { name: 1, startYear: 1, sections: 1 }).lean();
+    if (!current) throw new AppError('NOT_FOUND', 'This batch is no longer here.');
     if (!program.durationSemesters) {
-      throw new AppError('VALIDATION', 'Say how many semesters the programme takes first, in Edit details.');
+      throw new AppError('VALIDATION', 'Say first how many semesters the programme takes, with Edit on its page.');
     }
-    if (id) await sectionsLeft(id, sections);
-    const name = intakeName(program.code, startYear, program.durationSemesters);
+    await stillUsed(
+      id,
+      current.sections.filter((section) => !sections.includes(section)),
+    );
+    const ran = status !== 'active' && startYear === current.startYear;
+    const name = ran ? current.name : intakeName(program.code, startYear, program.durationSemesters);
     const fields = { programId: new Types.ObjectId(programId), name, startYear, sections, status };
-    await keep(
+    await change(
       viewer,
       { what: 'batch', id, after: fields, taken: `A batch starting in ${startYear} already exists.` },
-      async (session) =>
-        id
-          ? Intake.findOneAndUpdate(
-              { _id: id, programId },
-              { $set: fields },
-              { session, projection: { programId: 1, name: 1, startYear: 1, sections: 1, status: 1 } },
-            ).lean()
-          : (await Intake.create([fields], { session }))[0],
+      async (session) => {
+        const before = await Intake.findOneAndUpdate({ _id: id, programId }, { $set: fields }, { session })
+          .select({ _id: 0, programId: 1, name: 1, startYear: 1, sections: 1, status: 1 })
+          .lean();
+        if (before && before.name !== name) await renameClasses(new Types.ObjectId(id), before.name, name, session);
+        return before;
+      },
     );
     updateTag(cacheTags.structure(await workspaceInScope()));
     refresh();
   },
 );
 
-// A section with students or classes stays: they would be of a section that is not there.
-async function sectionsLeft(intakeId: string, sections: string[]): Promise<void> {
-  const current = await Intake.findById(intakeId, { sections: 1 }).lean();
-  const gone = (current?.sections ?? []).filter((section) => !sections.includes(section));
+// A section with students, or with classes that are not closed, stays: they would be of a section that is not there.
+async function stillUsed(intakeId: string, gone: string[]): Promise<void> {
   if (gone.length === 0) return;
   const filter = { intakeId, section: { $in: gone } };
-  const used = await Promise.all([Membership.distinct('section', filter), Offering.distinct('section', filter)]);
+  const used = await Promise.all([
+    Membership.distinct('section', filter),
+    Offering.distinct('section', { ...filter, status: { $ne: 'completed' } }),
+  ]);
   const kept = gone.filter((section) => used.some((list) => list.includes(section)));
   if (kept.length === 0) return;
   const message = `${kept.join(', ')} ${kept.length === 1 ? 'has' : 'have'} students or classes. Move them first.`;
@@ -418,440 +412,427 @@ export const saveTerm = action({ input: SaveTerm, can: 'structure.manage' }, asy
     startsOn: istDateToDate(input.startsOn),
     endsOn: istDateToDate(input.endsOn),
   };
-  await keep(
+  await change(
     viewer,
     { what: 'term', id, after: fields, taken: `A term with code ${fields.code} already exists.` },
-    async (session) =>
-      id
-        ? Term.findOneAndUpdate(
-            { _id: id },
-            { $set: fields },
-            { session, projection: { code: 1, name: 1, academicYear: 1, startsOn: 1, endsOn: 1 } },
-          ).lean()
-        : (await Term.create([fields], { session }))[0],
+    (session) =>
+      Term.findOneAndUpdate({ _id: id }, { $set: fields }, { session })
+        .select({ _id: 0, code: 1, name: 1, academicYear: 1, startsOn: 1, endsOn: 1 })
+        .lean(),
   );
   updateTag(cacheTags.structure(await workspaceInScope()));
   refresh();
 });
 
-// --- M24 (UNI-01): the set-up, from the lists a university already has ---
+// --- M24 (UNI-01): what a university adds, several at a time ---
 
-// A line beside the record it names: what that is now (null: not here yet) and what the line makes of it.
-type Line<V> = { code: string; from: V | null; to: V };
-
-function tally<L extends Line<object>>(lines: L[]) {
-  const written = lines.filter(({ from, to }) => !isDeepStrictEqual(from, to));
-  const added = written.flatMap(({ code, from }) => (from ? [] : [code]));
-  const changed = written.flatMap(({ code, from, to }) => (from ? [{ code, from, to }] : []));
-  const same = lines.length - written.length;
-  return { written, log: { added, changed, same }, counts: { added: added.length, changed: changed.length, same } };
-}
-
-// A step's lines are saved together or not at all, and every wrong line is said at once. One entry in the activity log
-// names what was added and what was changed, from what. Answers what to tell the person.
-async function addLines<L extends Line<object>>(
-  viewer: Viewer,
-  {
-    step,
-    words,
-    errors,
-    lines,
-    more,
-  }: {
-    step: keyof typeof SETUP_LINES;
-    words: readonly [string, string];
-    errors: readonly LineError[];
-    lines: L[];
-    more?: object;
-  },
-  write: (written: L[], session: ClientSession) => Promise<unknown>,
-): Promise<string> {
-  if (errors.length > 0) {
-    throw new AppError('VALIDATION', 'Nothing was added. Put these lines right, then add them again.', {
-      text: lineErrors(errors),
-    });
-  }
-  const { written, log, counts } = tally(lines);
-  const workspaceId = await workspaceInScope();
-  try {
-    await mongoose.connection.transaction(async (session) => {
-      await write(written, session);
-      await writeAudit(
-        {
-          ...{ actorId: viewer.id, action: 'structure.imported', entity: 'workspace', entityId: workspaceId },
-          after: { step, ...log, ...more },
-        },
-        session,
-      );
-    });
-  } catch (error) {
-    if (!isDuplicateKey(error)) throw error;
-    throw new AppError('CONFLICT', 'Someone else added one of these just now. Add your lines again.');
-  }
-  updateTag(cacheTags.structure(workspaceId));
-  updateTag(cacheTags.catalog(workspaceId));
-  refresh();
-  return importWords(words, counts);
-}
-
+// What is wrong, by the name of the box it is said at.
+type Wrong = Record<string, string[]>;
+const plain = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
 const byCode = <T extends { code?: string | null }>(records: T[]) => new Map(records.map((r) => [r.code, r]));
-const upsert = <F, S>(filter: F, $set: S) => ({ updateOne: { filter, update: { $set }, upsert: true } });
 
-export const addDepartments = action({ input: PasteLines, can: 'structure.manage' }, async ({ text }, viewer) => {
-  requireWhole(viewer, 'add its departments');
-  const { rows, errors } = readDepartments(text);
+// The rows whose record is not here yet, by their code, or by their `name`. One that is here just as its row says is
+// only counted; a code that another record has, here or on a row above, is wrong.
+function newRows<R extends { i: number; code?: string; name: string }, H>(
+  rows: R[],
+  here: Map<string | null | undefined, H>,
+  {
+    by = 'code',
+    same,
+    taken,
+  }: { by?: 'code' | 'name'; same: (row: R, there: H) => boolean; taken: (there: H) => string },
+) {
+  const wrong: Wrong = {};
+  const above = new Set<string>();
+  const fresh = rows.filter((row) => {
+    const written = row[by] ?? '';
+    const key = by === 'name' ? plain(written) : written;
+    const there = here.get(key);
+    if (above.has(key)) wrong[`${by}_${row.i}`] = [`${written} is on a row above already.`];
+    else if (there && !same(row, there)) wrong[`${by}_${row.i}`] = [taken(there)];
+    above.add(key);
+    return !there;
+  });
+  return { fresh, wrong, here: rows.length - fresh.length };
+}
+
+const MEANWHILE = 'Someone else added one of these just now. Press the button again.';
+
+// All of a list is saved, or nothing, with one line in the activity log that names what was added.
+async function addAll(
+  viewer: Viewer,
+  { step, words, wrong, added, here, more }: AddedRows,
+  write: (session: ClientSession) => Promise<unknown>,
+): Promise<{ message: string }> {
+  if (Object.keys(wrong).length > 0) {
+    throw new AppError('VALIDATION', 'Nothing is saved yet. Put the marked boxes right first.', wrong);
+  }
+  if (added.length > 0) {
+    const workspaceId = await workspaceInScope();
+    try {
+      await mongoose.connection.transaction(async (session) => {
+        await write(session);
+        await writeAudit(
+          {
+            actorId: viewer.id,
+            action: 'structure.added',
+            entity: 'workspace',
+            entityId: workspaceId,
+            after: { what: step, added, ...more },
+          },
+          session,
+        );
+      });
+    } catch (error) {
+      if (!isDuplicateKey(error)) throw error;
+      throw new AppError('CONFLICT', MEANWHILE);
+    }
+    updateTag(cacheTags.structure(workspaceId));
+    updateTag(cacheTags.catalog(workspaceId));
+  }
+  refresh();
+  return { message: addedWords(words, added.length, here) };
+}
+type AddedRows = {
+  step: 'schools' | 'departments' | 'programmes' | 'batches' | 'terms' | 'courses';
+  words: readonly [string, string];
+  wrong: Wrong;
+  added: string[];
+  // How many of the rows were here already.
+  here: number;
+  more?: object;
+};
+const codes = (rows: { code: string }[]) => rows.map((row) => row.code);
+
+// M14 (ROL-01). Schools come before the departments they group, so the first ones go on to those.
+export const addSchools = action({ input: AddSchools, can: 'structure.manage' }, async ({ rows }, viewer) => {
+  requireWhole(viewer, 'add its schools');
   await db();
-  const departments = byCode(
-    await Department.find({ code: { $in: rows.map((row) => row.code) } }, { code: 1, name: 1, schoolId: 1 }).lean(),
-  );
-  const named = [...new Set(rows.flatMap((row) => row.school?.code ?? []))];
-  const schools = await School.find(
-    { $or: [{ code: { $in: named } }, { _id: { $in: [...departments.values()].flatMap((d) => d.schoolId ?? []) } }] },
-    { code: 1, name: 1 },
-  ).lean();
-  const schoolCode = new Map(schools.map((school) => [String(school._id), school.code]));
-  const nameNow = new Map(schools.map((school) => [school.code, school.name]));
-  // One line of a school says its name for the others.
-  const nameSaid = new Map(rows.flatMap(({ school }) => (school?.name ? [[school.code, school.name]] : [])));
-  const ofSchools = tally(
-    named.map((code) => {
-      const name = nameNow.get(code);
-      return {
-        ...{ code, line: rows.find((row) => row.school?.code === code)?.line ?? 0 },
-        ...{ from: name ? { name } : null, to: { name: nameSaid.get(code) ?? name } },
-      };
-    }),
-  );
-  // Its name may be on a line that is wrong, so this is said once the others are right.
-  const unnamed = wrongLines(errors.length > 0 ? [] : ofSchools.written, ({ code, to }) =>
-    to.name ? null : `${code} is a new school. Write its name after its code.`,
-  );
-  const said = await addLines(
+  const [schools, departments] = await Promise.all([
+    School.find({ code: { $in: codes(rows) } }, { code: 1, name: 1 }).lean(),
+    Department.exists({}),
+  ]);
+  const { fresh, wrong, here } = newRows(rows, byCode(schools), {
+    same: (row, there) => plain(row.name) === plain(there.name),
+    taken: (there) => `${there.code} is here already: ${there.name}. Give this one another code.`,
+  });
+  const said = await addAll(
     viewer,
-    {
-      ...{ step: 'departments', words: ['department', 'departments'], errors: [...errors, ...unnamed] },
-      lines: rows.map(({ code, name, school }) => {
-        const before = departments.get(code);
-        const now = before?.schoolId ? (schoolCode.get(String(before.schoolId)) ?? null) : null;
-        // No school on the line leaves the one it has.
-        return {
-          code,
-          from: before ? { name: before.name, school: now } : null,
-          to: { name, school: school?.code ?? now },
-        };
-      }),
-      more: { schools: ofSchools.log },
-    },
-    async (written, session) => {
-      await School.bulkWrite(
-        ofSchools.written.map(({ code, to }) => upsert({ code }, to)),
+    { step: 'schools', words: ['school', 'schools'], wrong, added: codes(fresh), here },
+    (session) =>
+      School.insertMany(
+        fresh.map(({ code, name }) => ({ code, name })),
         { session },
-      );
-      const ids = byCode(
-        await School.find({ code: { $in: written.flatMap(({ to }) => to.school ?? []) } }, { code: 1 })
-          .session(session)
-          .lean(),
-      );
-      await Department.bulkWrite(
-        written.map(({ code, to }) => upsert({ code }, { name: to.name, schoolId: ids.get(to.school)?._id ?? null })),
-        { session },
-      );
-    },
+      ),
   );
-  const { added, changed } = ofSchools.counts;
-  return {
-    message: added + changed > 0 ? `${said} ${importWords(['school', 'schools'], { added, changed, same: 0 })}` : said,
-  };
+  return { ...said, ...(!departments && { next: '/structure?new=departments' }) };
 });
 
-export const addPrograms = action({ input: PasteLines, can: 'structure.manage' }, async ({ text }, viewer) => {
-  const { rows, errors } = readProgrammes(text);
+export const addDepartments = action({ input: AddDepartments, can: 'structure.manage' }, async ({ rows }, viewer) => {
+  requireWhole(viewer, 'add its departments');
   await db();
-  const programs = byCode(
-    await Program.find(
-      { code: { $in: rows.map((row) => row.code) } },
-      { code: 1, name: 1, departmentId: 1, durationSemesters: 1 },
-    ).lean(),
+  const [departments, schools] = await Promise.all([
+    Department.find({ code: { $in: codes(rows) } }, { code: 1, name: 1, schoolId: 1 }).lean(),
+    School.find({ _id: { $in: rows.flatMap((row) => row.schoolId ?? []) }, status: 'active' }, { _id: 1 }).lean(),
+  ]);
+  const { fresh, wrong, here } = newRows(rows, byCode(departments), {
+    same: (row, there) =>
+      plain(row.name) === plain(there.name) && (row.schoolId ?? '') === String(there.schoolId ?? ''),
+    taken: (there) =>
+      `${there.code} is here already: ${there.name}. Give this one another code, or change that one on its own.`,
+  });
+  for (const { i, schoolId } of rows) {
+    if (schoolId && !schools.some((school) => school._id.equals(schoolId))) {
+      wrong[`schoolId_${i}`] = ['Choose the school again.'];
+    }
+  }
+  return addAll(
+    viewer,
+    { step: 'departments', words: ['department', 'departments'], wrong, added: codes(fresh), here },
+    (session) =>
+      Department.insertMany(
+        fresh.map(({ code, name, schoolId }) => ({ code, name, schoolId: schoolId ?? null })),
+        { session },
+      ),
   );
-  const here = [...programs.values()];
-  const [departments, mine] = await Promise.all([
-    Department.find(
-      {
-        $or: [
-          { code: { $in: rows.map((row) => row.department) } },
-          { _id: { $in: here.flatMap((p) => p.departmentId ?? []) } },
-        ],
-      },
-      { code: 1 },
-    ).lean(),
+});
+
+export const addPrograms = action({ input: AddPrograms, can: 'structure.manage' }, async ({ rows }, viewer) => {
+  await db();
+  const [programs, departments, mine] = await Promise.all([
+    Program.find({ code: { $in: codes(rows) } }, { code: 1, name: 1, departmentId: 1, durationSemesters: 1 }).lean(),
+    Department.distinct('_id', { _id: { $in: rows.map((row) => row.departmentId) }, status: 'active' }),
     scopeDepartments(viewer, 'structure.manage'),
   ]);
-  const named = byCode(departments);
-  const codeOf = new Map(departments.map((d) => [String(d._id), d.code]));
-  const lines = rows.map(({ line, code, name, department, semesters }) => {
-    const program = programs.get(code);
-    const now = program?.departmentId ? (codeOf.get(String(program.departmentId)) ?? null) : null;
-    const from = program ? { name: program.name, department: now, semesters: program.durationSemesters ?? null } : null;
-    return { line, code, program, from, to: { name, department, semesters } };
+  const { fresh, wrong, here } = newRows(rows, byCode(programs), {
+    same: (row, there) =>
+      plain(row.name) === plain(there.name) &&
+      row.departmentId === String(there.departmentId) &&
+      row.semesters === there.durationSemesters,
+    // What another department has is not theirs to know.
+    taken: (there) =>
+      mine && !mine.includes(String(there.departmentId))
+        ? `${there.code} is taken. Give this one another code.`
+        : `${there.code} is here already: ${there.name}. Give this one another code, or change that one on its page.`,
   });
-  const moving = lines.flatMap(({ program, from, to }) =>
-    program && from?.department && from.department !== to.department ? [program._id] : [],
-  );
-  const taught = moving.length > 0 ? await Offering.distinct('programId', { programId: { $in: moving } }) : [];
-  const theirs = (id: Types.ObjectId | null | undefined) => mine !== null && !mine.includes(String(id));
-  const wrong = wrongLines(lines, ({ code, program, to }) => {
-    const department = named.get(to.department);
-    if (!department) return `There is no department ${to.department}. Add it under Departments first.`;
-    if (theirs(department._id)) return `${to.department} is a department you do not look after.`;
-    if (!program) return null;
-    if (theirs(program.departmentId)) return `${code} is a programme of a department you do not look after.`;
-    return taught.some((id) => id?.equals(program._id))
-      ? `${code} has classes, so it cannot move to another department.`
-      : null;
-  });
-  const message = await addLines(
+  const allowed = departments.map(String).filter((id) => !mine || mine.includes(id));
+  for (const { i, departmentId } of rows) {
+    if (!allowed.includes(departmentId)) wrong[`departmentId_${i}`] = ['Choose the department again.'];
+  }
+  return addAll(
     viewer,
-    { step: 'programmes', words: ['programme', 'programmes'], errors: [...errors, ...wrong], lines },
-    async (written, session) => {
-      await Program.bulkWrite(
-        written.map(({ code, to }) => ({
-          updateOne: {
-            filter: { code },
-            update: {
-              $set: { name: to.name, departmentId: named.get(to.department)?._id, durationSemesters: to.semesters },
-              $setOnInsert: { outcomeTitles: DEFAULT_OUTCOME_TITLES.map((o) => ({ ...o })) },
-            },
-            upsert: true,
-          },
+    { step: 'programmes', words: ['programme', 'programmes'], wrong, added: codes(fresh), here },
+    (session) =>
+      Program.insertMany(
+        fresh.map(({ code, name, departmentId, semesters }) => ({
+          code,
+          name,
+          departmentId,
+          durationSemesters: semesters,
+          outcomeTitles: DEFAULT_OUTCOME_TITLES.map((o) => ({ ...o })),
         })),
         { session },
-      );
-      for (const { code, program, to } of written) {
-        if (program && program.durationSemesters !== to.semesters) {
-          await renameIntakes(program._id, code, to.semesters, session);
-        }
-      }
-    },
-  );
-  return { message };
-});
-
-// The programmes that lines name, and what is wrong with naming this one: it is not here, or not the viewer's to keep.
-async function programmesNamed(viewer: Viewer, codes: string[]) {
-  const [programs, mine] = await Promise.all([
-    Program.find({ code: { $in: codes } }, { code: 1, departmentId: 1, durationSemesters: 1, baskets: 1 }).lean(),
-    scopeDepartments(viewer, 'structure.manage'),
-  ]);
-  const named = byCode(programs);
-  return {
-    named,
-    wrong: (code: string): string | null => {
-      const program = named.get(code);
-      if (!program) return `There is no programme ${code}. Add it under Programmes first.`;
-      if (mine && !mine.includes(String(program.departmentId))) {
-        return `${code} is a programme of a department you do not look after.`;
-      }
-      return program.durationSemesters
-        ? null
-        : `Say how many semesters ${code} takes first: add it again under Programmes.`;
-    },
-  };
-}
-
-export const addIntakes = action({ input: PasteLines, can: 'structure.manage' }, async ({ text }, viewer) => {
-  const { rows, errors } = readIntakes(text);
-  await db();
-  const { named, wrong } = await programmesNamed(
-    viewer,
-    rows.map((row) => row.programme),
-  );
-  const intakes = await Intake.find(
-    { programId: { $in: [...named.values()].map((p) => p._id) }, startYear: { $in: rows.map((row) => row.startYear) } },
-    { programId: 1, name: 1, startYear: 1, sections: 1 },
-  ).lean();
-  const lines = rows.map(({ line, programme, startYear, sections }) => {
-    const program = named.get(programme);
-    const intake = intakes.find((i) => i.startYear === startYear && program?._id.equals(i.programId));
-    return {
-      ...{ line, programme, programId: program?._id, startYear },
-      code: `${programme} ${startYear}`,
-      from: intake ? { name: intake.name, sections: intake.sections } : null,
-      to: {
-        name: intakeName(programme, startYear, program?.durationSemesters ?? 0),
-        // A batch gains the sections it does not have; one is taken away in its own window, where its people are seen.
-        sections: [...new Set([...(intake?.sections ?? []), ...sections])],
-      },
-    };
-  });
-  const refused = wrongLines(
-    lines,
-    ({ programme, to }) => wrong(programme) ?? (to.sections.length > 20 ? 'A batch has at most 20 sections.' : null),
-  );
-  const message = await addLines(
-    viewer,
-    { step: 'intakes', words: ['batch', 'batches'], errors: [...errors, ...refused], lines },
-    (written, session) =>
-      Intake.bulkWrite(
-        written.map(({ programId, startYear, to }) => upsert({ programId, startYear }, to)),
-        { session },
       ),
   );
-  return { message };
 });
 
-export const addTerms = action({ input: PasteLines, can: 'structure.manage' }, async ({ text }, viewer) => {
-  requireWhole(viewer, 'add its terms');
-  const { rows, errors } = readTerms(text);
+// Batches by how many sections each year has: they are named A, B, C…, and changed in the batch's own window.
+export const addIntakes = action({ input: AddIntakes, can: 'structure.manage' }, async ({ batches }, viewer) => {
   await db();
-  const terms = byCode(
-    await Term.find(
-      { code: { $in: rows.map((row) => row.code) } },
-      { code: 1, name: 1, startsOn: 1, endsOn: 1 },
+  const mine = await scopeDepartments(viewer, 'structure.manage');
+  const named = { $in: [...new Set(batches.map((batch) => batch.programId))] };
+  const [programs, intakes] = await Promise.all([
+    Program.find(
+      { _id: named, status: 'active', ...(mine && { departmentId: { $in: mine } }) },
+      { code: 1, durationSemesters: 1 },
     ).lean(),
-  );
-  const message = await addLines(
-    viewer,
-    {
-      ...{ step: 'terms', words: ['term', 'terms'], errors },
-      lines: rows.map(({ code, name, startsOn, endsOn }) => {
-        const term = terms.get(code);
-        const from = term && { name: term.name, startsOn: istDayKey(term.startsOn), endsOn: istDayKey(term.endsOn) };
-        return { code, from: from ?? null, to: { name, startsOn, endsOn } };
-      }),
-    },
-    (written, session) =>
-      Term.bulkWrite(
-        written.map(({ code, to }) =>
-          upsert(
-            { code },
-            {
-              ...{ name: to.name, academicYear: academicYearOf(to.startsOn) },
-              ...{ startsOn: istDateToDate(to.startsOn), endsOn: istDateToDate(to.endsOn) },
-            },
-          ),
-        ),
-        { session },
-      ),
-  );
-  return { message };
-});
-
-// A line is a course in a programme's semester. One that is not in the catalogue yet is made there, by whoever may.
-export const addCourses = action({ input: PasteLines, can: 'structure.manage' }, async ({ text }, viewer) => {
-  const { rows, errors } = readCourses(text);
-  await db();
-  const [{ named, wrong }, courses] = await Promise.all([
-    programmesNamed(
-      viewer,
-      rows.map((row) => row.programme),
-    ),
-    Course.find({ code: { $in: rows.map((row) => row.code) } }, { code: 1, title: 1, credits: 1, status: 1 }).lean(),
+    Intake.find({ programId: named }, { programId: 1, startYear: 1 }).lean(),
   ]);
-  const catalogue = byCode(courses);
-  const programs = [...named.values()];
-  const inPrograms = { programId: { $in: programs.map((p) => p._id) } };
-  const [entries, totals] = await Promise.all([
-    CurriculumEntry.find(
-      { ...inPrograms, courseId: { $in: courses.map((c) => c._id) } },
-      { programId: 1, courseId: 1, semester: 1, basket: 1 },
-    ).lean(),
-    CurriculumEntry.aggregate<{ _id: Types.ObjectId; n: number }>([
-      { $match: inPrograms },
-      { $group: { _id: '$programId', n: { $sum: 1 } } },
-    ]),
-  ]);
-  const listed = new Map(entries.map((entry) => [`${String(entry.programId)} ${String(entry.courseId)}`, entry]));
-  // Every basket of a programme by its name without capitals, those its lines bring included.
-  const baskets = new Map(
-    programs.map((program) => [program.code, new Map(program.baskets.map((b) => [b.name.toLowerCase(), b.name]))]),
-  );
-  for (const { programme, basket } of rows) {
-    const known = baskets.get(programme);
-    if (basket && known && !known.has(basket.toLowerCase())) known.set(basket.toLowerCase(), basket);
-  }
-  const lines = rows.map(({ line, code, programme, semester, basket }) => {
-    const program = named.get(programme);
-    const entry = listed.get(`${String(program?._id)} ${String(catalogue.get(code)?._id)}`);
-    return {
-      ...{ line, course: code, programme, programId: program?._id },
-      code: `${code} in ${programme}`,
-      from: entry ? { semester: entry.semester ?? null, basket: entry.basket ?? null } : null,
-      to: {
-        semester,
-        // No basket on the line leaves the one it has.
-        basket: basket ? (baskets.get(programme)?.get(basket.toLowerCase()) ?? null) : (entry?.basket ?? null),
-      },
-    };
-  });
-  const creates = viewer.permissions.has('courses.create');
-  const plain = (title: string) => title.toLowerCase().replace(/\s+/g, ' ');
-  const refused = wrongLines(rows, ({ code, title, credits, programme, semester }) => {
-    const course = catalogue.get(code);
-    const semesters = named.get(programme)?.durationSemesters ?? 0;
-    const outside = wrong(programme);
-    if (outside) return outside;
-    if (semester > semesters) return `${programme} takes ${semesters} semesters.`;
-    if (!course) return creates ? null : `${code} is not in the catalogue, and you cannot add courses to it.`;
-    if (course.status === 'archived') return `${code} is archived in the catalogue. Put it back there first.`;
-    if (plain(course.title) !== plain(title)) {
-      return `${code} is called ${course.title} in the catalogue. Write that, or change it there first.`;
+  const wrong: Wrong = {};
+  const fresh = batches.flatMap(({ box, programId, startYear, sections }) => {
+    const program = programs.find((one) => one._id.equals(programId));
+    if (!program?.durationSemesters) wrong[box] = ['Reload the page: this programme has changed.'];
+    if (
+      !program?.durationSemesters ||
+      intakes.some((i) => i.programId.equals(programId) && i.startYear === startYear)
+    ) {
+      return [];
     }
-    const kept = formatCredits(course.credits);
-    return kept === formatCredits(credits)
-      ? null
-      : `${code} has ${kept} credits in the catalogue. Write those, or change them there first.`;
+    const name = intakeName(program.code, startYear, program.durationSemesters);
+    return [{ programId: program._id, name, startYear, sections: sectionNames(sections) }];
   });
-  const tooMany = programs.flatMap(({ _id, code }) => {
-    const total =
-      (totals.find((row) => row._id.equals(_id))?.n ?? 0) +
-      lines.filter(({ programme, from }) => programme === code && !from).length;
-    const groups = baskets.get(code)?.size ?? 0;
-    return [
-      ...(total > MAX_CURRICULUM
-        ? [`${code} would list ${total} courses; a programme lists at most ${MAX_CURRICULUM}.`]
-        : []),
-      ...(groups > MAX_BASKETS
-        ? [`${code} would have ${groups} baskets; a programme has at most ${MAX_BASKETS}.`]
-        : []),
-    ].map((message) => ({ line: 0, message }));
-  });
-  const fresh = [...byCode(rows.toReversed()).values()].filter(({ code }) => !catalogue.has(code)).toReversed();
-  const newBaskets = programs.flatMap(({ _id, code, baskets: before }) => {
-    const names = [...(baskets.get(code)?.values() ?? [])].filter((name) => !before.some((b) => b.name === name));
-    return names.length > 0 ? [{ _id, code, names }] : [];
-  });
-  const message = await addLines(
+  return addAll(
     viewer,
     {
-      ...{ step: 'courses', words: ['course', 'courses'], errors: [...errors, ...refused, ...tooMany], lines },
-      more: {
-        catalogue: fresh.map(({ code }) => code),
-        baskets: newBaskets.map(({ code, names }) => ({ code, names })),
-      },
+      step: 'batches',
+      words: ['batch', 'batches'],
+      wrong,
+      here: batches.length - fresh.length,
+      added: fresh.map(({ name, sections }) => [name, ...sections].join(' ')),
     },
-    async (written, session) => {
-      // As saveCourse does: whoever does not run every course coordinates those they add.
-      const coordinatorId = can(viewer, 'courses.manage', {}) ? null : viewer.staffId;
-      const made = await Course.insertMany(
-        fresh.map(({ code, title, credits }) => ({ code, title, credits, status: 'active', coordinatorId })),
-        { session },
-      );
-      // Students choose from a basket that a line brings, until someone says otherwise.
-      for (const { _id, names } of newBaskets) {
-        await Program.updateOne(
-          { _id },
-          { $push: { baskets: { $each: names.map((name) => ({ name, scope: 'choice' })) } } },
-          { session },
+    (session) => Intake.insertMany(fresh, { session }),
+  );
+});
+
+// A term is told by its name; its short code is made from it (`termCode`).
+export const addTerms = action({ input: AddTerms, can: 'structure.manage' }, async ({ rows }, viewer) => {
+  requireWhole(viewer, 'add its terms');
+  await db();
+  // A university has a few terms a year.
+  const terms = await Term.find({}, { code: 1, name: 1, startsOn: 1, endsOn: 1 }).limit(1000).lean();
+  const { fresh, wrong, here } = newRows(rows, new Map(terms.map((term) => [plain(term.name), term])), {
+    by: 'name',
+    same: (row, there) => row.startsOn === istDayKey(there.startsOn) && row.endsOn === istDayKey(there.endsOn),
+    taken: (there) => `${there.name} is here already, with other days. Change it on its own, or write another name.`,
+  });
+  const taken = new Set(terms.map((term) => term.code));
+  const added = fresh.map((row) => {
+    const code = termCode(row.name, row.startsOn, taken);
+    taken.add(code);
+    return { ...row, code };
+  });
+  return addAll(viewer, { step: 'terms', words: ['term', 'terms'], wrong, added: codes(added), here }, (session) =>
+    Term.insertMany(
+      added.map(({ code, name, startsOn, endsOn }) => ({
+        code,
+        name,
+        academicYear: academicYearOf(startsOn),
+        startsOn: istDateToDate(startsOn),
+        endsOn: istDateToDate(endsOn),
+      })),
+      { session },
+    ),
+  );
+});
+
+// What one or several programmes teach in their semesters. A course the catalogue has keeps its title and credits; one
+// it does not have is made there, by whoever may.
+export const addCourses = action(
+  { input: AddCourses, can: 'structure.manage' },
+  async ({ programIds, group, rows: typed }, viewer) => {
+    await db();
+    const rows = typed.map((row) => ({ ...row, code: normalizeCode(row.code) }));
+    const mine = await scopeDepartments(viewer, 'structure.manage');
+    const [programs, courses] = await Promise.all([
+      Program.find(
+        { _id: { $in: programIds }, status: 'active', ...(mine && { departmentId: { $in: mine } }) },
+        { code: 1, durationSemesters: 1, baskets: 1, updatedAt: 1 },
+      ).lean(),
+      Course.find({ code: { $in: codes(rows) } }, { code: 1, title: 1, credits: 1, status: 1 }).lean(),
+    ]);
+    if (programs.length < programIds.length) {
+      throw new AppError('NOT_FOUND', 'One of these programmes is no longer in use. Reload the page.');
+    }
+    const catalogue = byCode(courses);
+    const inPrograms = { programId: { $in: programs.map((p) => p._id) } };
+    const [entries, totals] = await Promise.all([
+      CurriculumEntry.find(
+        { ...inPrograms, courseId: { $in: courses.map((c) => c._id) } },
+        { programId: 1, courseCode: 1, semester: 1, basket: 1 },
+      ).lean(),
+      CurriculumEntry.aggregate<{ _id: Types.ObjectId; n: number }>([
+        { $match: inPrograms },
+        { $group: { _id: '$programId', n: { $sum: 1 } } },
+      ]),
+    ]);
+    const creates = viewer.permissions.has('courses.create');
+    const wrong: Wrong = {};
+    const above = new Set<string>();
+    for (const { i, code, title, semester, theory, practice, project } of rows) {
+      const say = (box: string, words: string) => (wrong[`${box}_${i}`] ??= [words]);
+      const course = catalogue.get(code);
+      const written = [theory, practice, project].some((part) => part !== undefined);
+      if (above.has(code)) say('code', `${code} is on a row above already.`);
+      above.add(code);
+      if (course?.status === 'archived') say('code', `${code} is archived in the catalogue. Put it back there first.`);
+      else if (!course && !creates) say('code', `${code} is not in the catalogue, and you cannot add courses to it.`);
+      else if (!course && !title) say('title', `${code} is not in the catalogue yet, so write what it is called.`);
+      else if (course && title && plain(title) !== plain(course.title)) {
+        say('title', `${code} is ${course.title} in the catalogue. Leave this empty, or give the course another code.`);
+      }
+      if (!course && creates && !written) say('theory', 'Write how many it has, or 0 if it has none.');
+      if (
+        course &&
+        written &&
+        formatCredits(course.credits) !== formatCredits(creditsOf({ theory, practice, project }))
+      ) {
+        say(
+          'theory',
+          `${code} has ${formatCredits(course.credits)} in the catalogue. Leave the credits empty to keep that.`,
         );
       }
-      const ids = byCode([...courses, ...made]);
-      await CurriculumEntry.bulkWrite(
-        written.map(({ course, programId, to }) =>
-          upsert({ programId, courseId: ids.get(course)?._id }, { courseCode: course, ...to }),
-        ),
-        { session },
-      );
-    },
-  );
-  return { message };
+      for (const program of programs) {
+        const entry = entries.find((one) => one.courseCode === code && one.programId.equals(program._id));
+        const semesters = program.durationSemesters;
+        if (!semesters) {
+          say('semester', `Say first how many semesters ${program.code} takes, with Edit on its page.`);
+        } else if (semester > semesters) {
+          say('semester', `${program.code} takes ${semesters === 1 ? '1 semester' : `${semesters} semesters`}.`);
+        } else if (entry?.semester && entry.semester !== semester) {
+          say('semester', `${code} is in semester ${entry.semester} of ${program.code} already.`);
+        } else if (group && entry && (entry.basket ? plain(entry.basket) !== plain(group) : entry.semester)) {
+          const where = entry.basket ? `in ${entry.basket} of` : 'one that everyone takes in';
+          say('code', `${code} is ${where} ${program.code} already. Change it on the programme’s page first.`);
+        }
+      }
+    }
+    for (const { code, baskets } of programs) {
+      const there = baskets.find((one) => group && plain(one.name) === plain(group));
+      if (!there || there.scope === 'choice') continue;
+      // Only a basket that students choose from makes an elective of its courses.
+      wrong.group ??= [
+        there.scope === 'core'
+          ? `Everyone takes every course of ${there.name} in ${code}. Write another name, or none.`
+          : `Say first that students choose from ${there.name}, under Baskets of ${code}, or write another name.`,
+      ];
+    }
+    // A course listed without a semester gets it, with the basket if it is in none; one that has it stays as it is.
+    const listings = programs.map((program) => {
+      const listed = entries.filter((entry) => entry.programId.equals(program._id));
+      const basket = program.baskets.find((b) => group && plain(b.name) === plain(group))?.name ?? group ?? null;
+      const missing = rows.filter((row) => !listed.some((entry) => entry.courseCode === row.code && entry.semester));
+      return {
+        program,
+        basket,
+        missing,
+        newBasket: group !== undefined && missing.length > 0 && !program.baskets.some((b) => b.name === basket),
+        total:
+          (totals.find((row) => row._id.equals(program._id))?.n ?? 0) +
+          rows.filter((row) => !listed.some((entry) => entry.courseCode === row.code)).length,
+      };
+    });
+    const over = listings.find(({ total }) => total > MAX_CURRICULUM);
+    if (over) throw new AppError('VALIDATION', `${over.program.code} lists at most ${MAX_CURRICULUM} courses.`);
+    const crowded = listings.find(({ program, newBasket }) => newBasket && program.baskets.length >= MAX_BASKETS);
+    if (crowded) {
+      throw new AppError('VALIDATION', `${crowded.program.code} has ${MAX_BASKETS} baskets already.`, {
+        group: ['Write the name of one it has.'],
+      });
+    }
+    const added = rows.filter((row) => listings.some(({ missing }) => missing.includes(row)));
+    const fresh = rows.filter((row) => !catalogue.has(row.code));
+    return addAll(
+      viewer,
+      {
+        step: 'courses',
+        words: ['course', 'courses'],
+        wrong,
+        here: rows.length - added.length,
+        added: added.map(({ code, semester }) => `${code} in semester ${semester}`),
+        more: { programmes: codes(programs), catalogue: codes(fresh), ...(group && { basket: group }) },
+      },
+      async (session) => {
+        // As saveCourse does: whoever does not run every course coordinates those they add.
+        const coordinatorId = can(viewer, 'courses.manage', {}) ? null : viewer.staffId;
+        const made = await Course.insertMany(
+          fresh.map(({ code, title, ...parts }) => ({
+            code,
+            title,
+            credits: creditsOf(parts),
+            status: 'active',
+            coordinatorId,
+          })),
+          { session },
+        );
+        const ids = byCode([...courses, ...made]);
+        for (const { program, basket, missing, newBasket } of listings) {
+          if (newBasket) {
+            // As the programme was read: two people at once would each make the basket.
+            const { matchedCount } = await Program.updateOne(
+              { _id: program._id, updatedAt: program.updatedAt },
+              { $push: { baskets: { name: basket, scope: 'choice' } } },
+              { session },
+            );
+            if (matchedCount === 0) throw new AppError('CONFLICT', MEANWHILE);
+          }
+          await CurriculumEntry.bulkWrite(
+            missing.map(({ code, semester }) => ({
+              updateOne: {
+                // One that got a semester meanwhile is not found, and refused as it cannot be listed twice.
+                filter: { programId: program._id, courseId: ids.get(code)?._id, semester: null },
+                update: basket
+                  ? { $set: { semester, basket }, $setOnInsert: { courseCode: code } }
+                  : { $set: { semester }, $setOnInsert: { courseCode: code, basket } },
+                upsert: true,
+              },
+            })),
+            { session },
+          );
+        }
+      },
+    );
+  },
+);
+const creditsOf = ({
+  theory = 0,
+  practice = 0,
+  project = 0,
+}: {
+  theory?: number;
+  practice?: number;
+  project?: number;
+}) => ({
+  theory,
+  practice,
+  project,
 });

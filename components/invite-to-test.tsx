@@ -32,12 +32,19 @@ export function InviteToTest({
   const [people, setPeople] = useState<string[]>([]);
   const [sheet, setSheet] = useState<SheetFile | null>(null);
 
+  // The list is kept here, outside the window, which opens empty the next time.
+  const clear = () => {
+    setPeople([]);
+    setSheet(null);
+  };
   // What is still typed in the box goes too, and what is not an address stays out or is said by the action.
-  const send = (form: FormData) => {
+  const send = async (form: FormData) => {
     const typed = splitPeople(String(form.get(TYPED) ?? ''));
     const all = way === 'sheet' ? (sheet?.people ?? []) : [...people.filter((person) => !noteOf(person)), ...typed];
     form.set('emails', all.join('\n'));
-    return inviteToTest(form);
+    const sent = await inviteToTest(form);
+    if (sent.ok) clear();
+    return sent;
   };
   return (
     <Tabs value={way} onValueChange={setWay} className="contents">
@@ -51,6 +58,7 @@ export function InviteToTest({
         submitLabel="Send invitations"
         successMessage="Invitations are on their way."
         unsaved={people.length > 0 || sheet !== null}
+        onDiscard={clear}
       >
         <input type="hidden" name="assessmentId" value={assessmentId} />
         <input type="hidden" name="linkId" value={link.id} />

@@ -23,7 +23,7 @@ const MINUTE_MS = 60_000;
 
 async function getOffering(offeringId: string) {
   const offering = await Offering.findById(offeringId, { status: 1, category: 1, title: 1 }).lean();
-  if (!offering) throw new AppError('NOT_FOUND', 'Course offering not found.');
+  if (!offering) throw new AppError('NOT_FOUND', 'Course not found.');
   return offering;
 }
 

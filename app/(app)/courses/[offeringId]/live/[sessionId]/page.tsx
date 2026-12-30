@@ -415,7 +415,10 @@ function AttendanceList({
     >
       {/* Up to a hundred students a page: the list scrolls in its own box under its headings, so the page keeps its
           buttons in view (UX-22). */}
-      <div className="[&_thead_th]:bg-card [&_[data-slot=table-container]]:max-h-[55dvh] [&_[data-slot=table-container]]:overflow-y-auto [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-1">
+      <div
+        data-scroll-box
+        className="[&_thead_th]:bg-card [&_[data-slot=table-container]]:max-h-[55dvh] [&_[data-slot=table-container]]:overflow-y-auto [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-1"
+      >
         <DataTable
           columns={columns}
           rows={sheet.rows}

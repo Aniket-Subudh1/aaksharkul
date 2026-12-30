@@ -6,6 +6,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/
 import { Pagination, PaginationContent, PaginationItem } from '@/components/ui/pagination';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/cn';
+import { LAST_PAGE } from '@/lib/schemas/common';
 
 // `cards`: under 640 px each row is a card, a grid of two columns that its cells place themselves in by `className`.
 type Column<T> = { header: string; cell: (row: T) => ReactNode; className?: string };
@@ -132,7 +133,7 @@ export function PageNav({
   param?: string;
   className?: string;
 }) {
-  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const pages = Math.min(LAST_PAGE, Math.max(1, Math.ceil(total / pageSize)));
   const href = (target: number) => {
     const params = new URLSearchParams(query);
     params.set(param, String(target));

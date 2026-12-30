@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { connection } from 'next/server';
@@ -18,6 +17,7 @@ import { NewLink } from '@/components/new-link';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
 import { RunFields } from '@/components/run-fields';
+import { FactRow } from '@/components/section';
 import { SidePanel } from '@/components/side-panel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -242,13 +242,6 @@ function Stands({ run, today }: { run: RunRow; today: string }) {
   );
 }
 
-const Row = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="flex items-baseline justify-between gap-6 border-b py-3 last:border-b-0">
-    <dt className="text-muted-foreground shrink-0">{label}</dt>
-    <dd className="min-w-0 text-right font-medium tabular-nums">{children}</dd>
-  </div>
-);
-
 // One batch, read first. Someone at the front desk keeps a batch without opening its lessons, so they add its students
 // here and see here what came of a list.
 function BatchPanel({
@@ -313,20 +306,20 @@ function BatchPanel({
       </div>
       {listed && <LatestInvite invite={invite} />}
       <dl className="grid text-sm">
-        <Row label="Students">{n(run.students)}</Row>
-        <Row label="Teachers">{run.teachers.join(', ') || 'No teacher yet'}</Row>
-        {run.status === 'draft' && <Row label="Lessons">Not published yet</Row>}
-        <Row label="New students">
+        <FactRow label="Students">{n(run.students)}</FactRow>
+        <FactRow label="Teachers">{run.teachers.join(', ') || 'No teacher yet'}</FactRow>
+        {run.status === 'draft' && <FactRow label="Lessons">Not published yet</FactRow>}
+        <FactRow label="New students">
           {run.joining === 'open' ? 'Can join' : run.joining === 'full' ? 'No: it is full' : 'No: it has ended'}
-        </Row>
+        </FactRow>
         {invite && !listed && (
-          <Row label={invite.state === 'running' ? 'Adding a list' : 'Last list'}>
+          <FactRow label={invite.state === 'running' ? 'Adding a list' : 'Last list'}>
             {invite.state === 'running'
               ? `${n(invite.handled)} of ${n(invite.rows)} so far`
               : `${n(invite.added)} of ${n(invite.rows)} added`}
-          </Row>
+          </FactRow>
         )}
-        {run.sale === 'here' && <Row label="Selling">On the course page</Row>}
+        {run.sale === 'here' && <FactRow label="Selling">On the course page</FactRow>}
       </dl>
       {listed && invite.failed > 0 && (
         <section className="grid min-w-0 gap-3">

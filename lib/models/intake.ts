@@ -15,6 +15,8 @@ const intakeSchema = new Schema(
 
 tenantScoped(intakeSchema);
 intakeSchema.index({ programId: 1, startYear: 1 }, { unique: true });
+// A university's batches that study now, the latest to start first.
+intakeSchema.index({ workspaceId: 1, status: 1, startYear: -1, name: 1 });
 
 export type IntakeDoc = InferSchemaType<typeof intakeSchema>;
 export const Intake: Model<IntakeDoc> = mongoose.models.Intake ?? mongoose.model('Intake', intakeSchema);

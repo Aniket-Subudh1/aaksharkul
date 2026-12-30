@@ -98,7 +98,7 @@ async function Course({
                 }
                 icon={<PageIcon name="course" className="size-8" />}
                 title={`Edit ${course.code ?? course.title}`}
-                description="Offerings keep the credits they were created with; a change applies to new offerings."
+                description="A class keeps the credits it was made with; a change is for the classes made after it."
                 action={saveCourse}
                 submitLabel="Save changes"
                 successMessage="Course updated."
@@ -231,7 +231,7 @@ function SessionPlan({ course }: { course: CatalogCourse }) {
     <Section
       icon={<PageIcon name="session" className="size-8" />}
       title="Session plan"
-      description="The classes in order. A teacher fills an offering's calendar from it by choosing the first date and the weekdays."
+      description="The classes in order. A teacher fills a class's calendar from it by choosing the first date and the weekdays."
       action={
         course.canEdit && (
           <FormDialog
@@ -297,7 +297,7 @@ function Programmes({ course }: { course: CatalogCourse }) {
           {course.programmes.map((p) => (
             <li key={p.id} className="flex flex-wrap items-baseline justify-between gap-2">
               {course.linksProgrammes ? (
-                <Link href={`/admin/programs/${p.id}`} className="font-medium hover:underline">
+                <Link href={`/structure/programmes/${p.id}`} className="font-medium hover:underline">
                   {p.code} · {p.name}
                 </Link>
               ) : (

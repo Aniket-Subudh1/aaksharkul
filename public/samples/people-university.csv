@@ -1,4 +1,4 @@
-email,name,role,rollno,programme,batch,section,apaar,employeeid,department
-asha.rao@example.com,Asha Rao,Student,26CSE001,BTCSE,2026,A,123456789012,,
-,Ravi Kumar,Student,26CSE002,BTCSE,2026,A,,,
-meera.das@example.com,Meera Das,Teacher,,,,,,E101,CSE
+Role,Name,Roll number,Programme,Batch,Section,E-mail,APAAR id,Employee id,Department
+Student,Ravi Kumar,26CSE001,BTCSE,2026,A,,,,
+Student,Ishita Rao,26CSE002,BTCSE,2026,A,ishita.rao@example.com,123456789012,,
+Teacher,Asha Rao,,,,,asha.rao@example.com,,E101,CSE

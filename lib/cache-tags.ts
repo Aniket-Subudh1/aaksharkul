@@ -28,8 +28,9 @@ export const cacheTags = {
   market: () => 'store:market',
   // M20b: the questions a test asked, kept once (`papers`). A paper never changes, so nothing expires this.
   paper: (paperId: string) => `paper:${paperId}`,
-  // Nothing on a server carries this one. Every Server Action expires it (`lib/action.ts`) so that the browser of the
-  // person acting drops the page regions it holds; the cache handler does not pass it on to other processes.
+  // Every Server Action expires this one (`lib/action.ts`), for the person acting: their browser drops the page regions
+  // it holds, and the page that comes back with the answer reads anew who they are (`readViewer`). Nothing kept on a
+  // server carries it, so the cache handler does not pass it on to other processes.
   screens: (userId: string) => `${BROWSER_ONLY}${userId}`,
 };
 

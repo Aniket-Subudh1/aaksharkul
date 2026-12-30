@@ -337,9 +337,10 @@ label:has(
   }
 }
 
-/* A tick box or radio button is pressed by its whole line, 44 px high for a finger. */
+/* A tick box or radio button is pressed by its whole line, at least 44 by 44 px for a finger. */
 @media (pointer: coarse) {
   label:has(> :is(input[type='checkbox'], input[type='radio'], [role='checkbox'], [role='radio'], [role='switch'])) {
+    min-width: 2.75rem;
     min-height: 2.75rem;
     padding-block: 0.75rem;
   }

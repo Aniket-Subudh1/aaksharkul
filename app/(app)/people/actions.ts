@@ -1,7 +1,7 @@
 'use server';
 
-import { refresh } from 'next/cache';
-import mongoose, { type ClientSession } from 'mongoose';
+import { refresh, updateTag } from 'next/cache';
+import mongoose, { Types, type ClientSession } from 'mongoose';
 import { action } from '@/lib/action';
 import { writeAudit, writeAudits } from '@/lib/audit';
 import { peopleInScope, requireWhole } from '@/lib/auth/access';
@@ -12,6 +12,7 @@ import { requireModule, viewerHas } from '@/lib/auth/modules';
 import { verifyPassword } from '@/lib/auth/password';
 import type { Viewer } from '@/lib/auth/session';
 import { queueResetLink } from '@/lib/auth/tokens';
+import { cacheTags } from '@/lib/cache-tags';
 import { addBeside, putInPlace, takeOut, whatTheyHold } from '@/lib/data/handover';
 import { addMembersByEmail, countNew } from '@/lib/data/invitations';
 import { canTeach, makeMembers, presetRoles } from '@/lib/data/members';
@@ -32,21 +33,21 @@ import {
 } from '@/lib/data/people';
 import { giveIds, makeStudents, waitingForSlips, type GivenId } from '@/lib/data/student-ids';
 import { db, isDuplicateKey } from '@/lib/db';
-import { formatCsvErrors, parseMembersCsv } from '@/lib/domain/csv';
+import { formatCsvErrors, parseMembersCsv, type MemberImportRow } from '@/lib/domain/csv';
 import { activeOn, endOfDay, holdsSentence, lastDayOf, needsHeir } from '@/lib/domain/membership';
 import { detailsOf, differing, matchPeople, type PersonDetails, type Places } from '@/lib/domain/people-file';
 import { covers, grantsOf, type Holding } from '@/lib/domain/permissions';
-import { maskApaar, parseIdLines } from '@/lib/domain/student-id';
+import { cleanLoginId, maskApaar } from '@/lib/domain/student-id';
 import { istDayKey } from '@/lib/domain/time';
 import { AppError, csvRejected } from '@/lib/errors';
-import { formatDateTime, formatRupees } from '@/lib/format';
+import { formatDateTime, formatRupees, someOf } from '@/lib/format';
 import { Intake } from '@/lib/models/intake';
 import { Department } from '@/lib/models/department';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
-import { Role } from '@/lib/models/role';
+import { Role, type RoleDoc } from '@/lib/models/role';
 import { School } from '@/lib/models/school';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
@@ -56,9 +57,12 @@ import type { WorkspaceKind } from '@/lib/schemas/modules';
 import { PRESETS, type PresetKey } from '@/lib/schemas/permissions';
 import {
   AddMembersInput,
+  AddStaffInput,
+  AddStudentsInput,
   ChangeMemberDetailsInput,
   ChangeMemberRolesInput,
   ImportMembersInput,
+  IntakeRef,
   MakeIdsInput,
   MemberRef,
   PrintSlipsInput,
@@ -109,10 +113,10 @@ async function requireCovers(viewer: Viewer, needed: Holding, what: string): Pro
   }
 }
 
-// The roles of this workspace named, without the Owner's.
-async function rolesNamed(roleIds: string[]) {
+// The roles of this workspace named, without the Owner's. `missing`: what is said, and at which box, when one is gone.
+async function rolesNamed(roleIds: string[], missing: Record<string, string[]>) {
   const roles = await Role.find({ _id: { $in: roleIds } }, { name: 1, preset: 1, permissions: 1 }).lean();
-  if (roles.length !== new Set(roleIds).size) throw invalid({ 'roleIds[]': ['Choose roles of this workspace.'] });
+  if (roles.length !== new Set(roleIds).size) throw invalid(missing);
   if (roles.some((role) => role.preset === 'owner')) {
     throw new AppError('FORBIDDEN', 'The Owner role passes only when the owner hands the workspace over.');
   }
@@ -123,6 +127,15 @@ async function rolesNamed(roleIds: string[]) {
 // without one, they would oversee the whole workspace.
 const needsScope = (role: { preset?: PresetKey | null }) => Boolean(role.preset && PRESETS[role.preset].scope);
 const SCOPE_LATER = 'Add them with another role first, then give this one in Edit roles, where you choose its part.';
+
+// The one role people are added with.
+async function roleToGive(roleId: string) {
+  const gone = { roleId: ['Choose a role of this workspace.'] };
+  const [role] = await rolesNamed([roleId], gone);
+  if (!role) throw invalid(gone);
+  if (needsScope(role)) throw invalid({ roleId: [SCOPE_LATER] });
+  return role;
+}
 
 // Who is added belongs to the whole workspace, not to the part someone looks after (M23): that is the batch's own list.
 const ADDING = 'add people to all of it. Add students to one of your batches instead';
@@ -173,9 +186,7 @@ async function heirFor(
 export const addMembers = action({ input: AddMembersInput, can: 'members.manage' }, async (input, viewer) => {
   requireWhole(viewer, ADDING);
   await db();
-  const [role] = await rolesNamed([input.roleId]);
-  if (!role) throw invalid({ roleId: ['Choose a role of this workspace.'] });
-  if (needsScope(role)) throw invalid({ roleId: [SCOPE_LATER] });
+  const role = await roleToGive(input.roleId);
   await requireCovers(viewer, { permissions: grantsOf([role]), scope: WHOLE }, `the role ${role.name}`);
   const { added, invited, already } = await addMembersByEmail(viewer, input.emails, role._id);
   refresh();
@@ -200,18 +211,34 @@ function sheetOf(viewer: Viewer, slips: GivenId[]) {
 export type IdSheet = ReturnType<typeof sheetOf>['sheet'];
 
 // J2 step 5: students without an e-mail, who sign in with an ID and a PIN.
-export const makeIds = action({ input: MakeIdsInput, can: 'members.manage' }, async ({ names }, viewer) => {
+export const makeIds = action({ input: MakeIdsInput, can: 'members.manage' }, async ({ rows }, viewer) => {
   requireWhole(viewer, ADDING);
-  const parsed = parseIdLines(names);
-  if ('error' in parsed) throw invalid({ names: [parsed.error] });
   await db();
+  const wrong: Record<string, string[]> = {};
+  const people = rows.map(({ i, name, ownId: typed }) => {
+    // An ID has a digit, so that a list pasted with its columns the other way round makes no ID of a name.
+    const ownId = typed && /\d/.test(typed) ? cleanLoginId(typed) : null;
+    if (typed && !ownId) {
+      wrong[`ownId_${i}`] = ['Use 2 to 30 letters and digits, with at least one digit, like 21CS045.'];
+    }
+    return { i, name, ownId: ownId ?? undefined };
+  });
+  const held = await Membership.find(
+    { loginId: { $in: people.flatMap((one) => one.ownId ?? []) } },
+    { name: 1, loginId: 1 },
+  ).lean();
+  for (const { loginId, name } of held) {
+    const row = people.find((one) => one.ownId === loginId);
+    if (row) wrong[`ownId_${row.i}`] = [`${loginId} is already ${name}'s.`];
+  }
+  if (Object.keys(wrong).length > 0) throw invalid(wrong);
   const student = await Role.findOne({ preset: 'student' }, { preset: 1, permissions: 1 }).lean();
   if (!student) throw new AppError('INTERNAL', 'This workspace cannot take students right now.');
   await requireCovers(viewer, { permissions: grantsOf([student]), scope: WHOLE }, 'the role Student');
-  await countNew(viewer, 'ids-ws', parsed.rows.length);
+  await countNew(viewer, 'ids-ws', people.length);
   // A list refused as a whole (an ID someone has) is corrected and sent again, so it does not use up the day.
-  const slips = await makeStudents(parsed.rows, viewer.id).catch(async (error: unknown) => {
-    await tally('ids-ws', here(viewer).id, DAY, -parsed.rows.length);
+  const slips = await makeStudents(people, viewer.id).catch(async (error: unknown) => {
+    await tally('ids-ws', here(viewer).id, DAY, -people.length);
     throw error;
   });
   refresh();
@@ -286,9 +313,10 @@ export const printSlips = action({ input: PrintSlipsInput, can: 'members.reset' 
   });
   refresh();
   const more = total - slips.length;
+  const wait = more === 1 ? '1 more student waits' : `${more.toLocaleString('en-IN')} more students wait`;
   return {
     ...sheetOf(viewer, slips),
-    ...(more > 0 && { message: `The first ${slips.length}. ${counted(more)} more wait for their slips.` }),
+    ...(more > 0 && { message: `The first ${slips.length} slips. ${wait} for theirs.` }),
   };
 });
 
@@ -302,38 +330,19 @@ const replaced = (held: PersonDetails, changes: PersonDetails) =>
 // Whether these changes put a student in other classes (UNI-10): those of a batch and a section.
 const placedBy = (changes: PersonDetails) => 'intakeId' in changes || 'section' in changes;
 
-// J2 step 4: a CSV of people, their names and roles; nothing is saved until every row is right. M24 (UNI-01): with the
-// academic structure it also says where they belong, a student may have a roll number in place of an e-mail, and what it
-// says of those already here is put right. Their names and roles stay as they are, and no PIN is made: `printSlips`.
-export const importMembers = action({ input: ImportMembersInput, can: 'members.manage' }, async ({ file }, viewer) => {
-  requireWhole(viewer, ADDING);
-  const { kind } = here(viewer);
-  const structure = viewerHas(viewer, 'structure');
-  const { rows: read, errors, unread } = parseMembersCsv(await file.text(), { maxRows: IMPORT_ROWS[kind], structure });
-  if (read.length === 0) throw csvRejected(formatCsvErrors(errors));
-  await db();
-  const [roles, listed, known, places] = await Promise.all([
-    Role.find({}, { name: 1, preset: 1, permissions: 1 }).limit(40).lean(),
-    roleOptions(viewer.workspace?.modules ?? []),
-    peopleNamed(read),
-    structure ? placesNamed() : NO_PLACES,
-  ]);
-  const byName = new Map(roles.map((r) => [r.name.toLowerCase(), r]));
-  const student = roles.find((r) => r.preset === 'student');
-  const names = listed.filter((r) => r.preset !== 'owner').map((r) => r.name);
-  const rows = read.flatMap((row) => {
-    const role = row.role ? byName.get(row.role.toLowerCase()) : student;
-    if (!role || role.preset === 'owner') {
-      errors.push({ row: row.row, message: `'${row.role}' is not a role here. Roles: ${names.join(', ')}.` });
-      return [];
-    }
-    return [{ ...row, given: role, student: role.preset === 'student' }];
-  });
-  const { adding, changing, same, ...matched } = matchPeople(rows, known, places);
-  errors.push(...matched.errors);
-  for (const { row, role, given } of adding) {
-    if (needsScope(given)) errors.push({ row, message: `'${role}': ${SCOPE_LATER}` });
+// A person of a list, with the role they are given.
+type Coming = MemberImportRow & {
+  student: boolean;
+  given: Pick<RoleDoc, 'name' | 'preset' | 'permissions'> & { _id: Types.ObjectId };
+};
+
+// What a list of people means here (`matchPeople`), and everything that is wrong with it, by row.
+async function weigh(viewer: Viewer, rows: readonly Coming[], places: Places, above?: () => string) {
+  const { errors, adding, met } = matchPeople(rows, await peopleNamed(rows), places, above);
+  for (const { row, given } of adding) {
+    if (needsScope(given)) errors.push({ row, at: 'role', message: `'${given.name}': ${SCOPE_LATER}` });
   }
+  const changing = met.filter(({ details }) => Object.keys(details).length > 0);
   const beyond = await beyondViewer(
     viewer,
     changing.map(({ person }) => person),
@@ -341,15 +350,32 @@ export const importMembers = action({ input: ImportMembersInput, can: 'members.m
   for (const { row, person } of changing) {
     if (!beyond.has(person.userId)) continue;
     const who = person.userId === viewer.id ? 'Someone else has to change you.' : `You cannot change ${person.name}.`;
-    errors.push({ row, message: `${who} Leave this row out.` });
+    errors.push({ row: row.row, at: 'name', message: `${who} Leave this row out.` });
   }
-  if (errors.length > 0) throw csvRejected(formatCsvErrors(errors.toSorted((a, b) => a.row - b.row)));
+  return { errors, adding, changing, met };
+}
+type Weighed = Awaited<ReturnType<typeof weigh>>;
+
+// Everyone of a list comes in, and what it says of those already here is put right; when one cannot, nobody does. Says
+// what was done. A file leaves one line in the activity log, a list written on the page one a person.
+async function bringIn(
+  viewer: Viewer,
+  { adding, changing, met }: Pick<Weighed, 'adding' | 'changing' | 'met'>,
+  from: 'file' | 'page',
+): Promise<string> {
+  const same = met.length - changing.length;
   for (const role of new Set(adding.map((r) => r.given))) {
     await requireCovers(viewer, { permissions: grantsOf([role]), scope: WHOLE }, `the role ${role.name}`);
   }
   const withId = adding.filter((r) => r.loginId).length;
-  await countNew(viewer, 'invite-ws', adding.length - withId);
-  await countNew(viewer, 'ids-ws', withId);
+  const invited = adding.length - withId;
+  // A list refused as a whole is sent again, so it does not use up the day.
+  const uncount = (how: 'invite-ws' | 'ids-ws', people: number) => tally(how, here(viewer).id, DAY, -people);
+  await countNew(viewer, 'invite-ws', invited);
+  await countNew(viewer, 'ids-ws', withId).catch(async (error: unknown) => {
+    await uncount('invite-ws', invited);
+    throw error;
+  });
   const write = async (session: ClientSession) => {
     const made = await makeMembers(
       adding.map(({ given, ...person }) => ({ ...person, roleId: given._id })),
@@ -364,6 +390,20 @@ export const importMembers = action({ input: ImportMembersInput, can: 'members.m
         { session },
       );
     }
+    const summary = {
+      actorId: viewer.id,
+      action: 'member.import',
+      entity: 'workspace',
+      entityId: here(viewer).id,
+      after: { added: adding.length, changed: changing.length, already: same },
+    };
+    const each = made.map(({ id }, i) => ({
+      actorId: viewer.id,
+      action: 'member.add',
+      entity: 'user',
+      entityId: String(id),
+      after: { roleIds: [String(adding[i].given._id)], ...logged(adding[i].details) },
+    }));
     await writeAudits(
       [
         ...changing.map(({ person, details }) => ({
@@ -374,24 +414,17 @@ export const importMembers = action({ input: ImportMembersInput, can: 'members.m
           before: replaced(person, details),
           after: logged(details),
         })),
-        {
-          actorId: viewer.id,
-          action: 'member.import',
-          entity: 'workspace',
-          entityId: here(viewer).id,
-          after: { added: adding.length, changed: changing.length, already: same },
-        },
+        ...(from === 'file' ? [summary] : each),
       ],
       session,
     );
     return made;
   };
-  const made = await mongoose.connection.transaction(write).catch((error: unknown) => {
+  const made = await mongoose.connection.transaction(write).catch(async (error: unknown) => {
+    await Promise.all([uncount('invite-ws', invited), uncount('ids-ws', withId)]);
     if (!isDuplicateKey(error)) throw error;
-    throw new AppError(
-      'CONFLICT',
-      'Someone else added or changed one of these people just now. Import the file again.',
-    );
+    const again = from === 'file' ? 'Import the file again.' : 'Press the button again.';
+    throw new AppError('CONFLICT', `Someone else added or changed one of these people just now. ${again}`);
   });
   const byEmail = made.filter((_, i) => adding[i].email);
   await enqueueInvitations(
@@ -404,27 +437,181 @@ export const importMembers = action({ input: ImportMembersInput, can: 'members.m
   ];
   await queueSeats(placed, viewer.id);
   refresh();
-  const notes = [
-    withId > 0 && `${counted(withId)} without an e-mail: print their slips.`,
-    unread.length > 0 && `Not read: ${unread.join(', ')}.`,
-  ].filter(Boolean);
-  const said = addedMessage(adding.length, byEmail.filter((one) => !one.invited).length, same, changing.length);
-  return { message: [said, ...notes].join(' ') };
+  // The page that opens after a list written there has the button that prints them.
+  const print = from === 'file' ? 'choose their batch in the list to print their slips' : 'print their slips';
+  return [
+    addedMessage(adding.length, byEmail.filter((one) => !one.invited).length, same, changing.length),
+    withId > 0 && `${counted(withId)} without an e-mail: ${print}.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+// J2 step 4: a CSV of people, their names and roles; nothing is saved until every row is right. M24 (UNI-01): with the
+// academic structure it also says where they belong, a student may have a roll number in place of an e-mail, and what it
+// says of those already here is put right. Their names and roles stay as they are, and no PIN is made: `printSlips`.
+export const importMembers = action({ input: ImportMembersInput, can: 'members.manage' }, async ({ file }, viewer) => {
+  requireWhole(viewer, ADDING);
+  const { kind } = here(viewer);
+  const structure = viewerHas(viewer, 'structure');
+  const { rows: read, errors, unread } = parseMembersCsv(await file.text(), { maxRows: IMPORT_ROWS[kind], structure });
+  if (read.length === 0) throw csvRejected(formatCsvErrors(errors));
+  await db();
+  const [roles, listed, places] = await Promise.all([
+    Role.find({}, { name: 1, preset: 1, permissions: 1 }).limit(40).lean(),
+    roleOptions(viewer.workspace?.modules ?? []),
+    structure ? placesNamed() : NO_PLACES,
+  ]);
+  const byName = new Map(roles.map((r) => [r.name.toLowerCase(), r]));
+  const student = roles.find((r) => r.preset === 'student');
+  const names = listed.filter((r) => r.preset !== 'owner').map((r) => r.name);
+  const rows = read.flatMap((row) => {
+    const role = row.role ? byName.get(row.role.toLowerCase()) : student;
+    if (!role || role.preset === 'owner') {
+      errors.push({ row: row.row, message: `'${row.role}' is not a role here. Roles: ${names.join(', ')}.` });
+      return [];
+    }
+    return [{ ...row, given: role, student: role.preset === 'student' }];
+  });
+  const weighed = await weigh(viewer, rows, places);
+  errors.push(...weighed.errors);
+  // Whoever has a batch sits in its classes, so someone else's e-mail on a student's row must not give a teacher one.
+  for (const { row, person, details } of weighed.changing) {
+    if (!details.intakeId || person.roleIds.some((id) => student?._id.equals(id))) continue;
+    const check = `Check the ${row.email ? 'e-mail' : 'roll number'}, or give them the role Student first.`;
+    errors.push({ row: row.row, message: `${person.name} is here already, and not as a student. ${check}` });
+  }
+  for (const { row, student: studies, details } of weighed.adding) {
+    if (details.intakeId && !studies) {
+      errors.push({ row, message: 'Only a student has a batch. Leave it empty, or give the role Student.' });
+    }
+  }
+  if (errors.length > 0) throw csvRejected(formatCsvErrors(errors.toSorted((a, b) => a.row - b.row)));
+  const said = await bringIn(viewer, weighed, 'file');
+  // Roles stay as they are. Whoever their row gives another is named, so that nobody counts on it.
+  const kept = weighed.met.filter(
+    ({ row, person }) => row.role && !person.roleIds.some((id) => id.equals(row.given._id)),
+  );
+  const how =
+    kept.length === 1
+      ? 'keeps the role they have: change it on their own page.'
+      : 'keep the roles they have: change those on their own pages.';
+  const batches = new Set(weighed.adding.flatMap((r) => (r.loginId ? [r.details.intakeId] : [])));
+  const [batch] = batches;
+  return {
+    message: [
+      said,
+      kept.length > 0 && `${someOf(kept.map(({ person }) => person.name))} ${how}`,
+      unread.length > 0 && `Not read: ${unread.join(', ')}.`,
+    ]
+      .filter(Boolean)
+      .join(' '),
+    ...(batch && batches.size === 1 && { next: `/people?batch=${batch}` }),
+  };
 });
 
+// --- M24 (UNI-01): people written on the page, a row each ---
+
+// How many students each section of a batch has, for whoever adds the next ones.
+export const countSections = action(
+  { input: IntakeRef, can: 'members.manage', module: 'structure' },
+  async ({ intakeId }, viewer): Promise<Record<string, number>> => {
+    requireWhole(viewer, ADDING);
+    await db();
+    const rows = await Membership.aggregate<{ _id: string | null; n: number }>([
+      { $match: { intakeId: new Types.ObjectId(intakeId), ...activeOn(new Date()) } },
+      { $group: { _id: '$section', n: { $sum: 1 } } },
+    ]);
+    return Object.fromEntries(rows.map(({ _id, n }) => [_id ?? '', n]));
+  },
+);
+
+// Adding renames, moves and renumbers nobody and gives nobody here another role: someone who is here with another role or
+// other details is named, and changed on their own page. What was missing of them is filled in. Each row goes by the
+// number of its boxes, which is not the one the window shows, so nothing said here has it.
+async function addWritten(viewer: Viewer, rows: readonly Coming[], places: Places): Promise<string> {
+  const { errors, ...meant } = await weigh(viewer, rows, places, () => 'on a row above already');
+  const roles = await Role.find({}, { name: 1 }).limit(40).lean();
+  for (const { row, person, details } of meant.met) {
+    const held = Object.entries(detailsOf(person)).filter(([, value]) => value);
+    if (!person.roleIds.some((id) => id.equals(row.given._id))) {
+      const as = roles.filter((role) => person.roleIds.some((id) => id.equals(role._id))).map((role) => role.name);
+      const message = `${person.name} is here already, as ${as.join(', ')}. Change their roles on their own page.`;
+      errors.push({ row: row.row, at: row.email ? 'email' : 'rollNo', message });
+    } else if (held.some(([detail]) => detail in details)) {
+      const message = `${person.name} is here already, with other details. Change them on their own page.`;
+      errors.push({ row: row.row, at: 'name', message });
+    }
+  }
+  if (errors.length > 0) {
+    const wrong: Record<string, string[]> = {};
+    for (const { row, at, message } of errors) (wrong[`${at}_${row}`] ??= []).push(message);
+    throw new AppError('VALIDATION', 'Nobody is added yet. Put the marked rows right first.', wrong);
+  }
+  return bringIn(viewer, meant, 'page');
+}
+
+// The students of one section. They are found in their batch next, where their slips are printed.
+export const addStudents = action(
+  { input: AddStudentsInput, can: 'members.manage', module: 'structure' },
+  async ({ intakeId, section, rows }, viewer) => {
+    requireWhole(viewer, ADDING);
+    await db();
+    const [intake, role, places] = await Promise.all([
+      Intake.findOne({ _id: intakeId, status: 'active' }, { programId: 1, startYear: 1, sections: 1 }).lean(),
+      Role.findOne({ preset: 'student' }, { name: 1, preset: 1, permissions: 1 }).lean(),
+      placesNamed(),
+    ]);
+    const programme = places.programs.find((one) => intake?.programId.equals(one.id))?.code;
+    if (!intake || !role || !programme) throw invalid({ intakeId: ['Choose the batch again.'] });
+    if (intake.sections.length > 0 && !(section && intake.sections.includes(section))) {
+      throw invalid({ section: ['Choose their section.'] });
+    }
+    const where = { programme, batch: String(intake.startYear), ...(intake.sections.length > 0 && { section }) };
+    const message = await addWritten(
+      viewer,
+      rows.map(({ i, ...row }) => ({ ...row, ...where, row: i, role: '', student: true, given: role })),
+      places,
+    );
+    const next = new URLSearchParams({ batch: intakeId, ...(intake.sections.length > 0 && section && { section }) });
+    return { message, next: `/people?${next}` };
+  },
+);
+
+// Those who teach or work here, by e-mail.
+export const addStaff = action(
+  { input: AddStaffInput, can: 'members.manage', module: 'structure' },
+  async ({ roleId, departmentId, rows }, viewer) => {
+    requireWhole(viewer, ADDING);
+    await db();
+    const [role, places] = await Promise.all([roleToGive(roleId), placesNamed()]);
+    const department = places.departments.find((one) => one.id === departmentId)?.code;
+    if (departmentId && !department) throw invalid({ departmentId: ['Choose the department again.'] });
+    const student = role.preset === 'student';
+    const message = await addWritten(
+      viewer,
+      rows.map(({ i, ...row }) => ({ ...row, department, row: i, role: '', student, given: role })),
+      places,
+    );
+    return { message, next: `/people?role=${roleId}` };
+  },
+);
+
 // J5: a person's roles, and for a Dean or a Head of department the schools or departments they are limited to. M23 (J5):
-// anyone else may be limited to batches; while the workspace runs none, a limit already there stays.
+// anyone else may be limited to batches, but not to a university's classes; where that is not asked, a limit already there
+// stays, but for an Admin, who has none.
 export const changeMemberRoles = action(
   { input: ChangeMemberRolesInput, can: 'members.manage' },
   async (input, viewer) => {
     await db();
     const member = await changeable(viewer, input.memberId);
-    const roles = await rolesNamed(input['roleIds[]']);
+    const roles = await rolesNamed(input['roleIds[]'], { 'roleIds[]': ['Choose roles of this workspace.'] });
     const presets = new Set(roles.flatMap((r) => (r.preset ? [r.preset] : [])));
+    const byBatch = viewerHas(viewer, 'batches') && !viewerHas(viewer, 'structure');
     const scope = {
       schoolIds: presets.has('dean') ? input['schoolIds[]'] : [],
       departmentIds: presets.has('hod') ? input['departmentIds[]'] : [],
-      batchIds: viewerHas(viewer, 'batches') ? input['batchIds[]'] : member.scope.batchIds.map(String),
+      batchIds: byBatch ? input['batchIds[]'] : presets.has('admin') ? [] : member.scope.batchIds.map(String),
     };
     if (presets.has('admin') && scope.batchIds.length > 0) {
       throw invalid({
@@ -443,7 +630,7 @@ export const changeMemberRoles = action(
     if (schools !== scope.schoolIds.length || departments !== scope.departmentIds.length) {
       throw invalid({ 'roleIds[]': ['Choose schools and departments of this workspace.'] });
     }
-    if (viewerHas(viewer, 'batches') && batches !== new Set(scope.batchIds).size) {
+    if (byBatch && batches !== new Set(scope.batchIds).size) {
       throw invalid({ 'batchIds[]': ['Choose batches of this workspace.'] });
     }
     await requireCovers(viewer, { permissions: grantsOf(roles), scope }, 'these roles');
@@ -473,12 +660,14 @@ export const changeMemberRoles = action(
         session,
       );
     });
+    // Classes made for their section after their last day left them out.
+    if (input.lastDay !== lastDay && viewerHas(viewer, 'structure')) await queueSeats([input.memberId], viewer.id);
     refresh();
   },
 );
 
-// J5: what the workspace keeps about a person; each identifier is one person's here. M24: a batch says the programme, and
-// the activity log has what was there before.
+// J5: what the workspace keeps about a person; each identifier is one person's here. M24: a batch says the programme,
+// which stays when neither is told, as no window asks for it; the activity log has what was there before.
 export const changeMemberDetails = action(
   { input: ChangeMemberDetailsInput, can: 'members.manage' },
   async ({ memberId, ...details }, viewer) => {
@@ -519,7 +708,8 @@ export const changeMemberDetails = action(
       });
     }
     const held = detailsOf(stored);
-    const changes = differing(held, detailsOf({ ...details, programId: intake?.programId ?? programId }));
+    const programme = intake?.programId ?? programId ?? stored.programId;
+    const changes = differing(held, detailsOf({ ...details, programId: programme }));
     if (Object.keys(changes).length === 0) return;
     try {
       await mongoose.connection.transaction(async (session) => {
@@ -591,15 +781,20 @@ export const removeMember = action({ input: RemoveMemberInput, can: 'members.man
     );
   }
   const heir = await heirFor(member, input, 'removed');
+  const active = { studentId: memberId, status: 'active' as const };
+  const left = await Enrollment.distinct('offeringId', active);
   await mongoose.connection.transaction(async (session) => {
     await Membership.deleteOne({ _id: member._id }, { session });
     if (heir) await putInPlace(memberId, heir.heirId, session);
     await takeOut(memberId, session);
+    // What put them in a class is taken off with them where it was their section, so that `seatStudents` puts them back
+    // if they are added again. Out of any other class they stay.
     await Enrollment.updateMany(
-      { studentId: memberId, status: 'active' },
-      { $set: { status: 'dropped' } },
+      { ...active, source: 'section' },
+      { $set: { status: 'dropped' }, $unset: { source: 1 } },
       { session },
     );
+    await Enrollment.updateMany(active, { $set: { status: 'dropped' } }, { session });
     await writeAudit(
       {
         actorId: viewer.id,
@@ -613,6 +808,7 @@ export const removeMember = action({ input: RemoveMemberInput, can: 'members.man
     );
   });
   await queueTakenOut({ userIds: [memberId] });
+  for (const offeringId of left) updateTag(cacheTags.classroom(String(offeringId)));
   refresh();
 });
 

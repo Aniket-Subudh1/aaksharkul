@@ -1,13 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
 import { z } from 'zod';
 import { choose } from './choose';
-import { SCHOOL, signedInPage } from './sign-in';
+import { signedInPage } from './sign-in';
 import { said } from './said';
 
 // M19 T8 (J2, J3, J4, J5): the admin of Demo University adds a teacher, who accepts and makes a test; writes a role of the
 // school's own; gives it to them in place of Teacher, with a last day, and they see only what it allows; then removes
 // them, and another teacher has the test.
 const MAILPIT = 'http://localhost:8025';
+// A school without a university's batches gives its students their IDs and PINs as it adds them.
+const SHOP = 'http://asha-physics-classes.localhost:3100';
 const MessageList = z.object({
   messages: z.array(z.object({ ID: z.string(), Subject: z.string(), To: z.array(z.object({ Address: z.string() })) })),
 });
@@ -59,21 +61,36 @@ test('an admin adds a teacher, writes a role, gives it to them and removes them'
   await expect(admin.getByText('demo-university.localhost:3100')).toBeVisible();
   await expect(admin.getByText('Only people you add')).toBeVisible();
 
-  // J2: one e-mail, one role.
+  // J2: a row each, for a role and a department. What is wrong with an address is said under its row as the box is left,
+  // and goes as it is put right.
   await admin.getByRole('button', { name: 'Add people' }).click();
   const add = admin.getByRole('dialog', { name: 'Add people' });
-  const box = add.getByLabel('E-mail address');
-  await box.fill('someone@example');
-  await box.press('Enter');
-  await expect(add.getByText('Not a full e-mail address.', { exact: false })).toBeVisible();
-  await add.getByRole('button', { name: 'Remove someone@example' }).click();
-  // What is still typed goes with the list.
-  await box.fill(email);
-  await choose(add, 'Role', 'Teacher');
+  await add.getByRole('radio', { name: 'Teachers and staff' }).check();
+  await choose(add, 'What they do here', 'Teacher');
+  await choose(add, 'Department', 'No department');
+  const first = add.getByRole('group', { name: 'Person 1' });
+  await first.getByLabel('Name', { exact: true }).fill(`K. Rao ${run}`);
+  await first.getByLabel('E-mail').fill('new.teacher@');
+  await first.getByLabel('E-mail').press('Tab');
+  const wrong = first.getByText('Write the full e-mail address, like name@example.com.');
+  await expect(wrong).toBeVisible();
+  await first.getByLabel('E-mail').fill(email);
+  await expect(wrong).toBeHidden();
   await add.getByRole('button', { name: 'Add people' }).click();
   await said(add, '1 person added.');
-  const invited = await openPerson(admin, email, `new.teacher.${run}`);
+  const invited = await openPerson(admin, email, `K. Rao ${run}`);
   await expect(invited.getByText('Invited')).toBeVisible();
+
+  // What did not work is said, though the panel it was pressed in was closed before the answer came.
+  await admin.route(/\/people\?/, async (route) => {
+    if (route.request().method() === 'GET') return route.continue();
+    await expect(invited).toBeHidden();
+    await route.abort();
+  });
+  await invited.getByRole('button', { name: 'Send password reset link' }).click();
+  await admin.keyboard.press('Escape');
+  await said(invited, /^No answer came back\./);
+  await admin.unroute(/\/people\?/);
 
   // J3: they accept, giving their name and a password.
   const person = await (await browser.newContext()).newPage();
@@ -143,26 +160,35 @@ test('an admin adds a teacher, writes a role, gives it to them and removes them'
   await expect(heir.getByRole('link', { name: `Waves ${run}` })).toBeVisible();
 });
 
-test('a student without an e-mail signs in with the slip the admin prints, and with a new one after that', async ({
+test('a student without an e-mail signs in with the slip the owner prints, and with a new one after that', async ({
   browser,
 }) => {
   const run = String(Date.now()).slice(-6);
-  const admin = await signedInPage(browser, 'admin@seed.example.test');
-  await admin.goto('/people');
-  await admin.getByRole('button', { name: 'Add people' }).click();
-  const add = admin.getByRole('dialog', { name: 'Add people' });
+  const owner = await signedInPage(browser, 'seller@seed.example.test');
+  await owner.goto('/people');
+  await owner.getByRole('button', { name: 'Add people' }).click();
+  const add = owner.getByRole('dialog', { name: 'Add people' });
   await add.getByRole('radio', { name: 'With an ID and a PIN I give them' }).click();
-  await add.getByLabel('Names').fill(`${run}-a, Tara ${run}\nUma ${run}`);
+  const tara = add.getByRole('group', { name: 'Student 1' });
+  await tara.getByLabel('Name', { exact: true }).fill(`Tara ${run}`);
+  await tara.getByLabel('Their own ID').fill(`${run}-a`);
+  await add.getByRole('group', { name: 'Student 2' }).getByLabel('Name', { exact: true }).fill(`Uma ${run}`);
+  // A look at the other way of signing in takes nothing away, and says what would.
+  await add.getByRole('radio', { name: 'With their e-mail and a code' }).click();
+  await expect(
+    add.getByText(/^Adding by e-mail closes this window, and the students you wrote are lost/),
+  ).toBeVisible();
+  await add.getByRole('radio', { name: 'With an ID and a PIN I give them' }).click();
   await add.getByRole('button', { name: 'Make IDs and PINs' }).click();
   await said(add, '2 people added. Print their slips now.');
-  await expect(admin).toHaveURL(/\/people\/sheet$/);
-  const slip = admin.getByRole('listitem').filter({ hasText: `Tara ${run}` });
+  await expect(owner).toHaveURL(/\/people\/sheet$/);
+  const slip = owner.getByRole('listitem').filter({ hasText: `Tara ${run}` });
   const pinOf = async () => (await slip.getByText(/^\d{3} \d{3}$/).textContent()) ?? '';
   await expect(slip.getByText(`${run}-A`)).toBeVisible();
   const first = await pinOf();
 
   const signIn = async (pin: string) => {
-    const page = await (await browser.newContext({ baseURL: SCHOOL })).newPage();
+    const page = await (await browser.newContext({ baseURL: SHOP })).newPage();
     await page.goto('/login?id');
     await page.getByLabel('ID', { exact: true }).fill(`${run}-a`);
     await page.getByLabel('PIN', { exact: true }).fill(pin);
@@ -170,26 +196,26 @@ test('a student without an e-mail signs in with the slip the admin prints, and w
     return page;
   };
   const student = await signIn(first);
-  await expect(student).toHaveURL(`${SCHOOL}/home`);
+  await expect(student).toHaveURL(`${SHOP}/home`);
 
   // The PINs are nowhere else: a reload has none to show.
-  await admin.reload();
-  await expect(admin.getByText('These PINs were shown once.')).toHaveCount(1);
+  await owner.reload();
+  await expect(owner.getByText('These PINs were shown once.')).toHaveCount(1);
   await expect(slip).toHaveCount(0);
 
   // J5: a lost slip. The old PIN and whoever is in with it are out.
-  const panel = await openPerson(admin, `${run}-A`, `Tara ${run}`);
+  const panel = await openPerson(owner, `${run}-A`, `Tara ${run}`);
   await panel.getByRole('button', { name: 'Give a new PIN' }).click();
-  await admin
+  await owner
     .getByRole('alertdialog', { name: `Give Tara ${run} a new PIN?` })
     .getByRole('button', { name: 'Give a new PIN' })
     .click();
-  await expect(admin).toHaveURL(/\/people\/sheet$/);
+  await expect(owner).toHaveURL(/\/people\/sheet$/);
   const second = await pinOf();
   await student.reload();
   await expect(student).toHaveURL(/\/login/);
   const again = await signIn(second);
-  await expect(again).toHaveURL(`${SCHOOL}/home`);
+  await expect(again).toHaveURL(`${SHOP}/home`);
 
   // J16: she gets an e-mail of her own, and adds it with the code sent there.
   const email = `tara.${run}@example.local`;
@@ -207,11 +233,11 @@ test('a student without an e-mail signs in with the slip the admin prints, and w
 
   // WSP-17: or the school writes to an address they were given, and nothing changes before it is confirmed there.
   const uma = `uma.${run}@example.local`;
-  await admin.goto(`/people?q=Uma+${run}`);
-  await admin.getByRole('link', { name: `Uma ${run}` }).click();
-  const hers = admin.getByRole('dialog', { name: `Uma ${run}`, exact: true });
+  await owner.goto(`/people?q=Uma+${run}`);
+  await owner.getByRole('link', { name: `Uma ${run}` }).click();
+  const hers = owner.getByRole('dialog', { name: `Uma ${run}`, exact: true });
   await hers.getByRole('button', { name: 'Add an e-mail' }).click();
-  const move = admin.getByRole('dialog', { name: `Add an e-mail for Uma ${run}` });
+  const move = owner.getByRole('dialog', { name: `Add an e-mail for Uma ${run}` });
   await move.getByLabel('New e-mail').fill(uma);
   await move.getByRole('button', { name: 'Send the e-mail' }).click();
   await expect(move).toBeHidden();
@@ -222,7 +248,7 @@ test('a student without an e-mail signs in with the slip the admin prints, and w
   await expect(phone.getByRole('heading', { name: 'Use this e-mail from now on?' })).toBeVisible();
   await phone.getByRole('button', { name: 'Use this e-mail' }).click();
   await expect(phone.getByText(`Done. Sign in with ${uma} from now on.`)).toBeVisible();
-  await admin.reload();
+  await owner.reload();
   await expect(hers.getByText('Asked to confirm')).toHaveCount(0);
   await expect(hers.getByText(uma)).toBeVisible();
 });

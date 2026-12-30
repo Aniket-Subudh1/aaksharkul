@@ -202,7 +202,7 @@ export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
   batches: { ...none, menu: ['/batches'] },
   // Syllabus and Course plan come from a university's course records (M20 §19 Q2).
   structure: {
-    menu: ['/catalog', '/admin', '/admin/departments', '/admin/programs', '/admin/terms', '/admin/offerings'],
+    menu: ['/catalog', '/structure', '/classes'],
     tabs: ['syllabus', 'plan'],
     settings: ['attendanceRule'],
     jobs: ['termClasses', 'seatStudents'],

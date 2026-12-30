@@ -107,7 +107,7 @@ describe('adding people (J2)', () => {
       fieldErrors: { roleId: [expect.stringMatching(/then give this one in Edit roles/)] },
     });
     expect(await importMembers(form({ file: csv(`email,role\n${who},Head of department\n`) }))).toMatchObject({
-      fieldErrors: { file: [expect.stringMatching(/^Row 1: 'Head of department': /)] },
+      fieldErrors: { file: [expect.stringMatching(/^Row 2: 'Head of department': /)] },
     });
     expect(await User.exists({ email: who })).toBeNull();
   });
@@ -167,7 +167,7 @@ describe('importing people (J2 step 4)', () => {
       await importMembers(form({ file: csv(`email,role\n${good},Student\nx@example.test,tacher\n`) })),
     ).toMatchObject({
       code: 'VALIDATION',
-      fieldErrors: { file: [expect.stringMatching(/^Row 2: 'tacher' is not a role here\. Roles: Admin, /)] },
+      fieldErrors: { file: [expect.stringMatching(/^Row 3: 'tacher' is not a role here\. Roles: Admin, /)] },
     });
     expect(await User.exists({ email: good })).toBeNull();
   });

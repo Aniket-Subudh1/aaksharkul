@@ -89,23 +89,33 @@ export function action<S extends z.ZodType, R>(
       if (config.can !== 'account' && config.can !== 'member' && !viewer.permissions.has(config.can)) {
         return { ok: false, code: 'FORBIDDEN', message: 'You do not have access to this action.' };
       }
-      // M18: a browser keeps the pre-loadable regions it has loaded for up to a minute, and `refresh()` does
-      // not replace them. Expiring a tag from a Server Action makes the browser drop everything it holds, so whoever
-      // acts sees the result at once on every page. Before the work, because an action may end in a redirect.
-      if (!fromMobileApi.getStore()) {
-        updateTag(cacheTags.screens(viewer.id));
-        // T7b: a session on a workspace's address lasts from the last action, renewed at most once a day.
-        if (viewer.learner) await renewAddressSession(Date.now());
-      }
-      return validated(config.input, raw, (input) =>
-        workspace
-          ? withWorkspace(workspace.id, () => run(input, viewer), {
-              userId: viewer.id,
-              ...(viewer.entry && { entryId: viewer.entry.id }),
-            })
-          : run(input, viewer),
-      );
+      const work = () =>
+        validated(config.input, raw, (input) =>
+          workspace
+            ? withWorkspace(workspace.id, () => run(input, viewer), {
+                userId: viewer.id,
+                ...(viewer.entry && { entryId: viewer.entry.id }),
+              })
+            : run(input, viewer),
+        );
+      if (fromMobileApi.getStore()) return work();
+      // T7b: a session on a workspace's address lasts from the last action, renewed at most once a day.
+      if (viewer.learner) await renewAddressSession(Date.now());
+      return seenAtOnce(viewer, work);
     });
+}
+
+// M18: a browser keeps the pre-loadable regions it has loaded for up to a minute, and `refresh()` does not replace them.
+// Expiring a tag from a Server Action makes the browser drop everything it holds, so whoever acts sees the result at once
+// on every page. M24: it is also the tag of the read of who acts (`readViewer`), so the page that comes back with the
+// answer shows the workspace and their roles as the work left them. After the work, which may make that read once more
+// before it writes; also where it ends in a redirect, which is thrown.
+async function seenAtOnce<T>(viewer: Viewer, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } finally {
+    updateTag(cacheTags.screens(viewer.id));
+  }
 }
 
 // T9 (WSP-09): the superadmin's console. It runs in no workspace of its own: each action names the one it changes
@@ -121,8 +131,7 @@ export function platformAction<S extends z.ZodType, R>(
       if (!viewer.platformRoles.includes('superadmin')) {
         return { ok: false, code: 'FORBIDDEN', message: 'You do not have access to this action.' };
       }
-      updateTag(cacheTags.screens(viewer.id));
-      return validated(input, raw, (parsed) => run(parsed, viewer));
+      return seenAtOnce(viewer, () => validated(input, raw, (parsed) => run(parsed, viewer)));
     });
 }
 

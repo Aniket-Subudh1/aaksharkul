@@ -15,6 +15,7 @@ import {
   formatTime,
   formatWindow,
   initials,
+  someOf,
   statusTone,
 } from './format';
 
@@ -83,6 +84,18 @@ describe('formatting', () => {
     [3900, '1 h 5 min'],
   ])('prints %d seconds as %s', (seconds, text) => {
     expect(formatDuration(seconds)).toBe(text);
+  });
+});
+
+describe('someOf (M24)', () => {
+  it.each([
+    [['BTCSE 2026–30'], 'BTCSE 2026–30'],
+    [['A', 'B'], 'A and B'],
+    [['A', 'B', 'C'], 'A, B and C'],
+    [['A', 'B', 'C', 'D'], 'A, B, C and 1 more'],
+    [Array.from({ length: 1_204 }, (_, i) => `N${i}`), 'N0, N1, N2 and 1,201 more'],
+  ])('names the first of many within a sentence: %#', (names, words) => {
+    expect(someOf(names)).toBe(words);
   });
 });
 

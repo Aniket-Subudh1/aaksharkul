@@ -3,7 +3,7 @@ import type { EngagementBand, EngagementSignal, EngagementTrend } from '@/lib/sc
 import type { RUBRICS } from '@/lib/domain/evaluation';
 import { roundHalfUp } from '@/lib/domain/round';
 import type { RubricComponent, TheoryPart, Trend } from '@/lib/schemas/marks';
-import type { OFFERING_STATUSES, OfferingNeed } from '@/lib/schemas/structure';
+import type { ClassState, OFFERING_STATUSES } from '@/lib/schemas/structure';
 
 const IST = 'Asia/Kolkata';
 const dateFormat = new Intl.DateTimeFormat('en-IN', { timeZone: IST, day: 'numeric', month: 'short', year: 'numeric' });
@@ -107,7 +107,6 @@ type Tone = 'success' | 'warning' | 'danger' | 'secondary' | 'outline';
 
 const TONE: Record<string, Tone> = {
   active: 'success',
-  current: 'success',
   invited: 'warning',
   draft: 'secondary',
   upcoming: 'secondary',
@@ -152,6 +151,14 @@ export function statusTone(status: string): Tone {
 // A stored word as a label: `to_grade` → "To grade".
 export function wordLabel(word: string): string {
   return (word.charAt(0).toUpperCase() + word.slice(1)).replaceAll('_', ' ');
+}
+
+const listFormat = new Intl.ListFormat('en-IN', { type: 'conjunction' });
+
+// "BTCSE 2026–30, BTECE 2026–30, BTME 2026–30 and 4 more": the first of what may be many names, within a sentence.
+export function someOf(names: readonly string[], most = 3): string {
+  const more = names.length - most;
+  return listFormat.format([...names.slice(0, most), ...(more > 0 ? [`${more.toLocaleString('en-IN')} more`] : [])]);
 }
 
 // Up to two letters for an avatar: "Asha Mohanty" → "AM".
@@ -231,14 +238,20 @@ export function formatDuration(seconds: number): string {
   return minutes % 60 === 0 ? `${minutes / 60} h` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
-// Said to everyone who reads a course's outcomes or syllabus but may not change them (CRS-07, Q-27).
 // A course run's status as a teacher and a student read it.
 export const COURSE_STATUS: Record<(typeof OFFERING_STATUSES)[number], string> = {
   draft: 'Draft',
   active: 'Published',
   completed: 'Finished',
 };
+// The same for a university's class, which whoever runs the term opens and closes.
+export const CLASS_STATUS: Record<(typeof OFFERING_STATUSES)[number], string> = {
+  draft: 'Not open yet',
+  active: 'Open',
+  completed: 'Closed',
+};
 
+// Said to everyone who reads a course's outcomes or syllabus but may not change them (CRS-07, Q-27).
 export const keptBy = (coordinator: { name: string } | null) =>
   coordinator
     ? `Kept by ${coordinator.name}, the course coordinator.`
@@ -274,12 +287,13 @@ export const TREND_LABEL: Record<Trend, string> = {
 
 // M10: engagement's bands, signals and trend.
 export const BAND_LABEL: Record<EngagementBand, string> = { high: 'High', medium: 'Medium', low: 'Low' };
-export const NEED_LABEL: Record<OfferingNeed, string> = {
-  draft: 'Still a draft',
+export const CLASS_STATE: Record<ClassState, string> = {
   no_teacher: 'No teacher',
+  draft: 'Not open yet',
   no_students: 'No students',
   no_plan: 'No course plan',
   ready: 'Ready',
+  closed: 'Closed',
 };
 export const SIGNAL_LABEL: Record<EngagementSignal, string> = {
   attendance: 'Live attendance',

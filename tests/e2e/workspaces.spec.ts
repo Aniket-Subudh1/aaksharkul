@@ -19,7 +19,7 @@ test('a teacher switches workspace; a tab left in the other one says so and its 
   await page.goto('/meetings?new=meeting');
   const dialog = page.getByRole('dialog', { name: 'New meeting' });
   await dialog.getByLabel('Title').fill('Left open');
-  await dialog.getByLabel('Date').fill('2027-01-15');
+  await dialog.getByLabel('Date').fill(new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10));
 
   const second = await context.newPage();
   await second.goto('/home');

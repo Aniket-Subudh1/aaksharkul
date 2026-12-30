@@ -14,7 +14,7 @@ test('a teacher drops a student from their side panel and adds them back by roll
   await page.getByLabel('Search courses', { exact: true }).press('Enter');
   await page.getByRole('link', { name: COURSE }).click();
   await page.getByRole('tab', { name: 'People' }).click();
-  await expect(page.getByRole('link', { name: 'Upload CSV' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Upload a list' })).toBeVisible();
 
   // The search finds one student by roll number.
   await page.getByLabel('Search students').fill('2501CSE020');

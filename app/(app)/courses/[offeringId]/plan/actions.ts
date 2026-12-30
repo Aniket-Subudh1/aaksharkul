@@ -40,7 +40,7 @@ const SORT = { date: 1, _id: 1 } as const;
 
 async function requireOwnCos(offeringId: string, coIds: string[]) {
   const offering = await Offering.findById(offeringId, { courseId: 1 }).lean();
-  if (!offering) throw new AppError('NOT_FOUND', 'Course offering not found.');
+  if (!offering) throw new AppError('NOT_FOUND', 'Course not found.');
   if (coIds.length === 0) return;
   const course = await Course.findById(offering.courseId, { 'cos._id': 1 }).lean();
   const known = new Set(course?.cos.map((co) => String(co._id)) ?? []);
@@ -124,7 +124,7 @@ export const fillCalendarFromCourse = action(
     await requireTeach(viewer, offeringId);
     await db();
     const offering = await Offering.findById(offeringId, { courseId: 1, 'calendar._id': 1 }).lean();
-    if (!offering) throw new AppError('NOT_FOUND', 'Course offering not found.');
+    if (!offering) throw new AppError('NOT_FOUND', 'Course not found.');
     const course = await Course.findById(offering.courseId, { sessionPlan: 1 }).lean();
     const plan = course?.sessionPlan.slice(0, MAX_ROWS) ?? [];
     if (plan.length === 0) throw new AppError('VALIDATION', 'This course has no session plan yet.');
@@ -151,7 +151,7 @@ export const publishPlan = action(
     await requireTeach(viewer, offeringId);
     await db();
     const offering = await Offering.findById(offeringId, { title: 1, plan: 1, 'calendar._id': 1 }).lean();
-    if (!offering) throw new AppError('NOT_FOUND', 'Course offering not found.');
+    if (!offering) throw new AppError('NOT_FOUND', 'Course not found.');
     if (!offering.plan.doc) throw new AppError('VALIDATION', 'Write and save the course plan first (step 1).');
     if (offering.calendar.length === 0) {
       throw new AppError('VALIDATION', 'Add at least one session to the calendar first (step 2).');

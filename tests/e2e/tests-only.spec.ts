@@ -194,8 +194,8 @@ test('a workspace for courses alone has no Tests, and its courses keep their qui
   };
   await uses('Only courses');
   try {
+    // The page and the menu beside it say so at once.
     await expect(owner.getByText('Only courses', { exact: true })).toBeVisible();
-    await owner.goto('/home');
     await expect(menu(owner).getByRole('link', { name: 'My courses', exact: true })).toBeVisible();
     await expect(menu(owner).getByRole('link', { name: 'Tests', exact: true })).toHaveCount(0);
 

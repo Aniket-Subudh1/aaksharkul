@@ -1,11 +1,12 @@
 import 'server-only';
 import { cache } from 'react';
-import { cacheLife } from 'next/cache';
+import { cacheLife, cacheTag } from 'next/cache';
 import { cookies, headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { getIronSession, type SessionOptions } from 'iron-session';
 import { isValidObjectId, type Types } from 'mongoose';
 import { openWorkspaceAt, requestHost } from '@/lib/auth/host';
+import { cacheTags } from '@/lib/cache-tags';
 import { db } from '@/lib/db';
 import { sessionCookie } from '@/lib/domain/hosts';
 import { accessOf, activeOn } from '@/lib/domain/membership';
@@ -214,12 +215,15 @@ export async function signOut(): Promise<void> {
 // M18: the session read has a lifetime in the browser only, as the bundled guide to authentication
 // with Cache Components sets out. The server stores nothing and reads the cookie and the user again on every request,
 // so a disabled user or a raised session version is refused at once; what the lifetime allows is for a browser to load
-// a page ahead of a click and to show again, for five minutes, a screen it already has.
+// a page ahead of a click and to show again, for five minutes, a screen it already has. Within one request Next reads it
+// once: the tag, which every action expires when its work is done (`lib/action.ts`), has the page that comes back with
+// the answer read it again, so the menu shows a name or a module as that action left it.
 async function readViewer(): Promise<Viewer | null> {
   'use cache: private';
   cacheLife({ stale: 300 });
   const [s, place] = await Promise.all([session(), requestHost()]);
   if (s.uid && s.sv !== undefined) {
+    cacheTag(cacheTags.screens(s.uid));
     // T7b: a session counts only on the host it was made for, and one of an address only while young enough.
     if (!place) return null;
     if (place.kind.at === 'main') return s.h ? null : loadViewer(s.uid, s.sv, { ws: s.ws, entry: s.entry });

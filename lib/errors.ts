@@ -34,5 +34,11 @@ export const TAB_WORKSPACE = '$ws';
 
 // A rejected CSV: nothing was written, and `rows` are the "Row N: …" lines shown next to the file field.
 export function csvRejected(rows: string[]): AppError {
-  return new AppError('VALIDATION', 'Nothing was saved. Fix the rows below and upload the file again.', { file: rows });
+  return new AppError(
+    'VALIDATION',
+    'Nothing was saved. Fix the rows below in your file, save it, and choose it here again.',
+    {
+      file: rows,
+    },
+  );
 }

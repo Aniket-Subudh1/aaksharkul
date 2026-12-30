@@ -11,6 +11,7 @@ import { notify } from '@/lib/data/notify';
 import { db } from '@/lib/db';
 import { checkEndSemRow, formatCsvErrors, parseEndSemCsv } from '@/lib/domain/csv';
 import { externalMaxima } from '@/lib/domain/grades';
+import { eitherWay, holderOf } from '@/lib/domain/student-id';
 import { AppError, csvRejected } from '@/lib/errors';
 import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
@@ -111,7 +112,7 @@ export const unlockOffering = action(
   async ({ offeringId, reason }, viewer) => {
     await db();
     const offering = await Offering.findById(offeringId, { lockedAt: 1, courseId: 1 }).lean();
-    if (!offering) throw new AppError('NOT_FOUND', 'Course offering not found.');
+    if (!offering) throw new AppError('NOT_FOUND', 'Course not found.');
     if (!offering.lockedAt) throw new AppError('CONFLICT', 'This course is not locked.');
     if (await GradeSheet.exists({ 'rows.offeringId': offering._id, status: 'published' })) {
       throw new AppError('CONFLICT', 'Published grade sheets include this course. Unpublish them first.');
@@ -183,7 +184,7 @@ export const importEndSem = action(
     const { rows } = parsed;
 
     const [students, courses, offerings] = await Promise.all([
-      Membership.find({ rollNo: { $in: [...new Set(rows.map((r) => r.rollNo))] } }, { userId: 1, rollNo: 1 })
+      Membership.find({ rollNo: { $in: eitherWay(rows.map((r) => r.rollNo)) } }, { userId: 1, rollNo: 1 })
         .lean()
         .then((members) => members.map((m) => ({ _id: m.userId, rollNo: m.rollNo }))),
       Course.find({ code: { $in: [...new Set(rows.map((r) => r.courseCode))] } }, { code: 1 }).lean(),
@@ -192,7 +193,7 @@ export const importEndSem = action(
         { courseId: 1, credits: 1, evaluation: 1 },
       ).lean(),
     ]);
-    const studentOf = new Map(students.map((s) => [s.rollNo, s._id]));
+    const studentOf = new Map(students.flatMap((s) => (s.rollNo ? [[s.rollNo, s._id] as const] : [])));
     const courseOf = new Map(courses.map((c) => [c.code, c._id]));
     // Each offering with the external maxima of its own policy copy.
     const offeringOf = new Map(
@@ -236,7 +237,7 @@ export const importEndSem = action(
         fail(`This row is for term ${row.termCode}; this page is for ${term.code}.`);
         continue;
       }
-      const studentId = studentOf.get(row.rollNo);
+      const studentId = holderOf(studentOf, row.rollNo);
       const courseId = courseOf.get(row.courseCode);
       if (!studentId) {
         fail(`No student has the roll number ${row.rollNo}.`);
@@ -251,7 +252,7 @@ export const importEndSem = action(
         fail(
           matches.length === 0
             ? `${row.rollNo} is not enrolled in ${row.courseCode} in ${intake.name} this term.`
-            : `${row.rollNo} is enrolled in two offerings of ${row.courseCode}. Drop one first.`,
+            : `${row.rollNo} is in two classes of ${row.courseCode}. Take them out of one first.`,
         );
         continue;
       }

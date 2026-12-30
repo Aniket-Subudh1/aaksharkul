@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
   ArrowDownIcon,
@@ -10,6 +10,8 @@ import {
   CircleNotchIcon,
   DotsThreeVerticalIcon,
 } from '@phosphor-icons/react';
+import { messageOf } from '@/components/action-form';
+import { returnFocus } from '@/components/confirm-submit';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,7 +30,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { bodyOf, useUndo, type Undo } from '@/components/toaster';
+import { bodyOf, useSaid, useUndo, type Undo } from '@/components/toaster';
 import { cn } from '@/lib/cn';
 import type { ActionResult } from '@/lib/errors';
 
@@ -94,17 +96,39 @@ export function RowMenu({
   lead?: Lead;
 }) {
   const showUndo = useUndo();
+  const say = useSaid();
+  const menu = useRef<HTMLButtonElement>(null);
   const [asking, setAsking] = useState<Running | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The menu gives the cursor back to its button as it closes, and that is off by then: it is given back once the action
+  // is done. A question gives it back by itself.
+  const owed = useRef(false);
+  useEffect(() => {
+    if (busy || !owed.current) return;
+    owed.current = false;
+    returnFocus(menu.current);
+  }, [busy]);
+  // The row may go with what was done to it, and the cursor with the row: it goes on from the panel or the page's title.
+  const acted = useRef(false);
+  useEffect(
+    () => () => {
+      if (acted.current) setTimeout(() => returnFocus(null));
+    },
+    [],
+  );
 
   async function run(item: Running) {
+    owed.current = !item.confirm;
+    acted.current = true;
     setBusy(true);
     const result = await item.action(bodyOf(item.fields));
     setBusy(false);
     setAsking(null);
-    if (!result.ok) setError(result.message);
-    else if (item.undo) showUndo(item.undo);
+    if (!result.ok) return setError(result.message);
+    if (item.undo) return showUndo(item.undo);
+    const did = messageOf(result.data);
+    if (did) say(did);
   }
 
   return (
@@ -127,6 +151,7 @@ export function RowMenu({
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button
+            ref={menu}
             variant="ghost"
             size="icon-sm"
             aria-label={`Actions for ${label}`}
@@ -136,7 +161,7 @@ export function RowMenu({
             {busy ? <CircleNotchIcon className="animate-spin" /> : <DotsThreeVerticalIcon weight="bold" />}
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-64 rounded-md">
+        <DropdownMenuContent align="end" collisionPadding={8} className="w-64 rounded-md">
           {items
             .flatMap((item): RowMenuItem[] => (item.kind === 'moves' ? (move ? moves(move) : []) : [item]))
             .map((item, i) => {
@@ -181,7 +206,12 @@ export function RowMenu({
           setError(null);
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            returnFocus(menu.current);
+          }}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>{error ? 'That did not work' : asking?.confirm?.title}</AlertDialogTitle>
             <AlertDialogDescription>{error ?? asking?.confirm?.message}</AlertDialogDescription>

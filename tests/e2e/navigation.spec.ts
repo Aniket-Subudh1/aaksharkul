@@ -1,11 +1,14 @@
 import { instant } from '@next/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { said } from './said';
 import { idOf, signInWithId, typePassword } from './sign-in';
 
 // M18. Two things are held here. A pre-loadable page is in the browser before the click: inside
 // `instant()` nothing that must come from the server after the click can show, so what is asserted there was loaded
 // ahead of it, when the pointer rested on the link. And a click between pages shows no skeleton: it keeps the current
-// screen until the next is ready.// The class every seeded student is in.
+// screen until the next is ready.
+
+// The class every seeded student is in.
 const ETHICS = 'DEMO1014 · Gender, Human Rights and Ethics · 2026-ODD · A';
 
 // M19 T7b: a student signs in at the school's address.
@@ -31,11 +34,11 @@ async function restOn(page: Page, name: string) {
 
 test('an admin list is ready at the click once the pointer has rested on its link', async ({ page }) => {
   await signIn(page, 'admin@seed.example.test');
-  const link = await restOn(page, 'Departments');
+  const link = await restOn(page, 'Academic structure');
   await instant(page, async () => {
     await link.click();
-    await page.waitForURL((url) => url.pathname === '/admin/departments');
-    await expect(page.getByRole('heading', { level: 1, name: 'Departments' })).toBeVisible();
+    await page.waitForURL((url) => url.pathname === '/structure');
+    await expect(page.getByRole('heading', { level: 1, name: 'Academic structure' })).toBeVisible();
     await expect(page.getByText('Computer Science and Engineering').first()).toBeVisible();
   });
 });
@@ -92,7 +95,8 @@ test('New test opens and closes without the server, and a save does not wait', a
   expect(asked).toEqual([]);
 
   await page.getByRole('link', { name: 'New test' }).click();
-  await dialog.getByLabel('Title').fill(`Speed ${Date.now()}`);
+  const title = `Speed ${Date.now()}`;
+  await dialog.getByLabel('Title').fill(title);
   const pressed = Date.now();
   await dialog.getByRole('button', { name: 'Create and add questions' }).click();
   await expect(dialog).toBeHidden();
@@ -107,4 +111,87 @@ test('New test opens and closes without the server, and a save does not wait', a
   await page.waitForLoadState('networkidle');
   expect(asked.filter((line) => line === 'POST /tests')).toHaveLength(1);
   expect(asked.filter((line) => line === 'GET /tests')).toEqual([]);
+
+  // A row's question gives the cursor back to the row's menu.
+  await page.goto(`/tests?q=${encodeURIComponent(title)}`);
+  const menu = page.getByRole('button', { name: `Actions for ${title}` });
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(menu).toBeFocused();
+});
+
+// UX-08 and UX-14 together: Back closes a window, but asks first once something is written in it. What is written also
+// outlives a save that got no answer.
+test('Back and a lost connection leave what was written in a window', async ({ page, context }) => {
+  await signIn(page, 'admin@seed.example.test');
+  await page.goto('/structure/terms');
+  const dialog = page.getByRole('dialog', { name: 'Add terms' });
+  const question = page.getByRole('alertdialog', { name: 'Discard your changes?' });
+  const name = dialog.getByRole('group', { name: 'Term 1', exact: true }).getByLabel('Name', { exact: true });
+  await page.getByRole('link', { name: 'Add terms' }).click();
+  await name.click();
+  await name.fill('Summer term');
+  for (let press = 0; press < 2; press++) {
+    await page.goBack();
+    await expect(question).toBeVisible();
+    await expect(page).toHaveURL(/[?&]new=terms/);
+  }
+  await question.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(name).toHaveValue('Summer term');
+
+  const send = dialog.getByRole('button', { name: 'Add terms' });
+  await send.click();
+  await expect(dialog.getByText('First day: Choose a day.')).toBeVisible();
+  await dialog.getByLabel('First day').first().fill('2031-05-01');
+  await dialog.getByLabel('Last day').first().fill('2031-06-30');
+  await context.setOffline(true);
+  await send.click();
+  await expect(dialog.getByText(/^No answer came back\./)).toBeInViewport();
+  await expect(name).toHaveValue('Summer term');
+  await context.setOffline(false);
+
+  await page.goBack();
+  await question.getByRole('button', { name: 'Discard' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/\/structure\/terms$/);
+  await page.getByRole('link', { name: 'Add terms' }).click();
+  await expect(name).toHaveValue(/^(Odd|Even) semester \d{4}$/);
+});
+
+test('the superadmin’s console says what a window did, clear of the next window’s buttons', async ({ page }) => {
+  await page.goto('/login');
+  await typePassword(page, 'platform@seed.example.test');
+  await page.waitForURL(/\/platform$/);
+  await page.goto('/platform/workspaces');
+  const run = Date.now();
+  const open = page.getByRole('button', { name: 'New workspace' });
+  const dialog = page.getByRole('dialog', { name: 'New workspace' });
+  await open.click();
+  await dialog.getByLabel('Name', { exact: true }).fill(`Quiet School ${run}`);
+  await dialog.getByLabel('Owner’s e-mail').fill(`owner.${run}@example.local`);
+  await dialog.getByRole('button', { name: 'Create workspace' }).click();
+  const words = `Quiet School ${run} is ready. owner.${run}@example.local was invited as its owner.`;
+  await said(dialog, words);
+  await open.click();
+  await expect(dialog).toBeVisible();
+  const note = page.getByRole('region', { name: /^Notifications/ }).getByText(words);
+  expect((await note.boundingBox())?.y).toBeLessThan(100);
+});
+
+test('the box for a file says which it takes, and why one cannot be read', async ({ page }) => {
+  await signIn(page, 'admin@seed.example.test');
+  await page.goto('/people');
+  await page.getByRole('button', { name: 'Import from a file' }).click();
+  const file = page.getByRole('dialog', { name: 'Import from a file' }).getByLabel('Your file');
+  await expect(file).toHaveAccessibleName(/Excel \(\.xlsx\) or \.csv, up to/);
+  await file.setInputFiles({
+    name: 'people.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: Buffer.from('not a sheet'),
+  });
+  await expect(file).toHaveJSProperty(
+    'validationMessage',
+    'This file could not be read. Open it, save it again as .xlsx, and choose it once more.',
+  );
 });

@@ -25,6 +25,7 @@ import { Enrollment } from '@/lib/models/enrollment';
 import { GradeSheet } from '@/lib/models/grade-sheet';
 import { InternalMark } from '@/lib/models/internal-mark';
 import { Notification } from '@/lib/models/notification';
+import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { RubricMark } from '@/lib/models/rubric-mark';
 import { SyncRun } from '@/lib/models/sync-run';
@@ -293,7 +294,7 @@ describe('the exam section’s file (T4, T5, AC-M08-02, AC-M08-03)', () => {
     const wrong = [...filled, `R9999,Nobody,${code},${w.term.code},,,,,40,`];
     const rejected = await importEndSem(form({ ...w.ids, file: csvFile(wrong.join('\n')) }));
     expect(rejected).toMatchObject({ code: 'VALIDATION' });
-    expect(!rejected.ok && rejected.fieldErrors?.file).toEqual(['Row 4: No student has the roll number R9999.']);
+    expect(!rejected.ok && rejected.fieldErrors?.file).toEqual(['Row 5: No student has the roll number R9999.']);
     expect(await EndSemMark.countDocuments({ offeringId: id })).toBe(0);
     const extra = [
       ...filled.slice(0, 2),
@@ -301,7 +302,7 @@ describe('the exam section’s file (T4, T5, AC-M08-02, AC-M08-03)', () => {
     ];
     const lacking = await importEndSem(form({ ...w.ids, file: csvFile(extra.join('\n')) }));
     expect(!lacking.ok && lacking.fieldErrors?.file).toEqual([
-      `Row 2: projectexternal has a mark, but ${code} has no project.`,
+      `Row 3: projectexternal has a mark, but ${code} has no project.`,
     ]);
     expect(
       await SyncRun.findOne({ kind: 'exam_pull_csv', intakeId: w.intake._id, status: 'failed' })
@@ -309,10 +310,12 @@ describe('the exam section’s file (T4, T5, AC-M08-02, AC-M08-03)', () => {
         .lean(),
     ).toMatchObject({
       stats: { rows: 4, applied: 0, failed: 1 },
-      failures: [{ row: 4, key: `R9999 · ${code}`, message: 'No student has the roll number R9999.' }],
+      failures: [{ row: 5, key: `R9999 · ${code}`, message: 'No student has the roll number R9999.' }],
     });
 
-    expect(await importEndSem(form({ ...w.ids, file: csvFile(filled.join('\n')) }))).toMatchObject({
+    // The first student's number in small letters.
+    const small = filled.map((line, i) => (i === 1 ? line.replace(/^[^,]*/, (rollNo) => rollNo.toLowerCase()) : line));
+    expect(await importEndSem(form({ ...w.ids, file: csvFile(small.join('\n')) }))).toMatchObject({
       ok: true,
       data: { rows: 3 },
     });
@@ -322,6 +325,32 @@ describe('the exam section’s file (T4, T5, AC-M08-02, AC-M08-03)', () => {
     expect(await AuditLog.findOne({ action: 'endsem.imported', entityId: w.ids.intakeId }).lean()).toMatchObject({
       after: { rows: 3 },
     });
+  });
+});
+
+describe('two students whose numbers differ in their letters alone', () => {
+  it('writes each one’s marks on whoever has the number as the file has it', async () => {
+    const w = await world();
+    const { offering, id } = await course(w, c(0, 2, 0));
+    const [small] = w.students;
+    const number = small.rollNo ?? '';
+    const typed = number.toLowerCase();
+    await Membership.updateOne({ userId: small._id }, { rollNo: typed });
+    const big = await makeUser({ presets: ['student'], rollNo: number, intakeId: w.intake._id });
+    await enroll(offering._id, big._id, 'active');
+    await Promise.all([...w.students, big].map((one) => rubric(offering._id, one._id, FULL)));
+    await signInAs(w.admin);
+    await lockOffering(form({ offeringId: id }));
+    const [head, ...lines] = (await (await exported(w)).text()).split('\r\n');
+    const file = (of: string, marks: number) => {
+      const line = lines.find((one) => one.startsWith(`${of},`))?.replace(/,,,,$/, `,,,${marks},`);
+      return form({ ...w.ids, file: csvFile([head, line].join('\n')) });
+    };
+    expect(await importEndSem(file(typed, 41))).toMatchObject({ ok: true, data: { rows: 1 } });
+    expect(await importEndSem(file(number, 32))).toMatchObject({ ok: true, data: { rows: 1 } });
+    const marks = async (studentId: Types.ObjectId) =>
+      (await EndSemMark.findOne({ offeringId: id, studentId }).lean())?.externals.map((one) => one.marks);
+    expect([await marks(small._id), await marks(big._id)]).toEqual([[41], [32]]);
   });
 });
 

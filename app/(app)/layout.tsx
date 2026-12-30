@@ -181,7 +181,7 @@ async function menuOf(viewer: Viewer | null): Promise<Menu> {
   const items: [string, boolean][] = [
     ['/home', true],
     ['/courses', true],
-    // M23: a university's classes are made and kept in Course offerings.
+    // M23: a university's classes are made and kept a term at a time, under Classes.
     [
       '/batches',
       !modules.includes('structure') &&
@@ -193,11 +193,8 @@ async function menuOf(viewer: Viewer | null): Promise<Menu> {
     ['/results', facts.learns],
     ['/purchases', facts.learns || viewer.permissions.size === 0],
     ['/reports', has('reports.view')],
-    ['/admin', has('structure.manage')],
-    ['/admin/departments', has('structure.manage')],
-    ['/admin/programs', has('structure.manage')],
-    ['/admin/terms', has('structure.manage')],
-    ['/admin/offerings', has('courses.manage')],
+    ['/structure', has('structure.manage')],
+    ['/classes', has('courses.manage') || has('courses.view')],
     ['/admin/exams', has('evaluation.manage')],
     // For whoever keeps the settings too, it is the last section of Settings (M20 Q1).
     ['/admin/audit', has('audit.view') && !has('workspace.settings')],

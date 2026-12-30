@@ -17,6 +17,7 @@ import { ActionForm, Field, FieldErrors } from '@/components/action-form';
 import { FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
 import { EngagementMark } from '@/components/engagement-mark';
+import { FileDrop } from '@/components/file-drop';
 import { FilterForm } from '@/components/filter-form';
 import { FormDialog } from '@/components/form-dialog';
 import { InviteRows, LatestInvite } from '@/components/latest-invite';
@@ -28,7 +29,6 @@ import { SidePanel } from '@/components/side-panel';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { keeps } from '@/lib/auth/access';
 import { viewerHas } from '@/lib/auth/modules';
@@ -167,7 +167,7 @@ async function People({
           {canTeach && structure && (
             <Button asChild variant="outline" className="pointer-coarse:h-11">
               <Link href={at({ new: 'csv' })} scroll={false}>
-                <FileArrowUpIcon /> <span className="max-sm:sr-only">Upload CSV</span>
+                <FileArrowUpIcon /> <span className="max-sm:sr-only">Upload a list</span>
               </Link>
             </Button>
           )}
@@ -678,7 +678,7 @@ function CsvDialog({ offeringId }: { offeringId: string }) {
       openParam="csv"
       icon={<PageIcon name="imports" className="size-8" />}
       title="Upload a list of changes"
-      description="A CSV with the columns rollNo and action (add or drop). If any row is wrong, nothing is changed and every wrong row is listed."
+      description="A file with two columns: Roll number, and Action (add or drop). If any row is wrong, nothing is changed and every wrong row is listed."
       action={changeEnrollments}
       submitLabel="Apply changes"
       successMessage="Enrolment updated."
@@ -686,11 +686,11 @@ function CsvDialog({ offeringId }: { offeringId: string }) {
       <input type="hidden" name="offeringId" value={offeringId} />
       <Button asChild variant="outline" size="sm" className="w-fit">
         <a href="/samples/enrolment-changes.csv" download>
-          <DownloadSimpleIcon /> Download sample CSV
+          <DownloadSimpleIcon /> Download a sample
         </a>
       </Button>
-      <Field name="file" label="CSV file">
-        <Input name="file" type="file" accept=".csv,text/csv" required />
+      <Field name="file" label="Your file">
+        <FileDrop name="file" />
       </Field>
       <FieldErrors name="offeringId" />
     </FormDialog>

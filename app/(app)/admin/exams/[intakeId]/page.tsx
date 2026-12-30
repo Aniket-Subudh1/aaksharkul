@@ -18,6 +18,7 @@ import { ActionForm, Field } from '@/components/action-form';
 import { AutoRefresh } from '@/components/auto-refresh';
 import { FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
+import { FileDrop } from '@/components/file-drop';
 import { FilterForm } from '@/components/filter-form';
 import { FormDialog } from '@/components/form-dialog';
 import { PageHeader } from '@/components/page-header';
@@ -25,7 +26,6 @@ import { PageIcon } from '@/components/page-icon';
 import { Section } from '@/components/section';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { Textarea } from '@/components/ui/textarea';
 import { requireModule } from '@/lib/auth/modules';
@@ -457,7 +457,7 @@ function UploadDialog({ view, main }: { view: ExamIntake; main: boolean }) {
         label="The exam section’s file"
         hint="Each external column holds a mark, AB for absent, or nothing where the course has no such part. The other columns are not read."
       >
-        <Input name="file" type="file" accept=".csv,text/csv" required />
+        <FileDrop name="file" />
       </Field>
       <Button asChild variant="outline" size="sm" className="w-fit">
         <a href="/samples/exam-marks.csv" download>

@@ -13,36 +13,48 @@ import { db } from '@/lib/db';
 import { AppError } from '@/lib/errors';
 import { formatCredits } from '@/lib/domain/catalog';
 import { activeOn } from '@/lib/domain/membership';
-import { semesterAt } from '@/lib/domain/setup';
+import { semesterAt, termStatus } from '@/lib/domain/setup';
 import { istDayKey } from '@/lib/domain/time';
 import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
+import { Department } from '@/lib/models/department';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Membership } from '@/lib/models/membership';
-import { Offering } from '@/lib/models/offering';
+import { Offering, type OfferingDoc } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
 import { SyncRun, type SyncRunDoc } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
 import { User } from '@/lib/models/user';
 import { pageSize } from '@/lib/schemas/common';
-import { OFFERING_NEEDS, SETUP_LINES, type OFFERING_STATUSES, type OfferingNeed } from '@/lib/schemas/structure';
+import {
+  MAX_TERM_BATCHES,
+  OFFERING_NEEDS,
+  type ClassState,
+  type OFFERING_STATUSES,
+  type OfferingNeed,
+} from '@/lib/schemas/structure';
 import { isValidObjectId, Types, type PipelineStage } from 'mongoose';
 import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
 
 type Option = { id: string; label: string };
 
-export type CourseOption = Option & { basket: string | null; project: boolean };
+// `elective`: its students choose it, so a class of it starts with nobody.
+export type CourseOption = Option & { elective: boolean; project: boolean };
 
-// The courses a programme lists, for the New offering dialog (grouped by basket there).
+// The courses a programme lists, for whoever makes a class of one.
 async function readCurriculumOptions(workspaceId: string, programId: string): Promise<CourseOption[]> {
   'use cache';
   cacheLife('minutes');
   cacheTag(cacheTags.catalog(workspaceId));
   await db();
   return withWorkspace(workspaceId, async () => {
-    const entries = await CurriculumEntry.find({ programId }, { courseId: 1, basket: 1 }).limit(1000).lean();
-    const basketOf = new Map(entries.map((e) => [String(e.courseId), e.basket ?? null]));
+    const [entries, program] = await Promise.all([
+      CurriculumEntry.find({ programId }, { courseId: 1, basket: 1 }).limit(1000).lean(),
+      Program.findById(programId, { baskets: 1 }).lean(),
+    ]);
+    const chosen = new Set(program?.baskets.flatMap(({ name, scope }) => (scope === 'choice' ? [name] : [])));
+    const electives = new Set(entries.flatMap((e) => (e.basket && chosen.has(e.basket) ? [String(e.courseId)] : [])));
     const courses = await Course.find(
       { _id: { $in: entries.map((e) => e.courseId) }, status: { $ne: 'archived' } },
       { code: 1, title: 1, credits: 1 },
@@ -52,7 +64,7 @@ async function readCurriculumOptions(workspaceId: string, programId: string): Pr
     return courses.map((c) => ({
       id: String(c._id),
       label: `${c.code} · ${c.title} · ${formatCredits(c.credits)}`,
-      basket: basketOf.get(String(c._id)) ?? null,
+      elective: electives.has(String(c._id)),
       project: c.credits.project > 0,
     }));
   });
@@ -75,9 +87,12 @@ async function overseen() {
   const { permissions } = await requireViewer('member');
   const permission = permissions.has('courses.manage') ? 'courses.manage' : 'courses.view';
   const viewer = await requireViewer(permission);
-  const filter = await scopeFilter(viewer, permission);
+  const [filter, departments] = await Promise.all([
+    scopeFilter(viewer, permission),
+    scopeDepartments(viewer, permission),
+  ]);
   if (!filter) notFound();
-  return { viewer, filter };
+  return { viewer, filter, departments };
 }
 
 export async function listCurriculumForSelect(programId: string): Promise<CourseOption[]> {
@@ -94,13 +109,13 @@ export async function listCurriculumForSelect(programId: string): Promise<Course
 export type IntakeOption = Option & {
   programId: string;
   programme: string;
-  departmentId: string | null;
+  department: Option | null;
   sections: string[];
 };
 
-// Active batches of every programme, for the first step of the New offering dialog.
+// The batches that study now, of every programme whose classes someone may look at: to make a class for.
 export async function listIntakesForSelect(): Promise<IntakeOption[]> {
-  const { departments } = await managed();
+  const { departments } = await overseen();
   await requireModule('structure');
   return readIntakeOptions(await workspaceInScope(), departments);
 }
@@ -121,40 +136,59 @@ async function readIntakeOptions(workspaceId: string, departments: string[] | nu
       { status: 'active', ...(own ? { programId: { $in: own.map((p) => p._id) } } : {}) },
       { programId: 1, name: 1, startYear: 1, sections: 1 },
     )
-      .sort({ programId: 1, startYear: -1 })
-      .limit(500)
+      .sort({ startYear: -1, name: 1 })
+      .limit(MAX_TERM_BATCHES)
       .lean();
     const programs = await Program.find(
       { _id: { $in: docs.map((b) => b.programId) } },
       { code: 1, name: 1, departmentId: 1 },
     ).lean();
+    const named = await Department.find(
+      { _id: { $in: programs.flatMap((p) => p.departmentId ?? []) } },
+      { code: 1, name: 1 },
+    ).lean();
     const byId = new Map(programs.map((p) => [String(p._id), p]));
     return docs.map((b) => {
       const program = byId.get(String(b.programId));
+      const department = named.find((d) => program?.departmentId?.equals(d._id));
       return {
         id: String(b._id),
         label: b.name,
         programId: String(b.programId),
         programme: program ? `${program.code} · ${program.name}` : '—',
-        departmentId: program?.departmentId ? String(program.departmentId) : null,
+        department: department
+          ? { id: String(department._id), label: `${department.code} · ${department.name}` }
+          : null,
         sections: b.sections,
       };
     });
   });
 }
 
-export async function listTermsForSelect(): Promise<(Option & { current: boolean })[]> {
-  await managed();
+export type ClassTerm = Option & { startsOn: string; endsOn: string };
+
+// The terms whose classes there are to look at, by name (with the code where two have the same), and the one to show: the
+// one asked for, else the one running, or between two the one to come.
+export async function listClassTerms(asked?: string): Promise<{ options: Option[]; term: ClassTerm | null }> {
+  await overseen();
   await requireModule('structure');
-  const { options, now } = await termChoices();
-  return options.map(({ id, label }) => {
-    const current = id === String(now?._id);
-    return { id, label: current ? `${label} (current)` : label, current };
-  });
+  const { options, term } = await termChoices(asked, true);
+  return {
+    options: options.map(({ id, name, label }) => ({
+      id,
+      label: options.some((other) => other.id !== id && other.name === name) ? label : name,
+    })),
+    term: term && {
+      id: String(term._id),
+      label: term.name,
+      startsOn: istDayKey(term.startsOn),
+      endsOn: istDayKey(term.endsOn),
+    },
+  };
 }
 
-// The teachers of a department, ticked by name in the offering dialogs (a department has at most a few hundred):
-// its members whose roles let them teach or assist.
+// The teachers of a department, offered first for its classes (it has at most a few hundred): its members whose roles let
+// them teach or assist.
 export async function listDepartmentFaculty(departmentId: string | null): Promise<Option[]> {
   const { departments } = await managed();
   await requireModule('structure');
@@ -172,24 +206,22 @@ export async function listDepartmentFaculty(departmentId: string | null): Promis
 export type OfferingRow = {
   id: string;
   title: string;
-  termCode: string;
+  course: { code: string; title: string };
+  // Its batch's name, and its section; null for one that has the whole batch.
+  batch: string | null;
+  section: string | null;
+  // Taken by those who choose it, who are added by hand.
+  elective: boolean;
   status: (typeof OFFERING_STATUSES)[number];
+  state: ClassState;
   faculty: { id: string; name: string; email: string | null }[];
   students: number;
-  // M06: a credit offering whose marks are not locked, so an admin may refresh its evaluation policy.
-  refreshable: boolean;
 };
 
-export type OfferingFilter = {
-  q?: string;
-  termId?: string;
-  departmentId?: string;
-  status?: (typeof OFFERING_STATUSES)[number];
-  need?: OfferingNeed;
-};
+export type OfferingFilter = { q?: string; departmentId?: string; intakeId?: string; state?: ClassState };
 
-// Each offering's first gap as `need`: still a draft, no teacher, no active student, no published course plan, else
-// ready. One indexed look-up per offering ({ offeringId, status }), stopping at the first student.
+// How each class stands as `need`: closed, or the first thing it still needs: a teacher, to be opened, a student, a
+// published course plan; else ready. One indexed look-up a class ({ offeringId, status }), stopping at the first student.
 const needStages = (): PipelineStage[] => [
   {
     $lookup: {
@@ -211,8 +243,9 @@ const needStages = (): PipelineStage[] => [
       need: {
         $switch: {
           branches: [
-            { case: { $eq: ['$status', 'draft'] }, then: 'draft' },
+            { case: { $eq: ['$status', 'completed'] }, then: 'closed' },
             { case: { $eq: [{ $size: '$facultyIds' }, 0] }, then: 'no_teacher' },
+            { case: { $eq: ['$status', 'draft'] }, then: 'draft' },
             { case: { $eq: [{ $size: '$anyStudent' }, 0] }, then: 'no_students' },
             { case: { $eq: [{ $ifNull: ['$plan.publishedAt', null] }, null] }, then: 'no_plan' },
           ],
@@ -226,7 +259,7 @@ const needStages = (): PipelineStage[] => [
 export type OfferingNeeds = {
   counts: Record<OfferingNeed, number>;
   // The first few still missing something, the earliest gap first (admin Home's "Needs setting up").
-  gaps: { id: string; title: string; need: Exclude<OfferingNeed, 'ready'> }[];
+  gaps: (OfferingRow & { need: Exclude<OfferingNeed, 'ready'> })[];
 };
 
 const GAPS_SHOWN = 5;
@@ -237,9 +270,9 @@ export async function offeringNeeds(termId: Types.ObjectId): Promise<OfferingNee
   await db();
   const [result] = await Offering.aggregate<{
     counts: { _id: OfferingNeed; n: number }[];
-    gaps: { _id: Types.ObjectId; title: string; need: OfferingNeed; rank: number }[];
+    gaps: (Listed & { need: Exclude<OfferingNeed, 'ready'> })[];
   }>([
-    { $match: { termId, ...filter } },
+    { $match: { termId, status: { $ne: 'completed' }, ...filter } },
     ...needStages(),
     {
       $facet: {
@@ -249,139 +282,231 @@ export async function offeringNeeds(termId: Types.ObjectId): Promise<OfferingNee
           { $addFields: { rank: { $indexOfArray: [[...OFFERING_NEEDS], '$need'] } } },
           { $sort: { rank: 1, title: 1 } },
           { $limit: GAPS_SHOWN },
-          { $project: { title: 1, need: 1, rank: 1 } },
+          { $project: LISTED },
         ],
       },
     },
   ]);
   const count = (need: OfferingNeed) => result?.counts.find((r) => r._id === need)?.n ?? 0;
+  const gaps = result?.gaps ?? [];
+  const rows = await rowsOf(gaps);
   return {
     counts: {
-      draft: count('draft'),
       no_teacher: count('no_teacher'),
+      draft: count('draft'),
       no_students: count('no_students'),
       no_plan: count('no_plan'),
       ready: count('ready'),
     },
-    gaps: (result?.gaps ?? []).flatMap((g) =>
-      g.need === 'ready' ? [] : [{ id: String(g._id), title: g.title, need: g.need }],
-    ),
+    gaps: gaps.map(({ need }, i) => ({ ...rows[i], need })),
   };
 }
 
-export type OfferingStats = { total: number; active: number; draft: number; completed: number };
+// How far a term's classes are (M24, UNI-10): how many there are, have a teacher, are open and are closed, and of those
+// not opened yet how many have a teacher, so that they can be; and the batches and departments they are of, to find them
+// by. `whole`: the viewer looks after departments, not after single classes, so a term's are theirs to make and take away.
+export type TermStanding = {
+  classes: number;
+  staffed: number;
+  open: number;
+  closed: number;
+  drafts: number;
+  toOpen: number;
+  whole: boolean;
+  batches: Option[];
+  departments: Option[];
+};
 
-// The tiles above the admin offering list, each a count on the { status, _id } index.
-export async function getOfferingStats(): Promise<OfferingStats> {
-  const { filter: own } = await overseen();
-  await requireModule('structure');
-  await db();
-  const [total, active, draft, completed] = await Promise.all([
-    Offering.countDocuments(own),
-    Offering.countDocuments({ ...own, status: 'active' }),
-    Offering.countDocuments({ ...own, status: 'draft' }),
-    Offering.countDocuments({ ...own, status: 'completed' }),
-  ]);
-  return { total, active, draft, completed };
-}
-
-export async function listOfferings(
-  page: number,
-  filters: OfferingFilter,
-): Promise<{ rows: OfferingRow[]; total: number }> {
-  const { viewer, filter: own } = await overseen();
-  await requireModule('structure');
-  await db();
-  const q = filters.q?.trim();
-  const filter = {
-    ...(q ? { $text: { $search: q } } : {}),
-    // ObjectIds, not strings: an aggregate's $match is not cast as find's filter is.
-    ...(filters.termId ? { termId: new Types.ObjectId(filters.termId) } : {}),
-    // M14 (ROL-02), M19: a scoped viewer sees only the offerings of their scope, whatever the URL asks for.
-    ...(Object.keys(own).length > 0
-      ? own
-      : filters.departmentId
-        ? { departmentId: new Types.ObjectId(filters.departmentId) }
-        : {}),
-    ...(filters.status ? { status: filters.status } : {}),
+type StandingRow = {
+  _id: {
+    status: OfferingRow['status'];
+    staffed: boolean;
+    intakeId?: Types.ObjectId | null;
+    departmentId?: Types.ObjectId | null;
   };
-  const projection = { title: 1, termId: 1, status: 1, facultyIds: 1, category: 1, lockedAt: 1 } as const;
-  // A word search lists the closest matches first (text score); otherwise the usual order.
-  const sort: Record<string, -1 | { $meta: 'textScore' }> =
-    '$text' in filter ? { score: { $meta: 'textScore' }, _id: -1 } : { _id: -1 };
-  const [docs, total] = filters.need
-    ? await Promise.all([
-        Offering.aggregate<{
-          _id: Types.ObjectId;
-          title: string;
-          termId: Types.ObjectId;
-          status: (typeof OFFERING_STATUSES)[number];
-          facultyIds: Types.ObjectId[];
-          category: 'ugc' | 'skill';
-          lockedAt?: Date | null;
-        }>([
-          { $match: filter },
-          ...needStages(),
-          { $match: { need: filters.need } },
-          { $sort: sort },
-          { $skip: (page - 1) * pageSize },
-          { $limit: pageSize },
-          { $project: projection },
-        ]),
-        Offering.aggregate<{ n: number }>([
-          { $match: filter },
-          ...needStages(),
-          { $match: { need: filters.need } },
-          { $count: 'n' },
-        ]).then((rows) => rows[0]?.n ?? 0),
+  n: number;
+};
+
+export async function getTermStanding(termId: string): Promise<TermStanding> {
+  const { filter: own, departments: kept } = await overseen();
+  await requireModule('structure');
+  await db();
+  const rows = isValidObjectId(termId)
+    ? await Offering.aggregate<StandingRow>([
+        // An ObjectId, not a string: an aggregate's $match is not cast as find's filter is.
+        { $match: { termId: new Types.ObjectId(termId), ...own } },
+        {
+          $group: {
+            _id: {
+              status: '$status',
+              staffed: { $ne: ['$facultyIds', []] },
+              intakeId: '$intakeId',
+              departmentId: '$departmentId',
+            },
+            n: { $sum: 1 },
+          },
+        },
       ])
-    : await Promise.all([
-        Offering.find(filter, projection)
-          .sort(sort)
-          .skip((page - 1) * pageSize)
-          .limit(pageSize)
-          .lean(),
-        Offering.countDocuments(filter),
-      ]);
-  const [terms, faculty, counts] = await Promise.all([
-    Term.find({ _id: { $in: docs.map((o) => o.termId) } }, { code: 1 }).lean(),
+    : [];
+  const [batches, departments] = await Promise.all([
+    Intake.find({ _id: { $in: rows.flatMap(({ _id }) => _id.intakeId ?? []) } }, { name: 1 })
+      .sort({ name: 1 })
+      .lean(),
+    Department.find({ _id: { $in: rows.flatMap(({ _id }) => _id.departmentId ?? []) } }, { code: 1, name: 1 })
+      .sort({ code: 1 })
+      .lean(),
+  ]);
+  const count = (of: (id: (typeof rows)[number]['_id']) => boolean) =>
+    rows.reduce((sum, { _id, n }) => sum + (of(_id) ? n : 0), 0);
+  return {
+    classes: count(() => true),
+    staffed: count(({ staffed }) => staffed),
+    open: count(({ status }) => status === 'active'),
+    closed: count(({ status }) => status === 'completed'),
+    drafts: count(({ status }) => status === 'draft'),
+    toOpen: count(({ status, staffed }) => status === 'draft' && staffed),
+    whole: kept === null || kept.length > 0,
+    batches: batches.map((one) => ({ id: String(one._id), label: one.name })),
+    departments: departments.map((one) => ({ id: String(one._id), label: `${one.code} · ${one.name}` })),
+  };
+}
+
+type Listed = Pick<
+  OfferingDoc,
+  'title' | 'courseId' | 'intakeId' | 'section' | 'elective' | 'status' | 'facultyIds'
+> & {
+  _id: Types.ObjectId;
+  need: ClassState;
+};
+
+async function rowsOf(docs: Listed[]): Promise<OfferingRow[]> {
+  const [courses, intakes, faculty, counts] = await Promise.all([
+    Course.find({ _id: { $in: docs.map((o) => o.courseId) } }, { code: 1, title: 1 }).lean(),
+    Intake.find({ _id: { $in: docs.flatMap((o) => o.intakeId ?? []) } }, { name: 1 }).lean(),
     User.find({ _id: { $in: docs.flatMap((o) => o.facultyIds) } }, { name: 1, email: 1 }).lean(),
     Enrollment.aggregate<{ _id: unknown; n: number }>([
       { $match: { offeringId: { $in: docs.map((o) => o._id) }, status: 'active' } },
       { $group: { _id: '$offeringId', n: { $sum: 1 } } },
     ]),
   ]);
-  const termCodes = new Map(terms.map((t) => [String(t._id), t.code]));
+  const courseOf = new Map(courses.map((c) => [String(c._id), c]));
+  const batchOf = new Map(intakes.map((b) => [String(b._id), b.name]));
   const people = new Map(
     faculty.map((f) => [String(f._id), { id: String(f._id), name: f.name, email: f.email ?? null }]),
   );
   const students = new Map(counts.map((c) => [String(c._id), c.n]));
-  return {
-    rows: docs.map((o) => ({
+  return docs.map((o) => {
+    const course = courseOf.get(String(o.courseId));
+    return {
       id: String(o._id),
       title: o.title,
-      termCode: termCodes.get(String(o.termId)) ?? '—',
+      course: { code: course?.code ?? '', title: course?.title ?? o.title },
+      batch: batchOf.get(String(o.intakeId)) ?? null,
+      section: o.section ?? null,
+      elective: Boolean(o.elective),
       status: o.status,
+      state: o.need,
       faculty: o.facultyIds.flatMap((id) => people.get(String(id)) ?? []),
       students: students.get(String(o._id)) ?? 0,
-      // Refreshing the evaluation policy is the marking policy's (`evaluation.manage`).
-      refreshable: viewer.permissions.has('evaluation.manage') && o.category === 'ugc' && !o.lockedAt,
-    })),
-    total,
+    };
+  });
+}
+
+const LISTED = {
+  title: 1,
+  courseId: 1,
+  intakeId: 1,
+  section: 1,
+  elective: 1,
+  status: 1,
+  facultyIds: 1,
+  need: 1,
+} as const;
+
+// A term's classes a page at a time, by course code; a word searches them, the closest first.
+export async function listOfferings(
+  termId: string,
+  page: number,
+  filters: OfferingFilter,
+): Promise<{ rows: OfferingRow[]; total: number }> {
+  const { filter: own } = await overseen();
+  await requireModule('structure');
+  await db();
+  if (!isValidObjectId(termId)) return { rows: [], total: 0 };
+  const q = filters.q?.trim();
+  const match = {
+    $match: {
+      ...(q ? { $text: { $search: q } } : {}),
+      termId: new Types.ObjectId(termId),
+      ...(filters.intakeId ? { intakeId: new Types.ObjectId(filters.intakeId) } : {}),
+      ...(filters.departmentId ? { departmentId: new Types.ObjectId(filters.departmentId) } : {}),
+      // M14 (ROL-02), M19: a scoped viewer sees only the classes of their scope, whatever the address asks for.
+      ...own,
+    },
+  };
+  const sort: Record<string, 1 | -1 | { $meta: 'textScore' }> = q
+    ? { score: { $meta: 'textScore' }, _id: -1 }
+    : { title: 1, _id: 1 };
+  const paged = [{ $sort: sort }, { $skip: (page - 1) * pageSize }, { $limit: pageSize }];
+  // How a class stands is looked up for the page alone, unless that is what is asked for.
+  const inState = filters.state && [match, ...needStages(), { $match: { need: filters.state } }];
+  const [docs, total] = await Promise.all([
+    Offering.aggregate<Listed>([
+      ...(inState ? [...inState, ...paged] : [match, ...paged, ...needStages()]),
+      { $project: LISTED },
+    ]),
+    inState
+      ? Offering.aggregate<{ n: number }>([...inState, { $count: 'n' }]).then((rows) => rows[0]?.n ?? 0)
+      : Offering.countDocuments(match.$match),
+  ]);
+  return { rows: await rowsOf(docs), total };
+}
+
+export type ClassFacts = OfferingRow & {
+  term: string;
+  credits: string;
+  planPublished: boolean;
+  // Whether the viewer runs it, or only looks at it, as a dean.
+  runs: boolean;
+  // M06: a class with credits whose marks are not locked, so whoever keeps the marking policy may give it today's.
+  refreshable: boolean;
+};
+
+// One class, for its side panel. Null for one that is not here, or that the viewer does not reach.
+export async function getOfferingFacts(offeringId: string): Promise<ClassFacts | null> {
+  const { viewer, filter: own } = await overseen();
+  await requireModule('structure');
+  await db();
+  if (!isValidObjectId(offeringId)) return null;
+  const [found] = await Offering.aggregate<
+    Listed & Pick<OfferingDoc, 'termId' | 'credits' | 'plan' | 'category' | 'lockedAt'>
+  >([{ $match: { _id: new Types.ObjectId(offeringId), ...own } }, ...needStages()]);
+  if (!found) return null;
+  const [[row], term] = await Promise.all([rowsOf([found]), Term.findById(found.termId, { name: 1 }).lean()]);
+  return {
+    ...row,
+    term: term?.name ?? '',
+    credits: formatCredits(found.credits),
+    planPublished: Boolean(found.plan.publishedAt),
+    runs: viewer.permissions.has('courses.manage'),
+    refreshable: viewer.permissions.has('evaluation.manage') && found.category === 'ugc' && !found.lockedAt,
   };
 }
 
 // --- M24 (UNI-10): a term's classes, all at once ---
 
 export type TermPlan = {
-  term: { id: string; label: string };
   batches: {
     id: string;
     name: string;
+    startYear: number;
     // The one it is in that term, by its year and the term's first day; null when it has not started or is over.
     semester: number | null;
-    // For each semester of its programme, the first one first: how many classes it has yet to get.
+    // For each semester of its programme, the first one first: the courses it has, the classes it has yet to get for
+    // them, and how many of those are of courses its students choose, which start with nobody.
+    courses: number[];
     classes: number[];
+    chosen: number[];
     students: number;
     // Those of them who are in none of its sections, and so join no class of a section.
     unplaced: number;
@@ -390,33 +515,44 @@ export type TermPlan = {
   noSemester: number;
 };
 
-// What making a term's classes would make, for whoever runs them, before anything is made.
-export async function getTermPlan(termId: string): Promise<TermPlan> {
+// What making a term's classes would make, for whoever runs them, before anything is made. Null once the term is over.
+export async function getTermPlan(termId: string): Promise<TermPlan | null> {
   const { departments } = await managed();
   await requireModule('structure');
   await db();
-  const term = isValidObjectId(termId) ? await Term.findById(termId, { code: 1, name: 1, startsOn: 1 }).lean() : null;
+  const term = isValidObjectId(termId) ? await Term.findById(termId, { startsOn: 1, endsOn: 1 }).lean() : null;
   if (!term) notFound();
-  const { batches, noSemester } = await termBatches(termId, departments);
-  const counts = await Membership.aggregate<{ _id: { intakeId: Types.ObjectId; section?: string | null }; n: number }>([
-    { $match: { ...activeOn(new Date()), intakeId: { $in: batches.map(({ intake }) => intake._id) } } },
-    { $group: { _id: { intakeId: '$intakeId', section: '$section' }, n: { $sum: 1 } } },
-  ]);
+  if (termStatus(term, new Date()) === 'closed') return null;
+  const { batches: found, noSemester, begun } = await termBatches(termId, departments);
+  const batches = found.map(({ intake, semesters, coursesIn, missing }) => {
+    const semester = semesterAt(intake.startYear, istDayKey(term.startsOn));
+    const all = Array.from({ length: semesters }, (_, i) => ({ courses: coursesIn(i + 1), waiting: missing(i + 1) }));
+    return {
+      id: String(intake._id),
+      name: intake.name,
+      startYear: intake.startYear,
+      semester: semester >= 1 && semester <= semesters ? semester : null,
+      courses: all.map(({ courses }) => courses.length),
+      classes: all.map(({ waiting }) => waiting.length),
+      chosen: all.map(({ waiting }) => waiting.filter((one) => one.elective).length),
+      sections: intake.sections.length,
+    };
+  });
+  // Once there is nothing left to make the window with these counts is gone, so nobody is counted for it.
+  const done = begun && batches.every((one) => !one.semester || one.classes[one.semester - 1] === 0);
+  const counts = done
+    ? []
+    : await Membership.aggregate<{ _id: { intakeId: Types.ObjectId; section?: string | null }; n: number }>([
+        { $match: { ...activeOn(new Date()), intakeId: { $in: found.map(({ intake }) => intake._id) } } },
+        { $group: { _id: { intakeId: '$intakeId', section: '$section' }, n: { $sum: 1 } } },
+      ]);
   const studentsOf = Map.groupBy(counts, (row) => String(row._id.intakeId));
   const sum = (rows: typeof counts) => rows.reduce((total, row) => total + row.n, 0);
   return {
-    term: { id: termId, label: `${term.code} · ${term.name}` },
-    batches: batches.map(({ intake, semesters, missing }) => {
-      const semester = semesterAt(intake.startYear, istDayKey(term.startsOn));
-      const students = studentsOf.get(String(intake._id)) ?? [];
-      return {
-        id: String(intake._id),
-        name: intake.name,
-        semester: semester >= 1 && semester <= semesters ? semester : null,
-        classes: Array.from({ length: semesters }, (_, i) => missing(i + 1).length),
-        students: sum(students),
-        unplaced: intake.sections.length === 0 ? 0 : sum(students.filter((row) => !row._id.section)),
-      };
+    batches: batches.map(({ sections, ...batch }) => {
+      const students = studentsOf.get(batch.id) ?? [];
+      const unplaced = sections === 0 ? 0 : sum(students.filter((row) => !row._id.section));
+      return { ...batch, students: sum(students), unplaced };
     }),
     noSemester,
   };
@@ -425,10 +561,10 @@ export async function getTermPlan(termId: string): Promise<TermPlan> {
 const FAILURES_SHOWN = 100;
 
 export type ClassRun = {
-  id: string;
   kind: SyncRunDoc['kind'];
   status: SyncRunDoc['status'] | 'stopped';
-  at: Date;
+  // How long ago it ended, or was last heard of, in milliseconds.
+  age: number;
   // How many classes it goes through (null: not counted yet), and how many of them are done.
   rows: number | null;
   applied: number;
@@ -437,12 +573,18 @@ export type ClassRun = {
   failures: { what: string | null; why: string }[];
 };
 
-const runView = (run: SyncRunDoc & { _id: Types.ObjectId }): ClassRun => ({
-  ...{ id: String(run._id), kind: run.kind, at: run.startedAt },
-  status: run.status === 'running' && Date.now() - run.updatedAt.getTime() > STALE_RUN_MS ? 'stopped' : run.status,
-  ...{ rows: run.stats.rows ?? null, applied: run.stats.applied, failed: run.stats.failed },
-  failures: run.failures.slice(0, FAILURES_SHOWN).map(({ key, message }) => ({ what: key ?? null, why: message })),
-});
+function runView(run: SyncRunDoc): ClassRun {
+  const age = Date.now() - (run.finishedAt ?? run.updatedAt).getTime();
+  return {
+    kind: run.kind,
+    age,
+    status: run.status === 'running' && age > STALE_RUN_MS ? 'stopped' : run.status,
+    rows: run.stats.rows ?? null,
+    applied: run.stats.applied,
+    failed: run.stats.failed,
+    failures: run.failures.slice(0, FAILURES_SHOWN).map(({ key, message }) => ({ what: key ?? null, why: message })),
+  };
+}
 
 // How the last run that made or took away a term's classes stands. Someone who looks after a part of the university sees
 // their own.
@@ -452,7 +594,9 @@ export async function getClassRun(termId: string): Promise<ClassRun | null> {
   await db();
   if (!isValidObjectId(termId)) return null;
   const run = await SyncRun.findOne({
-    ...{ kind: { $in: ['classes_make', 'classes_remove'] }, termId, intakeId: null },
+    kind: { $in: ['classes_make', 'classes_remove'] },
+    termId,
+    intakeId: null,
     ...(departments && { actorId: viewer.id }),
   })
     .sort({ startedAt: -1 })
@@ -470,31 +614,74 @@ export async function getSeatRun(id: string): Promise<ClassRun | null> {
   return run && runView(run);
 }
 
-// A term's classes that nobody teaches yet, as lines to add a teacher to: the ones `readTeachers` takes back.
-export async function listUnstaffed(termId: string): Promise<{ lines: string; total: number }> {
+export type TeacherGrid = {
+  // The batches with classes that term, each with how many of theirs nobody teaches yet.
+  batches: (Option & { waiting: number })[];
+  batchId: string;
+  // Its sections with classes, and every course with its classes, by section; null where the whole batch is one class.
+  sections: string[];
+  courses: (Option & {
+    code: string;
+    classes: { id: string; section: string | null; elective: boolean; teachers: string[] }[];
+  })[];
+  // Who teaches in the batch's department, offered before anyone else.
+  teachers: Option[];
+};
+
+// Who teaches a batch's classes of a term, course by section, for whoever runs them: the batch asked for, else the first
+// with a class that has no teacher. Null once every class that is not closed has one.
+export async function getTeacherGrid(termId: string, intakeId?: string): Promise<TeacherGrid | null> {
   const { filter: own } = await managed();
   await requireModule('structure');
   await db();
-  if (!isValidObjectId(termId)) return { lines: '', total: 0 };
-  const filter = { ...own, termId, status: { $ne: 'completed' as const }, facultyIds: [] };
-  const [classes, total] = await Promise.all([
-    Offering.find(filter, { courseId: 1, intakeId: 1, section: 1 }).sort({ _id: 1 }).limit(SETUP_LINES.teachers).lean(),
-    Offering.countDocuments(filter),
+  if (!isValidObjectId(termId)) return null;
+  const open = { ...own, termId: new Types.ObjectId(termId), status: { $ne: 'completed' as const } };
+  const counts = await Offering.aggregate<{ _id: Types.ObjectId | null; waiting: number }>([
+    { $match: open },
+    { $group: { _id: '$intakeId', waiting: { $sum: { $cond: [{ $eq: ['$facultyIds', []] }, 1, 0] } } } },
   ]);
-  const [courses, intakes] = await Promise.all([
-    Course.find({ _id: { $in: classes.map((one) => one.courseId) } }, { code: 1 }).lean(),
-    Intake.find({ _id: { $in: classes.flatMap((one) => one.intakeId ?? []) } }, { programId: 1, startYear: 1 }).lean(),
+  if (counts.every((row) => row.waiting === 0)) return null;
+  const intakes = await Intake.find({ _id: { $in: counts.flatMap((row) => row._id ?? []) } }, { name: 1, programId: 1 })
+    .sort({ name: 1 })
+    .lean();
+  const waitingOf = new Map(counts.map((row) => [String(row._id), row.waiting]));
+  const waiting = (id: Types.ObjectId) => waitingOf.get(String(id)) ?? 0;
+  const batch =
+    intakes.find((one) => String(one._id) === intakeId) ?? intakes.find((one) => waiting(one._id) > 0) ?? intakes.at(0);
+  if (!batch) return null;
+  const [classes, program] = await Promise.all([
+    Offering.find({ ...open, intakeId: batch._id }, { courseId: 1, section: 1, elective: 1, facultyIds: 1 })
+      .limit(1000)
+      .lean(),
+    Program.findById(batch.programId, { departmentId: 1 }).lean(),
   ]);
-  const programs = await Program.find({ _id: { $in: intakes.map((intake) => intake.programId) } }, { code: 1 }).lean();
-  const codeOf = new Map([...courses, ...programs].map((one) => [String(one._id), one.code ?? '']));
-  const intakeOf = new Map(intakes.map((intake) => [String(intake._id), intake]));
-  const lines = classes.flatMap(({ courseId, intakeId, section }) => {
-    const intake = intakeOf.get(String(intakeId));
-    if (!intake) return [];
-    const programme = codeOf.get(String(intake.programId));
-    return [[programme, intake.startYear, section ?? '', codeOf.get(String(courseId)), ''].join('\t')];
-  });
-  return { lines: lines.toSorted((a, b) => a.localeCompare(b)).join('\n'), total };
+  const [courses, people, teachers] = await Promise.all([
+    Course.find({ _id: { $in: classes.map((one) => one.courseId) } }, { code: 1, title: 1 })
+      .sort({ code: 1 })
+      .lean(),
+    User.find({ _id: { $in: classes.flatMap((one) => one.facultyIds) } }, { name: 1 }).lean(),
+    listDepartmentFaculty(program?.departmentId ? String(program.departmentId) : null),
+  ]);
+  const nameOf = new Map(people.map((one) => [String(one._id), one.name]));
+  return {
+    batches: intakes.map((one) => ({ id: String(one._id), label: one.name, waiting: waiting(one._id) })),
+    batchId: String(batch._id),
+    sections: [...new Set(classes.flatMap((one) => one.section ?? []))].toSorted(),
+    courses: courses.map((course) => ({
+      id: String(course._id),
+      code: course.code ?? '',
+      label: course.title,
+      classes: classes
+        .filter((one) => one.courseId.equals(course._id))
+        .map((one) => ({
+          id: String(one._id),
+          section: one.section ?? null,
+          elective: Boolean(one.elective),
+          teachers: one.facultyIds.flatMap((id) => nameOf.get(String(id)) ?? []),
+        })),
+    })),
+    teachers,
+  };
 }
 
 // While an offering's marks are locked, nothing may change a score, the state of results, an enrolment, the
@@ -503,6 +690,6 @@ export async function assertUnlocked(offeringId: Types.ObjectId | string | null 
   if (!offeringId) return;
   await db();
   const offering = await Offering.findById(offeringId, { lockedAt: 1 }).lean();
-  if (!offering) throw new AppError('NOT_FOUND', 'Course offering not found.');
+  if (!offering) throw new AppError('NOT_FOUND', 'Course not found.');
   if (offering.lockedAt) throw new AppError('LOCKED', 'Marks for this course are locked.');
 }

@@ -15,8 +15,8 @@ import { assertUnlocked } from '@/lib/data/offerings';
 import { getSettings } from '@/lib/data/settings';
 import { db, isDuplicateKey } from '@/lib/db';
 import { activeOn } from '@/lib/domain/membership';
-import { lineErrors, readTeachers, wrongLines } from '@/lib/domain/setup';
 import { AppError } from '@/lib/errors';
+import { someOf } from '@/lib/format';
 import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
@@ -47,21 +47,34 @@ const teachers = async () => ({
   roleIds: { $in: await rolesGranting('courses.create', 'assistant') },
 });
 
-// Teachers ticked by name plus any typed emails (other departments): 1 to 5 of them.
-async function resolveFaculty(ids: string[], emails: string[]): Promise<Types.ObjectId[]> {
+// "Suresh Menon no longer teaches here.", of someone chosen who cannot be given a class now.
+async function goneWords(userId: string): Promise<string> {
+  const person = await Membership.findOne({ userId }, { name: 1 }).lean();
+  return `${person?.name ?? 'Someone you chose'} no longer teaches here.`;
+}
+
+// Teachers ticked by name plus any typed emails (other departments): 1 to 5 of them. Whoever is on the class already
+// (`there`) may stay, also while they are suspended here.
+async function resolveFaculty(
+  ids: string[],
+  emails: string[],
+  there: readonly Types.ObjectId[] = [],
+): Promise<Types.ObjectId[]> {
+  const staying = there.filter((one) => ids.includes(String(one)));
+  const coming = ids.filter((id) => !staying.some((one) => one.equals(id)));
   const members = await Membership.find(
-    { ...(await teachers()), $or: [{ userId: { $in: ids } }, { email: { $in: emails } }] },
+    { ...(await teachers()), $or: [{ userId: { $in: coming } }, { email: { $in: emails } }] },
     { userId: 1, email: 1 },
   ).lean();
-  const missing = emails.filter((e) => !members.some((m) => m.email === e));
-  if (missing.length > 0 || members.filter((m) => ids.includes(String(m.userId))).length !== new Set(ids).size) {
-    const message = missing.length
-      ? `No teacher in this workspace has the e-mail ${missing.join(', ')}.`
-      : 'A ticked teacher is no longer available. Reload the page.';
+  const unknown = emails.filter((e) => !members.some((m) => m.email === e));
+  const gone = coming.find((id) => !members.some((m) => m.userId.equals(id)));
+  if (unknown.length > 0 || gone) {
+    const message = gone ? await goneWords(gone) : `No teacher in this workspace has the e-mail ${unknown.join(', ')}.`;
     throw new AppError('VALIDATION', message, { otherFaculty: [message] });
   }
-  if (members.length > MOST_TEACHERS) throw new AppError('VALIDATION', 'A class has at most 5 teachers.');
-  return members.map((m) => m.userId);
+  const all = [...staying, ...members.map((m) => m.userId).filter((id) => !staying.some((one) => one.equals(id)))];
+  if (all.length > MOST_TEACHERS) throw new AppError('VALIDATION', 'A class has at most 5 teachers.');
+  return all;
 }
 
 // One offering per ticked section, in one transaction with its students (AC-M01b-06); a course that students choose
@@ -143,7 +156,7 @@ export const createOfferings = action(
       throw error;
     }
     refresh();
-    return { created: sections.length };
+    return { created: sections.length, message: `${classes(sections.length)} made.` };
   },
 );
 
@@ -154,9 +167,9 @@ export const updateOfferingFaculty = action(
     await db();
     const offering = await Offering.findById(offeringId, { departmentId: 1, facultyIds: 1 }).lean();
     if (!offering || !(await canAtRun(viewer, 'courses.manage', offering))) {
-      throw new AppError('NOT_FOUND', 'Offering not found.');
+      throw new AppError('NOT_FOUND', 'Course not found.');
     }
-    const facultyIds = await resolveFaculty(ids, otherFaculty);
+    const facultyIds = await resolveFaculty(ids, otherFaculty, offering.facultyIds);
     // M14: who teaches a class decides who marks it, so the change is audited.
     await mongoose.connection.transaction(async (session) => {
       await Offering.updateOne({ _id: offeringId }, { $set: { facultyIds } }, { session });
@@ -177,27 +190,30 @@ export const updateOfferingFaculty = action(
   },
 );
 
-// Each step comes after the one before.
-const BEFORE = { active: 'draft', completed: 'active' } as const;
+// draft → active → completed, one step at a time. A class without a teacher is not opened.
+const STEPS = {
+  active: { from: 'draft', refused: 'Only a class that was not opened yet can be opened.' },
+  completed: { from: 'active', refused: 'Only an open class can be closed.' },
+} as const;
 
-// draft → active → completed, one step at a time.
 export const setOfferingStatus = action(
   { input: SetOfferingStatus, can: 'courses.manage', module: 'structure' },
   async ({ offeringId, status }, viewer) => {
     await db();
     const current = await Offering.findById(offeringId, { departmentId: 1 }).lean();
     if (!current || !(await canAtRun(viewer, 'courses.manage', current))) {
-      throw new AppError('NOT_FOUND', 'Offering not found.');
+      throw new AppError('NOT_FOUND', 'Class not found.');
     }
-    const from = BEFORE[status];
+    const { from, refused } = STEPS[status];
     const offering = await Offering.findOneAndUpdate(
-      { _id: offeringId, status: from },
+      { _id: offeringId, status: from, ...(status === 'active' && { facultyIds: { $ne: [] } }) },
       { $set: { status } },
       { returnDocument: 'after', projection: { facultyIds: 1, title: 1, plan: 1 } },
     ).lean();
     if (!offering) {
-      if (!(await Offering.exists({ _id: offeringId }))) throw new AppError('NOT_FOUND', 'Offering not found.');
-      throw new AppError('CONFLICT', `Only a ${from} offering can become ${status}.`);
+      const now = await Offering.findById(offeringId, { status: 1 }).lean();
+      if (!now) throw new AppError('NOT_FOUND', 'Class not found.');
+      throw new AppError('CONFLICT', now.status === from ? 'Say who teaches it. Then it can be opened.' : refused);
     }
     // CRS-06: the system requests the plan from the faculty when teaching starts without one.
     if (status === 'active' && !offering.plan.publishedAt) {
@@ -208,6 +224,7 @@ export const setOfferingStatus = action(
       });
     }
     refresh();
+    return { message: status === 'active' ? 'Its students can see it now.' : 'The class is closed.' };
   },
 );
 
@@ -218,10 +235,11 @@ export const deleteOffering = action(
     await db();
     const offering = await Offering.findById(offeringId, { departmentId: 1 }).lean();
     if (!offering || !(await canAtRun(viewer, 'courses.manage', offering))) {
-      throw new AppError('NOT_FOUND', 'Offering not found.');
+      throw new AppError('NOT_FOUND', 'Class not found.');
     }
     await removeClass(offeringId, viewer.id);
     refresh();
+    return { message: 'The class is deleted.' };
   },
 );
 
@@ -231,9 +249,12 @@ export const refreshEvaluation = action(
   { input: OfferingRef, can: 'evaluation.manage', module: 'structure' },
   async ({ offeringId }, viewer) => {
     await db();
-    const offering = await Offering.findById(offeringId, { category: 1, evaluation: 1 }).lean();
-    if (!offering) throw new AppError('NOT_FOUND', 'Offering not found.');
-    if (offering.category !== 'ugc') throw new AppError('VALIDATION', 'A non-credit course has no evaluation policy.');
+    const offering = await Offering.findById(offeringId, { category: 1, evaluation: 1, departmentId: 1 }).lean();
+    if (!offering || !(await canAtRun(viewer, 'evaluation.manage', offering))) {
+      throw new AppError('NOT_FOUND', 'Class not found.');
+    }
+    if (offering.category !== 'ugc')
+      throw new AppError('VALIDATION', 'A course without credits has no marking policy.');
     await assertUnlocked(offeringId);
     const evaluation = await getSettings('evaluation');
     await mongoose.connection.transaction(async (session) => {
@@ -253,6 +274,7 @@ export const refreshEvaluation = action(
     });
     await queueInternalMarks(offeringId);
     refresh();
+    return { message: 'This class has today’s marking policy now.' };
   },
 );
 
@@ -260,7 +282,7 @@ export const refreshEvaluation = action(
 
 async function termOf(termId: string) {
   await db();
-  const term = await Term.findById(termId, { code: 1 }).lean();
+  const term = await Term.findById(termId, { code: 1, name: 1 }).lean();
   if (!term) throw new AppError('NOT_FOUND', 'Term not found.');
   return term;
 }
@@ -280,7 +302,10 @@ async function startRun(
   work: Omit<TermClassesJob, 'runId'>,
 ): Promise<void> {
   const running = await SyncRun.exists({
-    ...{ kind: { $in: ['classes_make', 'classes_remove'] }, termId, intakeId: null, status: 'running' },
+    kind: { $in: ['classes_make', 'classes_remove'] },
+    termId,
+    intakeId: null,
+    status: 'running',
     updatedAt: { $gt: new Date(Date.now() - STALE_RUN_MS) },
   });
   if (running) {
@@ -337,7 +362,8 @@ export const removeTermClasses = action(
     await termOf(termId);
     const departments = await scopeDepartments(viewer, 'courses.manage');
     const drafts = await Offering.countDocuments({
-      ...{ termId, status: 'draft' },
+      termId,
+      status: 'draft',
       ...(departments && { departmentId: { $in: departments } }),
     });
     if (drafts === 0)
@@ -354,136 +380,117 @@ export const setTermStatus = action(
   async ({ termId, status }, viewer) => {
     const term = await termOf(termId);
     const opening = status === 'active';
-    const waiting = { ...(await classesRun(viewer)), termId, status: BEFORE[status] };
-    const found = await Offering.find(waiting, { facultyIds: 1, 'plan.publishedAt': 1 }).lean();
-    const ready = opening ? found.filter((one) => one.facultyIds.length > 0) : found;
-    const left = found.length - ready.length;
-    if (ready.length === 0) {
-      const why = opening ? 'There is no class to open.' : 'No class of this term is open.';
-      throw new AppError('CONFLICT', left > 0 ? `${classes(left)} wait for a teacher. Add the teachers first.` : why);
-    }
-    await mongoose.connection.transaction(async (session) => {
-      const { modifiedCount } = await Offering.updateMany(
-        { _id: { $in: ready.map((one) => one._id) }, status: BEFORE[status] },
-        { $set: { status } },
-        { session },
-      );
+    const { from } = STEPS[status];
+    const waiting = { ...(await classesRun(viewer)), termId, status: from };
+    // Read where it is changed, so that of two people who press at once one opens a class and asks for its plan.
+    const { changed, left } = await mongoose.connection.transaction(async (session) => {
+      const found = await Offering.find(waiting, { facultyIds: 1, 'plan.publishedAt': 1 }, { session }).lean();
+      const ready = opening ? found.filter((one) => one.facultyIds.length > 0) : found;
+      const without = found.length - ready.length;
+      if (ready.length === 0) {
+        const why = opening ? 'There is no class to open.' : 'No class of this term is open.';
+        const wait = `${classes(without)} ${without === 1 ? 'waits' : 'wait'} for a teacher. Add the teachers first.`;
+        throw new AppError('CONFLICT', without > 0 ? wait : why);
+      }
+      await Offering.updateMany({ _id: { $in: ready.map((one) => one._id) } }, { $set: { status } }, { session });
       await writeAudit(
         {
-          ...{ actorId: viewer.id, action: opening ? 'classes.opened' : 'classes.closed' },
-          ...{ entity: 'term', entityId: termId, after: { term: term.code, classes: modifiedCount } },
+          actorId: viewer.id,
+          action: opening ? 'classes.opened' : 'classes.closed',
+          entity: 'term',
+          entityId: termId,
+          after: { term: term.code, classes: ready.length },
         },
         session,
       );
+      return { changed: ready, left: without };
     });
     if (opening) {
-      const unplanned = ready.filter((one) => !one.plan.publishedAt);
+      const unplanned = changed.filter((one) => !one.plan.publishedAt);
       await notify(
         unplanned.flatMap((one) => one.facultyIds.map(String)),
         {
           kind: 'plan.requested',
-          title: `Your classes of ${term.code} are open. Publish their course plans and calendars.`,
+          title: `Your classes of ${term.name} are open. Publish their course plans and calendars.`,
           href: '/courses',
         },
       );
     }
     refresh();
     const without = left > 0 ? ` ${classes(left)} without a teacher ${left === 1 ? 'was' : 'were'} not.` : '';
-    return { message: `${classes(ready.length)} ${opening ? 'opened' : 'closed'}.${without}` };
+    return { message: `${classes(changed.length)} ${opening ? 'opened' : 'closed'}.${without}` };
   },
 );
 
-const PROBLEMS = 'Nothing was changed. Put these lines right, then add them again.';
-
-// Who teaches the term's classes, from one pasted list: each class it names gets the teachers it names, in place of
-// those it had. All lines are saved, or none.
+// Who teaches the term's classes that have nobody yet, chosen for several at once. A class that got a teacher meanwhile
+// stays as it is; one that has them is changed on its own (`updateOfferingFaculty`).
 export const setTeachers = action(
   { input: SetTeachers, can: 'courses.manage', module: 'structure' },
-  async ({ termId, text }, viewer) => {
-    const { rows, errors } = readTeachers(text);
+  async ({ termId, given }, viewer) => {
     const term = await termOf(termId);
     const own = await classesRun(viewer);
-    const typed = rows.map((row) => row.teacher);
-    const [programs, courses, members] = await Promise.all([
-      Program.find({ code: { $in: rows.map((row) => row.programme) } }, { code: 1 }).lean(),
-      Course.find({ code: { $in: rows.map((row) => row.course) } }, { code: 1 }).lean(),
-      Membership.find(
-        { ...(await teachers()), $or: [{ email: { $in: typed } }, { employeeId: { $in: typed } }] },
-        { userId: 1, email: 1, employeeId: 1 },
-      ).lean(),
+    const waiting = { ...own, termId, status: { $ne: 'completed' as const }, facultyIds: [] };
+    const [open, teaching] = await Promise.all([
+      Offering.find({ ...waiting, _id: { $in: given.map((one) => one.offeringId) } }, { _id: 1 }).lean(),
+      Membership.find({ ...(await teachers()), userId: { $in: given.map((one) => one.userId) } }, { userId: 1 }).lean(),
     ]);
-    const intakes = await Intake.find(
-      { programId: { $in: programs.map((one) => one._id) }, startYear: { $in: rows.map((row) => row.startYear) } },
-      { programId: 1, name: 1, startYear: 1 },
-    ).lean();
-    const offered = await Offering.find(
-      {
-        ...{ ...own, termId, intakeId: { $in: intakes.map((one) => one._id) } },
-        courseId: { $in: courses.map((one) => one._id) },
-      },
-      { intakeId: 1, courseId: 1, section: 1, facultyIds: 1 },
-    ).lean();
-    const lines = rows.map((row) => {
-      const program = programs.find((one) => one.code === row.programme);
-      const course = courses.find((one) => one.code === row.course);
-      const intake = intakes.find((one) => program?._id.equals(one.programId) && one.startYear === row.startYear);
-      const person = members.find((one) => one.email === row.teacher || one.employeeId === row.teacher);
-      const ofBatch = offered.filter((one) => intake?._id.equals(one.intakeId) && course?._id.equals(one.courseId));
-      const found = ofBatch.find((one) => (one.section ?? null) === row.section);
-      return { line: row.line, row, program, course, intake, person, ofBatch, found };
-    });
-    const wrong = wrongLines(lines, ({ row, program, course, intake, person, ofBatch, found }) => {
-      if (!program) return `There is no programme ${row.programme}.`;
-      if (!intake) return `${row.programme} has no batch of ${row.startYear}.`;
-      if (!course) return `There is no course ${row.course}.`;
-      if (!found && ofBatch.length > 0 && !row.section) {
-        return `${row.course} has a class for each section of ${intake.name}. Write the section.`;
-      }
-      if (!found && ofBatch.some((one) => !one.section)) {
-        return `${row.course} has one class for the whole of ${intake.name}. Leave the section empty.`;
-      }
-      if (!found) {
-        return `${intake.name}${row.section ? ` ${row.section}` : ''} has no class of ${row.course} in ${term.code}.`;
-      }
-      if (person) return null;
-      return `Nobody who teaches here has the ${row.teacher.includes('@') ? 'e-mail' : 'employee id'} ${row.teacher}.`;
-    });
-    const named = lines.flatMap(({ line, found, person }) =>
-      found && person ? [{ line, found, teacher: String(person.userId) }] : [],
-    );
-    const given = [...Map.groupBy(named, ({ found }) => found)].map(([one, of]) => ({
-      ...{ id: String(one._id), before: one.facultyIds.map(String) },
-      ...{ after: [...new Set(of.map(({ teacher }) => teacher))], line: of[of.length - 1].line },
-    }));
-    const crowded = wrongLines(given, ({ after }) =>
-      after.length > MOST_TEACHERS
-        ? `This class has ${after.length} teachers on these lines. It can have ${MOST_TEACHERS}.`
-        : null,
-    );
-    const problems = [...errors, ...wrong, ...crowded];
-    if (problems.length > 0) throw new AppError('VALIDATION', PROBLEMS, { text: lineErrors(problems) });
-    const changed = given.filter(
-      ({ before, after }) => before.length !== after.length || before.some((one) => !after.includes(one)),
-    );
-    // M14: who teaches a class decides who marks it, so each change is in the activity log.
+    const gone = given.filter((one) => !teaching.some((person) => person.userId.equals(one.userId)));
+    if (gone.length > 0) {
+      // Their boxes may be those of a batch that is not in view, so the first of them is said with its batches.
+      const [{ userId }] = gone;
+      const theirs = gone.filter((one) => one.userId === userId).map((one) => one.offeringId);
+      const intakes = await Offering.distinct('intakeId', { ...own, _id: { $in: theirs } });
+      const batches = await Intake.find({ _id: { $in: intakes } }, { name: 1 })
+        .sort({ name: 1 })
+        .lean();
+      const where = batches.length > 0 ? ` for ${someOf(batches.map((one) => one.name))}` : '';
+      throw new AppError(
+        'VALIDATION',
+        `Nothing is saved yet. ${await goneWords(userId)} Choose someone else${where}.`,
+        Object.fromEntries(gone.map((one) => [one.box, ['Choose someone else.']])),
+      );
+    }
+    const giving = given.filter((one) => open.some(({ _id }) => _id.equals(one.offeringId)));
+    // M14: who teaches a class decides who marks it, so each one is in the activity log.
     await mongoose.connection.transaction(async (session) => {
-      await Offering.bulkWrite(
-        changed.map(({ id, after }) => ({
-          updateOne: { filter: { _id: id }, update: { $set: { facultyIds: after } } },
+      const { modifiedCount } = await Offering.bulkWrite(
+        giving.map(({ offeringId, userId }) => ({
+          updateOne: { filter: { _id: offeringId, facultyIds: [] }, update: { $set: { facultyIds: [userId] } } },
         })),
         { session },
       );
+      if (modifiedCount < giving.length) {
+        throw new AppError('CONFLICT', 'Someone else gave one of these classes a teacher just now. Save again.');
+      }
       await writeAudits(
-        changed.map(({ id, before, after }) => ({
-          ...{ actorId: viewer.id, action: 'offering.faculty_changed', entity: 'offering' },
-          ...{ entityId: id, offeringId: id, before: { facultyIds: before }, after: { facultyIds: after } },
+        giving.map(({ offeringId, userId }) => ({
+          actorId: viewer.id,
+          action: 'offering.faculty_changed',
+          entity: 'offering',
+          entityId: offeringId,
+          offeringId,
+          before: { facultyIds: [] },
+          after: { facultyIds: [userId] },
         })),
         session,
       );
     });
     refresh();
-    const left = await Offering.countDocuments({ ...own, termId, status: { $ne: 'completed' }, facultyIds: [] });
-    const none = left > 0 ? ` ${classes(left)} of ${term.code} still ${left === 1 ? 'has' : 'have'} none.` : '';
-    return { message: `${classes(given.length)} ${given.length === 1 ? 'has its' : 'have their'} teachers.${none}` };
+    const others = given.filter((one) => !giving.includes(one)).map((one) => one.offeringId);
+    const [left, had] = await Promise.all([
+      Offering.countDocuments(waiting),
+      Offering.countDocuments({ ...own, termId, _id: { $in: others }, facultyIds: { $ne: [] } }),
+    ]);
+    const closed = others.length - had;
+    return {
+      message: [
+        giving.length > 0 && `${classes(giving.length)} ${giving.length === 1 ? 'has its' : 'have their'} teacher.`,
+        had > 0 && `${classes(had)} had one already.`,
+        closed > 0 && `${classes(closed)} ${closed === 1 ? 'was' : 'were'} closed or taken away meanwhile.`,
+        left > 0 && `${classes(left)} of ${term.name} still ${left === 1 ? 'has' : 'have'} none.`,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    };
   },
 );

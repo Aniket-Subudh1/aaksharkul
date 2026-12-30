@@ -1,6 +1,7 @@
 'use server';
 
 import { refresh } from 'next/cache';
+import { redirect } from 'next/navigation';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import { platformAction } from '@/lib/action';
@@ -245,7 +246,8 @@ export const platformLeave = platformAction(z.object({}), async (_input, viewer)
     );
   }
   await leaveAsSupport();
-  return { next: '/platform' };
+  // Not by `next`: the page left behind is drawn again first, and finds nothing of that workspace any more.
+  redirect('/platform');
 });
 
 // WSP-18: the owner is told and has seven days to object; nothing happens by itself after them.

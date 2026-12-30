@@ -126,6 +126,8 @@ test('a teacher on their own: from signing up to a published course and its firs
   await panel.getByRole('button', { name: 'Actions for Doubt session on Saturday' }).click();
   await page.getByRole('menuitem', { name: 'Delete' }).click();
   await expect(panel).toContainText('No announcements yet.');
+  // The menu went with its row: whoever uses the keyboard goes on from the panel.
+  await expect(panel).toBeFocused();
   await expect(page.getByText('Announcement deleted.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(panel).toContainText('Bring your questions at 6 pm.');

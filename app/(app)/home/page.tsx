@@ -56,6 +56,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
+import { SetupLine } from '@/components/setup-line';
 import { Welcome } from '@/components/welcome';
 import { can } from '@/lib/auth/access';
 import { viewerHas } from '@/lib/auth/modules';
@@ -85,15 +86,19 @@ import {
 } from '@/lib/data/live';
 import {
   getHomeSummary,
+  listClassLabels,
   listMyOfferings,
   listPlanRequests,
+  type ClassLabel,
   type HomeSummary,
   type MyOfferingRow,
   type PlanRequestRow,
   getViewerFacts,
 } from '@/lib/data/classroom';
+import { getSetupDone } from '@/lib/data/structure';
 import { calendarGrid, heatOf, heatScaled, niceTicks } from '@/lib/domain/activity';
 import { hrefOn } from '@/lib/domain/modules';
+import type { SetupStep } from '@/lib/domain/setup';
 import { plainText } from '@/lib/domain/rich-text';
 import { wordsFor } from '@/lib/domain/words';
 import { istDayKey } from '@/lib/domain/time';
@@ -102,7 +107,7 @@ import { env } from '@/lib/env';
 import type { ModuleKey } from '@/lib/schemas/modules';
 import type { Permission } from '@/lib/schemas/permissions';
 import { OFFERING_NEEDS, type OfferingNeed } from '@/lib/schemas/structure';
-import { formatDate, formatDateTime, formatLongDate, formatTime, NEED_LABEL } from '@/lib/format';
+import { CLASS_STATE, formatDate, formatDateTime, formatLongDate, formatTime } from '@/lib/format';
 import { objectId, page as pageParam } from '@/lib/schemas/common';
 import { MAX_NOTICE_GROUPS } from '@/lib/schemas/workspace';
 
@@ -136,7 +141,7 @@ const ROW =
   'border-border/70 bg-muted/50 hover:bg-muted focus-visible:ring-ring/50 group flex rounded-xl border transition-colors outline-none focus-visible:ring-[3px]';
 
 type QuickAction = { label: string; icon: Icon; href: string } | { label: string; icon: Icon; pick: Pick[] };
-type Pick = { label: string; href: string };
+type Pick = ClassLabel & { href: string };
 type Tone = 'danger' | 'warning' | 'success' | 'muted';
 type Attention = {
   key: string;
@@ -201,6 +206,8 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
     groups,
     noticePanel,
     testHome,
+    setup,
+    labels,
   ] = await Promise.all([
     admin || learns || faculty ? getHomeSummary() : null,
     // M20b: where there are no courses the list is not asked for; it answers "not found" there.
@@ -220,6 +227,9 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
     allNotices && viewer.workspace ? listNotices({ page, size: NOTICE_PAGE }) : null,
     // M20b (TST-01): a workspace with only tests has a Home of its own.
     on('tests') && !on('courses') ? getTestHome() : null,
+    // M24 (J1): how far a university is set up, for whoever keeps all of it.
+    on('structure') && viewer.permissions.has('structure.manage') ? getSetupDone() : null,
+    learns || faculty ? listClassLabels() : {},
   ]);
   const noticeCard = notices && (sends || notices.total > 0) && (
     <Notices notices={notices} groups={groups} sends={sends} />
@@ -229,7 +239,8 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
   const now = new Date();
   const hour = Number(istHour.format(now));
   const greeting = `${hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'}, ${viewer.name.split(' ')[0]}`;
-  const actions = quickActions(viewer, { teaches: faculty, learns: facts.learns, oversees }, engagement.teaching);
+  const does = { teaches: faculty, learns: facts.learns, oversees };
+  const actions = quickActions(viewer, does, engagement.teaching, labels, setup);
   const panel = noticePanel && (
     <SidePanel title="Notices" description={viewer.workspace?.name} closeHref="/home">
       {noticePanel.rows.length === 0 && <p className="text-muted-foreground text-sm">No notices yet.</p>}
@@ -326,6 +337,7 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
           />
         </section>
       )}
+      {setup && <SetupLine done={setup} />}
       {(teaches || learns || viewer.learner) && Boolean(notices?.total) && noticeCard}
       {teaches && teachingBoard ? (
         <TeacherBoard
@@ -333,6 +345,7 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
           shown={shown}
           now={now}
           teaching={engagement.teaching}
+          labels={labels}
           toGrade={toGrade}
           planRequests={planRequests}
           recent={on('live') ? recent : null}
@@ -340,6 +353,7 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
       ) : learns && learningBoard ? (
         <StudentBoard
           board={learningBoard}
+          labels={labels}
           student={summary?.student ?? null}
           shown={shown}
           now={now}
@@ -362,6 +376,7 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
               courses={on('courses')}
               structure={on('structure')}
               people={words.peoplePage}
+              may={viewer.permissions}
             />
           )}
           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
@@ -381,7 +396,7 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
             </div>
             <div className="grid min-w-0 gap-4">
               {on('live') && (oversees || today.length > 0) && <Today rows={today} place={place} />}
-              {summary?.admin && <People admin={summary.admin} />}
+              {summary?.admin && <People admin={summary.admin} opens={viewer.permissions.has('members.view')} />}
               {on('structure') && summary?.admin?.readiness && <NeedsSettingUp readiness={summary.admin.readiness} />}
               {on('structure') && summary?.admin?.readiness && <ReadinessChart readiness={summary.admin.readiness} />}
             </div>
@@ -499,6 +514,8 @@ type Hero = {
   go?: { label: string; href: string; newTab?: boolean };
 };
 
+const labelOf = (labels: Record<string, ClassLabel>, course: { id: string; title: string }): ClassLabel =>
+  labels[course.id] ?? { course: course.title, group: null };
 const lowBand = (offeringId: string) => `/courses/${offeringId}/people?band=low&status=active`;
 const pct = (part: number, whole: number) => (whole > 0 ? Math.round((100 * part) / whole) : 0);
 const classHref = (c: TodayClass) =>
@@ -566,6 +583,7 @@ function TeacherBoard({
   shown,
   now,
   teaching,
+  labels,
   toGrade,
   planRequests,
   recent,
@@ -574,6 +592,7 @@ function TeacherBoard({
   shown: string;
   now: Date;
   teaching: EngagementCourse[];
+  labels: Record<string, ClassLabel>;
   toGrade: ToGradeRow[];
   planRequests: PlanRequestRow[];
   // The last classes; null in a workspace without live classes.
@@ -584,14 +603,18 @@ function TeacherBoard({
       key: `grade-${row.id}`,
       n: row.toGrade,
       what: row.toGrade === 1 ? 'answer to mark' : 'answers to mark',
+      label: labels[row.offeringId],
       detail: row.title,
+      note: row.title,
       href: `/courses/${row.offeringId}/assessments/${row.id}/grade?status=to_grade`,
     })),
     ...planRequests.map((row) => ({
       key: `plan-${row.id}`,
       n: 1,
       what: 'course plan to publish',
+      label: labels[row.id],
       detail: `${row.title} · the course has started`,
+      note: 'the course has started',
       href: `/courses/${row.id}/plan`,
     })),
     ...teaching
@@ -600,7 +623,9 @@ function TeacherBoard({
         key: `low-${course.id}`,
         n: course.low,
         what: course.low === 1 ? 'student with low engagement' : 'students with low engagement',
+        label: labels[course.id],
         detail: course.title,
+        note: null,
         href: lowBand(course.id),
       })),
   ];
@@ -612,7 +637,14 @@ function TeacherBoard({
         </b>
         <span className="grid min-w-0 flex-1">
           <span className="text-[0.9375rem] font-semibold">{w.what}</span>
-          <span className="text-muted-foreground truncate text-[0.8125rem]">{w.detail}</span>
+          <span className={cn('text-muted-foreground truncate text-[0.8125rem]', w.label && 'leading-tight')}>
+            {w.label ? w.label.course : w.detail}
+          </span>
+          {w.label && (
+            <span className="text-muted-foreground text-[0.8125rem] leading-tight">
+              {[w.label.group, w.note].filter(Boolean).join(' · ')}
+            </span>
+          )}
         </span>
         <CaretRightIcon className="size-4 shrink-0" />
       </Link>
@@ -724,20 +756,22 @@ function TeacherBoard({
           <ul className="grid gap-3.5">
             {teaching.slice(0, 6).map((c) => {
               const learned = board.learnedThisWeek[c.id] ?? 0;
+              const { course, group } = labelOf(labels, c);
               return (
                 <li key={c.id}>
                   <Link
                     href={c.low > 0 ? lowBand(c.id) : `/courses/${c.id}`}
-                    className="group flex items-center gap-3.5"
+                    className="group flex flex-wrap items-center gap-x-3.5 gap-y-2"
                   >
                     <ProgressRing
                       value={pct(learned, c.students)}
                       size={54}
                       label={`${learned} of ${c.students} students learned this week`}
                     />
-                    <span className="grid min-w-0 flex-1 gap-0.5">
-                      <span className="truncate text-[0.9375rem] font-semibold group-hover:underline">{c.title}</span>
+                    <span className="grid min-w-0 flex-1 basis-40 gap-0.5">
+                      <span className="truncate text-[0.9375rem] font-semibold group-hover:underline">{course}</span>
                       <span className="text-muted-foreground text-[0.8125rem]">
+                        {group && `${group} · `}
                         {plural(c.students, 'student')} · {count.format(learned)} learned this week
                       </span>
                     </span>
@@ -757,12 +791,14 @@ function TeacherBoard({
 // the courses, the marks and the year.
 function StudentBoard({
   board,
+  labels,
   student,
   shown,
   now,
   live,
 }: {
   board: LearningBoard;
+  labels: Record<string, ClassLabel>;
   student: HomeSummary['student'];
   shown: string;
   now: Date;
@@ -848,6 +884,7 @@ function StudentBoard({
             <ul className="grid gap-3.5">
               {board.courses.map((c) => {
                 const share = pct(c.done, c.published);
+                const { course, group } = labelOf(labels, c);
                 return (
                   <li key={c.id}>
                     <Link href={`/courses/${c.id}/content`} className="group flex items-center gap-3.5">
@@ -859,8 +896,9 @@ function StudentBoard({
                         label={`${c.done} of ${c.published} lessons done`}
                       />
                       <span className="grid min-w-0 gap-0.5">
-                        <span className="truncate text-[0.9375rem] font-semibold group-hover:underline">{c.title}</span>
+                        <span className="truncate text-[0.9375rem] font-semibold group-hover:underline">{course}</span>
                         <span className="text-muted-foreground text-[0.8125rem]">
+                          {group && `${group} · `}
                           {c.published === 0
                             ? 'No lessons published yet'
                             : `${count.format(c.done)} of ${plural(c.published, 'lesson')}`}
@@ -955,46 +993,71 @@ function Scroller({ min, children }: { min: string; children: ReactNode }) {
   );
 }
 
-// An admin's counts, each to the page that lists them; people with their last 12 weeks. Offerings and programmes are
-// the academic structure's.
+// An admin's counts, each to the page that lists them for whoever may open it, else the number alone; people with their
+// last 12 weeks. Open classes and programmes are the academic structure's.
 function Tiles({
   admin,
   members,
   courses,
   structure,
   people,
+  may,
 }: {
   admin: NonNullable<HomeSummary['admin']>;
   members: number[];
   courses: boolean;
   structure: boolean;
   people: string;
+  may: ReadonlySet<Permission>;
 }) {
+  const looks = may.has('courses.manage') || may.has('courses.view');
   const tiles = [
-    { href: '/people', label: people, value: admin.users },
-    ...(structure
-      ? [{ href: '/admin/offerings?status=active', label: 'Active offerings', value: admin.activeOfferings }]
+    { href: '/people', opens: may.has('members.view'), label: people, value: admin.users },
+    ...(structure ? [{ href: '/classes', opens: looks, label: 'Open classes', value: admin.activeOfferings }] : []),
+    ...(courses
+      ? [
+          structure
+            ? { href: '/catalog', opens: looks || may.has('courses.create'), label: 'Courses', value: admin.courses }
+            : { href: '/courses', opens: true, label: 'Courses', value: admin.courses },
+        ]
       : []),
-    ...(courses ? [{ href: structure ? '/catalog' : '/courses', label: 'Courses', value: admin.courses }] : []),
-    ...(structure ? [{ href: '/admin/programs', label: 'Programmes', value: admin.programs }] : []),
+    ...(structure
+      ? [
+          {
+            href: '/structure/programmes',
+            opens: may.has('structure.manage'),
+            label: 'Programmes',
+            value: admin.programs,
+          },
+        ]
+      : []),
   ];
   return (
     <ul className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-      {tiles.map((t) => (
-        <li key={t.label}>
-          <Link href={t.href} className="block rounded-[1.25rem] hover:[&>section]:ring-2">
-            <StatTile
-              label={t.label}
-              value={count.format(t.value)}
-              trend={
-                t.href === '/people' && members.some((n) => n > 0) ? (
-                  <Sparkline values={members} label="Members over the last 12 weeks" />
-                ) : undefined
-              }
-            />
-          </Link>
-        </li>
-      ))}
+      {tiles.map((t) => {
+        const tile = (
+          <StatTile
+            label={t.label}
+            value={count.format(t.value)}
+            trend={
+              t.href === '/people' && members.some((n) => n > 0) ? (
+                <Sparkline values={members} label="Members over the last 12 weeks" />
+              ) : undefined
+            }
+          />
+        );
+        return (
+          <li key={t.label}>
+            {t.opens ? (
+              <Link href={t.href} className="block rounded-[1.25rem] hover:[&>section]:ring-2">
+                {tile}
+              </Link>
+            ) : (
+              tile
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -1190,11 +1253,15 @@ function DayTimeline({ events, now }: { events: WeekEvent[]; now: Date | null })
 }
 
 // One row of a role's most common jobs, each to the page or dialog that does it. A job inside a course asks
-// which course when the viewer teaches several. A student's class and lessons are on the board itself.
+// which course when the viewer teaches several. A student's class and lessons are on the board itself. A university still
+// being set up (`setup`) is offered nobody to add before there is a batch to put them in, nor a class before there is
+// a batch, a term and a course for it.
 function quickActions(
   viewer: Viewer,
   does: { teaches: boolean; learns: boolean; oversees: boolean },
   teaching: EngagementCourse[],
+  labels: Record<string, ClassLabel>,
+  setup: Record<SetupStep, boolean> | null,
 ): QuickAction[] {
   const actions: QuickAction[] = [];
   const has = (permission: Permission) => viewer.permissions.has(permission);
@@ -1204,7 +1271,7 @@ function quickActions(
       ? null
       : teaching.length === 1
         ? { label, icon, href: path(teaching[0].id) }
-        : { label, icon, pick: teaching.map((c) => ({ label: c.title, href: path(c.id) })) };
+        : { label, icon, pick: teaching.map((c) => ({ ...labelOf(labels, c), href: path(c.id) })) };
   if (does.teaches) {
     actions.push(
       ...[
@@ -1226,13 +1293,15 @@ function quickActions(
   }
   if (has('meetings.host')) actions.push({ label: 'New meeting', icon: UsersThreeIcon, href: '/meetings?new=meeting' });
   if (can(viewer, 'members.manage', {})) {
-    actions.push({ label: 'Add people', icon: UserPlusIcon, href: '/people?new=people' });
+    if (!setup || setup.intakes) {
+      actions.push({ label: 'Add people', icon: UserPlusIcon, href: '/people?new=people' });
+    }
   } else if (has('batches.manage') && on('batches') && !on('structure')) {
     // M23: whoever looks after some batches adds nobody to the workspace, only students to those.
     actions.push({ label: 'Add students', icon: UserPlusIcon, href: '/batches' });
   }
-  if (has('courses.manage') && on('structure')) {
-    actions.push({ label: 'New offering', icon: PlusIcon, href: '/admin/offerings?new=offering' });
+  if (has('courses.manage') && on('structure') && (!setup || (setup.intakes && setup.terms && setup.courses))) {
+    actions.push({ label: 'New class', icon: PlusIcon, href: '/classes?new=class' });
   }
   if (has('workspace.settings')) actions.push({ label: 'Settings', icon: GearIcon, href: '/settings' });
   else if (has('members.view') && !has('members.manage')) {
@@ -1267,8 +1336,11 @@ function QuickActions({ actions }: { actions: QuickAction[] }) {
               <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">Which course?</DropdownMenuLabel>
               {a.pick.map((p) => (
                 <DropdownMenuItem key={p.href} asChild>
-                  <Link href={p.href} className="truncate">
-                    {p.label}
+                  <Link href={p.href}>
+                    <span className="grid min-w-0">
+                      <span className="truncate">{p.course}</span>
+                      {p.group && <span className="text-muted-foreground text-xs">{p.group}</span>}
+                    </span>
                   </Link>
                 </DropdownMenuItem>
               ))}
@@ -1495,7 +1567,7 @@ function PlaceLow({ rows, place }: { rows: EngagementCourse[]; place: string }) 
   );
 }
 
-// An admin's newest offerings, as the course cards of /courses.
+// An admin's newest courses, or a university's newest classes, as the course cards of /courses.
 function OfferingList({
   rows,
   total,
@@ -1510,7 +1582,7 @@ function OfferingList({
   return (
     <Card
       closed
-      title={structure ? 'Newest offerings' : 'Newest courses'}
+      title={structure ? 'Newest classes' : 'Newest courses'}
       description={`${count.format(total)} in total, newest first.`}
       more={{ href: '/courses', label: 'View all' }}
     >
@@ -1559,22 +1631,16 @@ function Today({ rows, place }: { rows: TodayClass[]; place: string | null }) {
 type Readiness = NonNullable<NonNullable<HomeSummary['admin']>['readiness']>;
 
 const NEED_TONE: Record<Exclude<OfferingNeed, 'ready'>, Tone> = {
-  draft: 'muted',
   no_teacher: 'danger',
+  draft: 'muted',
   no_students: 'warning',
   no_plan: 'warning',
 };
-const NEED_FIX: Record<Exclude<OfferingNeed, 'ready'>, string> = {
-  draft: 'Activate it when ready',
-  no_teacher: 'Assign a teacher',
-  no_students: 'Enrol its students',
-  no_plan: 'Teacher to publish the plan',
-};
-const offeringsIn = (term: Readiness['term'], need?: OfferingNeed) =>
-  `/admin/offerings?term=${term.id}${need ? `&need=${need}` : ''}`;
+const classesIn = (term: Readiness['term'], need?: OfferingNeed) =>
+  `/classes?term=${term.id}${need ? `&state=${need}` : ''}`;
 
-// The current term's offerings as columns by the first thing each still needs (each counted once); every column
-// opens those offerings. The Ready column is saffron with a level line across the chart.
+// The term's classes as columns by the first thing each still needs (each counted once); every column opens
+// those classes. The Ready column is saffron with a level line across the chart.
 function ReadinessChart({ readiness }: { readiness: Readiness }) {
   const { term, counts } = readiness;
   const total = OFFERING_NEEDS.reduce((sum, need) => sum + counts[need], 0);
@@ -1584,22 +1650,18 @@ function ReadinessChart({ readiness }: { readiness: Readiness }) {
   return (
     <Card
       closed
-      title="Offerings by readiness"
-      description={
-        total === 0
-          ? 'No offering in this term yet.'
-          : `${count.format(counts.ready)} of ${count.format(total)} ready to teach.`
-      }
+      title="Classes by readiness"
+      description={`${count.format(counts.ready)} of ${count.format(total)} ready to teach.`}
       aside={
-        <Link href={offeringsIn(term)} className={`${PILL} h-7.5 gap-1.5 px-3.5 text-xs`}>
+        <Link href={classesIn(term)} className={`${PILL} h-7.5 gap-1.5 px-3.5 text-xs`}>
           <CalendarBlankIcon className="size-3.5" />
-          {term.code}
+          {term.name}
           <LinkSpinner />
         </Link>
       }
     >
       <figure className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3">
-        <figcaption className="sr-only">The offerings of {term.code} by what each still needs.</figcaption>
+        <figcaption className="sr-only">The classes of {term.name} by what each still needs.</figcaption>
         <ol
           aria-hidden="true"
           className="text-muted-foreground -my-2.5 flex h-[8.25rem] flex-col justify-between text-right text-sm tabular-nums"
@@ -1622,7 +1684,7 @@ function ReadinessChart({ readiness }: { readiness: Readiness }) {
           <ol className="relative grid h-full grid-cols-5 items-end gap-3 sm:gap-5">
             {OFFERING_NEEDS.map((need) => (
               <li key={need} className="relative flex h-full justify-center">
-                <Link href={offeringsIn(term, need)} className="flex h-full w-full max-w-20 flex-col justify-end">
+                <Link href={classesIn(term, need)} className="flex h-full w-full max-w-20 flex-col justify-end">
                   {need === 'ready' && (
                     <span
                       aria-hidden="true"
@@ -1637,7 +1699,7 @@ function ReadinessChart({ readiness }: { readiness: Readiness }) {
                     style={{ height: `max(${(counts[need] / top) * 100}%, 0.75rem)` }}
                   />
                   <span className="sr-only">
-                    {NEED_LABEL[need]}: {count.format(counts[need])}
+                    {CLASS_STATE[need]}: {count.format(counts[need])}
                   </span>
                 </Link>
               </li>
@@ -1648,7 +1710,7 @@ function ReadinessChart({ readiness }: { readiness: Readiness }) {
         <ol aria-hidden="true" className="grid grid-cols-5 gap-3 text-center text-xs leading-tight sm:gap-5">
           {OFFERING_NEEDS.map((need) => (
             <li key={need} className={need === 'ready' ? 'font-medium' : 'text-muted-foreground'}>
-              {NEED_LABEL[need]}
+              {CLASS_STATE[need]}
             </li>
           ))}
         </ol>
@@ -1657,29 +1719,35 @@ function ReadinessChart({ readiness }: { readiness: Readiness }) {
   );
 }
 
-// The first offerings of the term still missing something, the earliest gap first; each opens where it is fixed.
+// The first classes of the term still missing something, the earliest gap first; each opens where it is fixed.
 function NeedsSettingUp({ readiness }: { readiness: Readiness }) {
   const { term, counts, gaps } = readiness;
   const open = OFFERING_NEEDS.reduce((sum, need) => sum + (need === 'ready' ? 0 : counts[need]), 0);
+  // The page of classes shows one gap or every class: where there are several gaps, every class.
+  const [need, another] = OFFERING_NEEDS.filter((one) => one !== 'ready' && counts[one] > 0);
   return (
     <Card
       fold
       title="Needs setting up"
-      description={open === 0 ? `Every offering in ${term.code} is ready.` : `${count.format(open)} in ${term.code}.`}
-      more={open > gaps.length ? { href: offeringsIn(term, gaps[0]?.need), label: 'View all' } : undefined}
+      description={open === 0 ? 'Every class is ready.' : `${count.format(open)} ${open === 1 ? 'class' : 'classes'}`}
+      more={open > gaps.length ? { href: classesIn(term, another ? undefined : need), label: 'View all' } : undefined}
     >
       {gaps.length === 0 ? (
-        <CaughtUp text="Every offering has a teacher, students and a published plan." />
+        <CaughtUp text="Every class has a teacher, students and a published plan." />
       ) : (
         <ul className="grid gap-3">
           {gaps.map((g) => (
             <CheckRow
               key={g.id}
-              href={g.need === 'draft' || g.need === 'no_teacher' ? offeringsIn(term, g.need) : `/courses/${g.id}`}
+              href={
+                g.need === 'draft' || g.need === 'no_teacher'
+                  ? `${classesIn(term, g.need)}&class=${g.id}`
+                  : `/courses/${g.id}`
+              }
               icon={<CircleIcon className="text-muted-foreground" />}
-              title={g.title}
-              detail={NEED_FIX[g.need]}
-              chip={<Chip tone={NEED_TONE[g.need]}>{NEED_LABEL[g.need]}</Chip>}
+              title={g.course.title}
+              detail={[g.batch, g.section].filter(Boolean).join(' ') || g.course.code}
+              chip={<Chip tone={NEED_TONE[g.need]}>{CLASS_STATE[g.need]}</Chip>}
             />
           ))}
         </ul>
@@ -1689,24 +1757,41 @@ function NeedsSettingUp({ readiness }: { readiness: Readiness }) {
 }
 
 // Who is in the workspace: its members by role (M19: roles are the workspace's own).
-function People({ admin }: { admin: NonNullable<HomeSummary['admin']> }) {
+// `opens`: whether the viewer may open People, which each role leads to.
+function People({ admin, opens }: { admin: NonNullable<HomeSummary['admin']>; opens: boolean }) {
   return (
-    <Card fold title="People" description="Members by role." more={{ href: '/people', label: 'Everyone' }}>
+    <Card
+      fold
+      title="People"
+      description="Members by role."
+      more={opens ? { href: '/people', label: 'Everyone' } : undefined}
+    >
       <ul className="grid grid-cols-2 gap-2">
         {admin.people
           .filter((p) => p.count > 0)
-          .map((p) => (
-            <li key={p.id}>
-              <Link
-                href={`/people?role=${p.id}`}
-                className={cn(ROW, 'min-h-9 items-center gap-2 px-3 py-1.5 pointer-coarse:min-h-11')}
-              >
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">{p.name}</span>
+          .map((p) => {
+            const row = (
+              <>
+                <span className="min-w-0 flex-1 text-sm leading-tight font-medium">{p.name}</span>
                 <span className="text-sm font-semibold tabular-nums">{count.format(p.count)}</span>
-                <LinkSpinner />
-              </Link>
-            </li>
-          ))}
+              </>
+            );
+            return (
+              <li key={p.id}>
+                {opens ? (
+                  <Link
+                    href={`/people?role=${p.id}`}
+                    className={cn(ROW, 'min-h-9 items-center gap-2 px-3 py-1.5 pointer-coarse:min-h-11')}
+                  >
+                    {row}
+                    <LinkSpinner />
+                  </Link>
+                ) : (
+                  <span className="flex items-center gap-2 px-3 py-1.5">{row}</span>
+                )}
+              </li>
+            );
+          })}
       </ul>
     </Card>
   );

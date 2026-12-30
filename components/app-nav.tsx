@@ -84,12 +84,10 @@ const NAV: Group[] = [
   {
     label: 'Structure',
     items: [
-      { href: '/admin', label: 'Overview', icon: 'structure' },
-      { href: '/admin/departments', label: 'Departments', icon: 'departments' },
-      { href: '/admin/programs', label: 'Programmes', icon: 'programmes' },
-      { href: '/admin/terms', label: 'Terms', icon: 'terms' },
-      // M14 (ROL-02): whoever runs courses sets up offerings, a head of department their department's.
-      { href: '/admin/offerings', label: 'Offerings', icon: 'offerings' },
+      { href: '/structure', label: 'Academic structure', icon: 'structure' },
+      // M14 (ROL-02), M24: whoever runs courses makes a term's classes, a head of department their department's; a dean
+      // looks at their school's.
+      { href: '/classes', label: 'Classes', icon: 'offerings' },
     ],
   },
   {
@@ -121,7 +119,7 @@ const BUTTON =
 
 function useCurrent(groups: Group[]) {
   const pathname = usePathname();
-  // The longest matching href wins, so /admin/programs/… is Programmes and /admin alone is Overview.
+  // The longest matching href wins.
   return groups
     .flatMap((group) => group.items.map((item) => ({ group, item })))
     .filter(({ item }) => pathname === item.href || pathname.startsWith(`${item.href}/`))

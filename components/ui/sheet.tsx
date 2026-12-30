@@ -65,9 +65,10 @@ function SheetContent({
         {...props}
       >
         {children}
-        {/* Local changes from shadcn 4.21.4: the close button reaches 44 px for a finger, and its ring is for the keyboard. */}
+        {/* Local changes from shadcn 4.21.4: the close button reaches 28 px with a mouse and 44 px for a finger, and its ring
+            is for the keyboard. */}
         {showCloseButton && (
-          <SheetPrimitive.Close className="ring-offset-background focus-visible:ring-ring data-[state=open]:bg-secondary absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none pointer-coarse:after:absolute pointer-coarse:after:-inset-3.5">
+          <SheetPrimitive.Close className="ring-offset-background focus-visible:ring-ring data-[state=open]:bg-secondary absolute top-4 right-4 rounded-xs opacity-70 transition-opacity after:absolute after:-inset-1.5 hover:opacity-100 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none pointer-coarse:after:-inset-3.5">
             <XIcon className="size-4" />
             <span className="sr-only">Close</span>
           </SheetPrimitive.Close>

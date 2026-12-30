@@ -4,6 +4,7 @@ import { createContext, use, useRef, useState, type ReactNode } from 'react';
 import { ArrowCounterClockwiseIcon, CircleNotchIcon, XIcon } from '@phosphor-icons/react';
 import { Toast } from 'radix-ui';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/cn';
 import type { ActionResult } from '@/lib/errors';
 
 // What was done, and the action that takes it back (UX-27). The reverse is an ordinary action with its own checks.
@@ -14,11 +15,20 @@ export type Undo = {
 };
 
 const SHOWN_MS = 8000;
-// What was saved, said without a way back (UX-26): it needs no time to decide in.
+// What was saved, said without a way back (UX-26): it needs no time to decide in, only to be read.
 const SAID_MS = 4000;
+const LETTER_MS = 60;
 type Shown = Undo | { message: string };
 const ShowUndo = createContext<(undo: Undo) => void>(() => {});
 const ShowSaid = createContext<(message: string) => void>(() => {});
+
+// At the foot of the screen, but at its top while a window is open, whose buttons stand at the foot. One of a page that
+// Next keeps hidden does not count.
+const VIEWPORT = cn(
+  'pointer-events-none fixed inset-x-3 bottom-3 z-[60] mx-auto grid max-w-md gap-2 outline-none print:hidden',
+  "[body:has([data-slot=dialog-content][data-state=open]:not([style*='display:_none']))_&]:top-3",
+  "[body:has([data-slot=dialog-content][data-state=open]:not([style*='display:_none']))_&]:bottom-auto",
+);
 
 export const useUndo = () => use(ShowUndo);
 export const useSaid = () => use(ShowSaid);
@@ -44,7 +54,7 @@ export function Toaster({ children }: { children: ReactNode }) {
   return (
     <ShowUndo value={show}>
       <ShowSaid value={(message) => show({ message })}>
-        <Toast.Provider duration={SHOWN_MS} swipeDirection="down" label="Done">
+        <Toast.Provider duration={SHOWN_MS} swipeDirection="down" label="Notice">
           {children}
           {notes.map((note) => (
             <Note
@@ -54,10 +64,7 @@ export function Toaster({ children }: { children: ReactNode }) {
             />
           ))}
           {/* Radix reads each toast out itself; `aria-live` keeps these from being hidden behind an open side panel. */}
-          <Toast.Viewport
-            aria-live="off"
-            className="pointer-events-none fixed inset-x-3 bottom-3 z-[60] mx-auto grid max-w-md gap-2 outline-none print:hidden"
-          />
+          <Toast.Viewport aria-live="off" className={VIEWPORT} />
         </Toast.Provider>
       </ShowSaid>
     </ShowUndo>
@@ -81,7 +88,7 @@ function Note({ shown, onGone }: { shown: Shown; onGone: () => void }) {
   return (
     <Toast.Root
       open
-      duration={undo ? SHOWN_MS : SAID_MS}
+      duration={undo ? SHOWN_MS : Math.max(SAID_MS, LETTER_MS * shown.message.length)}
       onOpenChange={(open) => !open && !busy && onGone()}
       className="bg-foreground text-background shadow-elevated motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-4 pointer-events-auto flex min-h-12 items-center gap-2 rounded-2xl py-1.5 pr-1.5 pl-4 data-[swipe=move]:translate-y-[var(--radix-toast-swipe-move-y)]"
     >

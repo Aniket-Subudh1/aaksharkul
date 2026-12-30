@@ -133,8 +133,11 @@ membershipSchema.index(
   { workspaceId: 1, 'moved.to': 1 },
   { partialFilterExpression: { 'moved.to': { $gt: NO_ID } }, name: 'workspaceId_1_moved.to_1_set' },
 );
-// People, newest first; the people holding a role.
+// People, newest first, and how many they are.
+membershipSchema.index({ workspaceId: 1, candidate: 1, _id: -1 });
+// Every member in turn, a candidate among them, 500 at a time for the worker.
 membershipSchema.index({ workspaceId: 1, _id: -1 });
+// The people holding a role.
 membershipSchema.index({ workspaceId: 1, roleIds: 1 });
 membershipSchema.index({ workspaceId: 1, departmentId: 1 });
 // M26: the people whose e-mails come back, and an address wherever it is, when one does.

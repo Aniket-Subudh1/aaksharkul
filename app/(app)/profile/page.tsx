@@ -18,7 +18,7 @@ import { FormDialog } from '@/components/form-dialog';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
 import { PasswordInput } from '@/components/password-input';
-import { Section } from '@/components/section';
+import { Fact, Section } from '@/components/section';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -27,7 +27,7 @@ import { Input } from '@/components/ui/input';
 import { emailEditOf, pendingEmailChange, type EmailEdit } from '@/lib/auth/email-change';
 import { requireViewer } from '@/lib/auth/session';
 import { listOwnReminders } from '@/lib/data/reminders';
-import { getGithubLink, getPhoneSharing } from '@/lib/data/users';
+import { getGithubLink, getOwnPlace, getPhoneSharing } from '@/lib/data/users';
 import { formatDate, initials } from '@/lib/format';
 import { contactOf } from '@/lib/domain/student-id';
 import { objectId } from '@/lib/schemas/common';
@@ -60,13 +60,14 @@ async function Profile({ searchParams }: { searchParams: PageProps<'/profile'>['
   const viewer = await requireViewer('account');
   const { github: result, change } = Search.parse(await searchParams);
   // A student's commits in a project repository count as theirs once GitHub is linked.
-  const [github, emailEdit, pending, phone, reminders] = await Promise.all([
+  const [github, emailEdit, pending, phone, reminders, place] = await Promise.all([
     viewer.membership?.presets.includes('student') ? getGithubLink() : null,
     emailEditOf(viewer),
     change ? pendingEmailChange(viewer, change) : null,
     // M21 (STO-20, D23): at a workspace's address, whether it may see the number its student gave when buying.
     getPhoneSharing(),
     listOwnReminders(),
+    getOwnPlace(),
   ]);
   return (
     <>
@@ -133,6 +134,20 @@ async function Profile({ searchParams }: { searchParams: PageProps<'/profile'>['
             <p className="text-muted-foreground text-xs">
               “Link GitHub account” takes you to GitHub to confirm, then back here. We read only your username and id.
             </p>
+          </Section>
+        )}
+
+        {place && viewer.workspace && (
+          <Section
+            icon={<PageIcon name="people" className="size-8" />}
+            title={`At ${viewer.workspace.name}`}
+            description="Your university keeps these. Ask its office if one is wrong."
+          >
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-t pt-4 text-[0.9375rem] sm:grid-cols-3">
+              <Fact label="Roll number">{place.rollNo ?? '—'}</Fact>
+              <Fact label="Batch">{place.batch ?? '—'}</Fact>
+              <Fact label="APAAR id">{place.apaarId ?? 'Not given yet'}</Fact>
+            </dl>
           </Section>
         )}
 

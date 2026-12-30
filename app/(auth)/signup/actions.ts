@@ -172,8 +172,7 @@ export const resendSignupCode = publicAction(ResendSignupInput, async ({ otpId, 
 });
 
 // Step 3, and the switcher's "Create a workspace" (T7): its Owner is whoever makes it; it starts as Individual, and
-// becomes the one this browser works in through `/switch`, opened as a page load (a redirect from here would render Home
-// in this request, which read the viewer before the workspace existed).
+// becomes the one this browser works in through `/switch`, opened as a page load.
 export const createWorkspace = action(
   { input: CreateWorkspaceInput, can: 'account' },
   async ({ name, uses }, viewer) => {

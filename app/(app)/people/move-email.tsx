@@ -41,7 +41,7 @@ export function MoveEmail({ person }: { person: { id: string; name: string; emai
           <legend className="mb-2 text-sm font-medium">Where both have a result for the same test, keep</legend>
           <RadioGroup name="keep">
             {(['new', 'old'] as const).map((value) => (
-              <label key={value} className="flex items-center gap-3 text-sm">
+              <label key={value} className="flex items-center gap-3 text-sm pointer-fine:-my-0.5 pointer-fine:py-0.5">
                 <RadioGroupItem value={value} /> {keeps[value]}
               </label>
             ))}

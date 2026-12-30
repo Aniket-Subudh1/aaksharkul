@@ -104,7 +104,7 @@ export async function lockOffering(
 ): Promise<LockResult> {
   await db();
   const offering = await Offering.findById(offeringId, { category: 1, status: 1, lockedAt: 1 }).lean();
-  if (!offering) throw new AppError('NOT_FOUND', 'Course offering not found.');
+  if (!offering) throw new AppError('NOT_FOUND', 'Course not found.');
   if (offering.category !== 'ugc' || offering.status === 'draft') {
     throw new AppError('VALIDATION', 'Only a credit course that has started has marks to lock.');
   }

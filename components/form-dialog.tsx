@@ -2,7 +2,8 @@
 
 import { createContext, use, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { ActionForm, messageOf, nextOf } from '@/components/action-form';
+import { ActionForm, isControl, messageOf, nextOf } from '@/components/action-form';
+import { returnFocus } from '@/components/confirm-submit';
 import { useSaid } from '@/components/toaster';
 import {
   AlertDialog,
@@ -35,27 +36,14 @@ const FRAME = cn(
   '[&>[data-slot=dialog-close]]:hover:bg-muted [&>[data-slot=dialog-close]]:top-4 [&>[data-slot=dialog-close]]:right-4 [&>[data-slot=dialog-close]]:rounded-lg [&>[data-slot=dialog-close]]:p-1.5',
 );
 // Fields take the full width (a select no longer sizes itself to its longest option and spills over the edge),
-// and the button bar sticks to the bottom of the scrolling body.
+// and the button bar sticks to the bottom of the scrolling body, which stops a box the cursor goes to above the bar.
 const BODY = cn(
-  'min-h-0 flex-1 overflow-y-auto overscroll-contain [&>form]:px-6 [&>form]:pt-5 [&>[role=status]]:px-6',
+  'min-h-0 flex-1 scroll-pb-20 overflow-y-auto overscroll-contain [&>form]:px-6 [&>form]:pt-5 [&>form[inert]]:opacity-60 [&>[role=status]]:px-6',
   '[&_fieldset>*]:min-w-0 [&_[data-slot=native-select-wrapper]]:w-full',
   '[&_[data-slot=form-footer]]:bg-background [&_[data-slot=form-footer]]:sticky [&_[data-slot=form-footer]]:bottom-0 [&_[data-slot=form-footer]]:z-10 [&_[data-slot=form-footer]]:-mx-6 [&_[data-slot=form-footer]]:mt-1 [&_[data-slot=form-footer]]:justify-end [&_[data-slot=form-footer]]:border-t [&_[data-slot=form-footer]]:px-6 [&_[data-slot=form-footer]]:py-3.5',
 );
 
 const Step = createContext(1);
-
-// Where the cursor goes when a window closes, unless another window has just taken it: back to what had it, or, for a
-// window its address opened, to a link on the page that opens it again (`link`: part of its href), else the page's title.
-export function returnFocus(from: Element | null, link: string) {
-  const now = document.activeElement;
-  if (now instanceof HTMLElement && now !== document.body && now.isConnected) return;
-  const to =
-    (from instanceof HTMLElement && from.isConnected && from !== document.body ? from : null) ??
-    document.querySelector<HTMLElement>(`a[href*="${link}"]`) ??
-    document.querySelector<HTMLElement>('h1');
-  if (to?.tagName === 'H1') to.tabIndex = -1;
-  to?.focus({ preventScroll: true });
-}
 
 // For a window its address opens (`?member=…`), whose closing goes to `closeHref`: where its cursor goes back to.
 export function useFocusBack(closeHref: string) {
@@ -76,12 +64,24 @@ export function useFocusBack(closeHref: string) {
   };
 }
 
-// Everything the form would send, to tell whether anything was typed or chosen since it opened.
-const filledIn = (body: HTMLElement | null) => {
-  const form = body?.querySelector<HTMLFormElement>(':scope > form');
-  return form
-    ? [...new FormData(form)].map(([name, value]) => `${name}=${typeof value === 'string' ? value : value.name}`).join()
-    : '';
+// Every box of the form as it is now, to tell whether anything was typed or chosen since it opened: also those of a part
+// not in use, which are disabled and not sent.
+const filledIn = (body: HTMLElement | null) =>
+  [...(body?.querySelector<HTMLFormElement>(':scope > form')?.elements ?? [])]
+    .filter(isControl)
+    .filter((box) => box.name)
+    .map((box) => {
+      const { checked, files } = box instanceof HTMLInputElement ? box : { checked: false, files: null };
+      return [box.name, box.value, checked, ...Array.from(files ?? [], (file) => file.name)].join('=');
+    })
+    .join();
+
+// An address without the dialog it names.
+const bare = (address: string) => {
+  const { pathname, searchParams } = new URL(address, location.href);
+  searchParams.delete('new');
+  const rest = searchParams.toString();
+  return rest ? `${pathname}?${rest}` : pathname;
 };
 
 // The step a modal in steps shows now, for a part that does its work when its step opens (M20b: Put it right's preview).
@@ -129,7 +129,8 @@ export function FormDialog({
   // Rendered above the form, outside it: the tabs of a modal, or a GET step (pick a programme) that reloads the options
   // the form needs.
   preface?: ReactNode;
-  // Absent where what is shown takes effect by itself (a switch, a link to copy): no form, and Done closes it.
+  // Absent where there is nothing to send (a list to read, a switch that takes effect by itself): no form, and Done
+  // closes it, whatever `submitLabel` says of the action there would be.
   action?: (input: FormData) => Promise<ActionResult<unknown>>;
   submitLabel: string;
   successMessage: string;
@@ -151,21 +152,32 @@ export function FormDialog({
   const [open, setOpen] = useState(wanted);
   const [pending, setPending] = useState(false);
   const [step, setStep] = useState(1);
-  // The address came to name this dialog, or stopped: a `NewLink` or Back changed it without a new page.
-  const [was, setWas] = useState(wanted);
-  if (was !== wanted) {
-    setWas(wanted);
-    setOpen(wanted);
-    setStep(1);
-  }
   const [asking, setAsking] = useState(false);
+  // The address came to name this dialog, or stopped: a `NewLink` or Back changed it without a new page. It only opens
+  // here: Back asks first about what was typed (`left`), but where it went to another page, which leaves this one hidden.
+  const [was, setWas] = useState({ wanted, pathname });
+  if (was.wanted !== wanted || was.pathname !== pathname) {
+    setWas({ wanted, pathname });
+    if (wanted && !open) {
+      setOpen(true);
+      setStep(1);
+    }
+    if (was.wanted && !wanted && was.pathname !== pathname) {
+      setOpen(false);
+      setAsking(false);
+    }
+  }
   const body = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
   // What the form held before the first press or key in it; an editor that loads late has filled its field by then.
   const before = useRef<string | null>(null);
+  // What had the cursor last in the dialog, where "Keep editing" puts it back: a press beside the dialog takes it away
+  // before the question comes.
+  const last = useRef<Element | null>(null);
   const keepBody = useCallback((el: HTMLDivElement | null) => {
     body.current = el;
     before.current = null;
+    last.current = null;
   }, []);
   const noteBefore = () => {
     before.current ??= filledIn(body.current);
@@ -178,12 +190,12 @@ export function FormDialog({
     setOpen(wanted);
   }
 
-  // The page's address without this dialog; null where the address did not open it.
+  const isTyped = () => unsaved || (before.current !== null && filledIn(body.current) !== before.current);
+  // The page's address without this dialog; null where the address does not name it. As the browser has it: an address
+  // put back a moment ago (`left`) is not in `params` yet.
   function without(): string | null {
-    if (!wanted) return null;
-    const rest = new URLSearchParams(params);
-    rest.delete('new');
-    return rest.size ? `${pathname}?${rest}` : pathname;
+    const named = new URLSearchParams(location.search).get('new');
+    return openParam !== undefined && named === openParam ? bare(location.href) : null;
   }
   // Closed with nothing saved: the address is put right in the browser alone, and the server is not asked (M18b).
   function close() {
@@ -195,9 +207,7 @@ export function FormDialog({
   // goes at that moment and not before: Next drops the page an action brought back when the address changes, or another
   // page is asked for, while it is still on its way to the screen. What was done is said at the foot of the screen.
   const saved = useRef<{ data: unknown } | null>(null);
-  // Whether the page is to be read again as soon as its address no longer names this dialog.
-  const again = useRef(false);
-  const settle = useEffectEvent((leaving: boolean) => {
+  const settle = useEffectEvent(() => {
     const done = saved.current;
     if (!done) return;
     saved.current = null;
@@ -207,27 +217,45 @@ export function FormDialog({
     setOpen(false);
     // Another page takes the place of this dialog's address, so Back does not open the dialog again.
     if (next) return address ? router.replace(next) : router.push(next);
+    // The page came with the answer, so the server is not asked again. Next would take `refresh()` at an address changed
+    // in the browser alone for a page that moved, ask twice, and lose the dialog's address if it is opened meanwhile.
     if (address) window.history.replaceState(null, '', address);
-    if (onOpened) return onOpened();
-    if (!newWindow && !address) return;
-    // The page is read again at its own address: part of what an action brings back with its answer was read before the
-    // action wrote (who the viewer is, the workspace's settings), so a setting saved here would show its old value. Not
-    // in the same moment: React would hold the new address back until the page is here, and the link that opens this
-    // dialog, pressed meanwhile, would change nothing.
-    if (address && !leaving) again.current = true;
-    else router.refresh();
+    if (onOpened) onOpened();
+    else if (newWindow) router.refresh();
   });
   useEffect(() => {
-    if (!pending) settle(false);
+    if (!pending) settle();
   }, [pending]);
+  // Back, or a link in the dialog, took away the address that holds it open. With nothing typed it closes. Else the whole
+  // address comes back first, so that the question, a save under way and the next Back find the dialog as it was.
+  const here = `${pathname}?${params}`;
+  const held = useRef<string | null>(null);
+  // Whether the page is to be read again once that address is back.
+  const again = useRef(false);
+  const left = useEffectEvent(() => {
+    const address = held.current;
+    held.current = null;
+    // What is saved is closed by `settle`. One that is closed already is left as it is: closed again while a page is on
+    // its way, it would shut itself right after it is opened next.
+    if (!address || saved.current || !open) return;
+    const kept = open && (pending || isTyped());
+    setOpen(kept);
+    setAsking(kept && !pending);
+    if (!kept) return;
+    window.history.pushState(null, '', address);
+    // The page behind it is that of another address by now (`for=<batch>` went too).
+    if (bare(address) !== bare(here)) again.current = true;
+  });
   useEffect(() => {
-    if (wanted || !again.current) return;
+    if (!wanted) return left();
+    held.current = here;
+    if (!again.current) return;
     again.current = false;
-    router.refresh();
-  }, [wanted, router]);
+    router.replace(here, { scroll: false });
+  }, [wanted, here, router]);
   // A dialog its page shows only while something is left to finish (a code to type) goes with the page its action
   // brought back: it says what was done as it goes.
-  useEffect(() => () => settle(true), []);
+  useEffect(() => () => settle(), []);
 
   return (
     <Dialog
@@ -235,8 +263,7 @@ export function FormDialog({
       onOpenChange={(next) => {
         if (pending) return;
         if (!next) {
-          const typed = before.current !== null && filledIn(body.current) !== before.current;
-          if (unsaved || typed) return setAsking(true);
+          if (isTyped()) return setAsking(true);
           return close();
         }
         setStep(1);
@@ -275,6 +302,9 @@ export function FormDialog({
           onPointerDownCapture={noteBefore}
           onKeyDownCapture={noteBefore}
           onDropCapture={noteBefore}
+          onFocusCapture={(event) => {
+            last.current = event.target;
+          }}
           className={BODY}
         >
           {preface && <div className="border-b px-6 py-4">{preface}</div>}
@@ -320,7 +350,14 @@ export function FormDialog({
           )}
         </div>
         <AlertDialog open={asking} onOpenChange={setAsking}>
-          <AlertDialogContent size="sm">
+          <AlertDialogContent
+            size="sm"
+            // No button of the window opened it. After "Discard" the window itself says where the cursor goes.
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              if (open) returnFocus(last.current);
+            }}
+          >
             <AlertDialogHeader>
               <AlertDialogTitle>Discard your changes?</AlertDialogTitle>
               <AlertDialogDescription>What you changed here is not saved.</AlertDialogDescription>
