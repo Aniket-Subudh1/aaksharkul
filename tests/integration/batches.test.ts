@@ -108,7 +108,7 @@ async function batch(of: { _id: Types.ObjectId }, title: string, { startsOn, end
   return makeOffering({
     courseId: of._id,
     termId: null,
-    batchId: null,
+    intakeId: null,
     departmentId: null,
     title,
     facultyIds: [],
@@ -541,7 +541,7 @@ describe('a person limited to batches (J5)', () => {
   it('sees and runs the courses of their batches alone, whatever intake a class is of', async () => {
     const jee = await course();
     const [mine, other] = [await batch(jee, 'Mine'), await batch(jee, 'Other')];
-    const classOf = await batch(jee, 'Class', {}, { batchId: mine._id });
+    const classOf = await batch(jee, 'Class', {}, { intakeId: mine._id });
     const viewsIt = await withRole('courses.view');
     const runsIt = await withRole('courses.manage');
     await Promise.all([limitTo(viewsIt, mine), limitTo(runsIt, mine)]);

@@ -13,12 +13,12 @@ import {
 } from '@/app/(app)/admin/exams/actions';
 import { refreshEvaluation } from '@/app/(app)/admin/offerings/actions';
 import { GET as exportInternalMarks } from '@/app/api/exports/internal-marks/route';
-import { getExamBatch, getMyResults } from '@/lib/data/exams';
+import { getExamIntake, getMyResults } from '@/lib/data/exams';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 import { Assessment } from '@/lib/models/assessment';
 import { AuditLog } from '@/lib/models/audit-log';
-import { Batch } from '@/lib/models/batch';
+import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { EndSemMark } from '@/lib/models/end-sem-mark';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -57,7 +57,7 @@ beforeAll(async () => {
     [
       Assessment,
       AuditLog,
-      Batch,
+      Intake,
       Course,
       EndSemMark,
       Enrollment,
@@ -97,11 +97,18 @@ async function world() {
     status: 'current',
   });
   const programId = newId();
-  const batch = await Batch.create({ programId, name: `B.Tech CSE ${2000 + i}`, startYear: 2000 + i, sections: ['A'] });
+  const intake = await Intake.create({
+    programId,
+    name: `B.Tech CSE ${2000 + i}`,
+    startYear: 2000 + i,
+    sections: ['A'],
+  });
   const students = await Promise.all(
-    [1, 2, 3].map((s) => makeUser({ batchId: batch._id, programId, rollNo: `R${i}0${s}`, name: `Student ${i}.${s}` })),
+    [1, 2, 3].map((s) =>
+      makeUser({ intakeId: intake._id, programId, rollNo: `R${i}0${s}`, name: `Student ${i}.${s}` }),
+    ),
   );
-  return { admin, term, batch, students, ids: { termId: String(term._id), batchId: String(batch._id) } };
+  return { admin, term, intake, students, ids: { termId: String(term._id), intakeId: String(intake._id) } };
 }
 type World = Awaited<ReturnType<typeof world>>;
 
@@ -111,8 +118,8 @@ async function course(w: World, credits: ReturnType<typeof c>, code?: string) {
   const offering = await makeOffering({
     courseId: made._id,
     termId: w.term._id,
-    batchId: w.batch._id,
-    programId: w.batch.programId,
+    intakeId: w.intake._id,
+    programId: w.intake.programId,
     credits,
     evaluation: POLICY,
   });
@@ -131,7 +138,7 @@ async function finished(jobId: string) {
 const csvFile = (text: string) => new File([text], 'marks.csv', { type: 'text/csv' });
 const exported = async (w: World) =>
   exportInternalMarks(
-    new Request(`http://localhost/api/exports/internal-marks?termId=${w.ids.termId}&batchId=${w.ids.batchId}`),
+    new Request(`http://localhost/api/exports/internal-marks?termId=${w.ids.termId}&intakeId=${w.ids.intakeId}`),
   );
 
 describe('locking (T3, CE-12, AC-M08-01)', () => {
@@ -148,7 +155,7 @@ describe('locking (T3, CE-12, AC-M08-01)', () => {
       fieldErrors: { overrideReason: [expect.stringContaining('1 student’s internal marks are incomplete')] },
     });
     expect((await Offering.findById(id).lean())?.lockedAt).toBeUndefined();
-    const listed = await getExamBatch(w.ids.batchId, { termId: w.ids.termId, page: 1 });
+    const listed = await getExamIntake(w.ids.intakeId, { termId: w.ids.termId, page: 1 });
     expect(listed.courses[0]).toMatchObject({
       students: 3,
       complete: 2,
@@ -190,7 +197,7 @@ describe('locking (T3, CE-12, AC-M08-01)', () => {
     await rubric(open.offering._id, w.students[0]._id, FULL);
     await signInAs(w.admin);
     expect(await lockCompleteCourses(w.ids)).toMatchObject({ ok: true, data: { queued: 2 } });
-    const run = await SyncRun.findOne({ kind: 'marks_lock', batchId: w.batch._id }).lean();
+    const run = await SyncRun.findOne({ kind: 'marks_lock', intakeId: w.intake._id }).lean();
     await Promise.all([done.id, open.id].map((id) => finished(`lock-${String(run?._id)}-${id}`)));
     expect((await Offering.findById(done.id).lean())?.lockedAt).toBeInstanceOf(Date);
     expect((await Offering.findById(open.id).lean())?.lockedAt).toBeUndefined();
@@ -267,10 +274,10 @@ describe('the exam section’s file (T4, T5, AC-M08-02, AC-M08-03)', () => {
       w.students.map((s) => `${s.rollNo},${s.name},${locked.code},${w.term.code},,40.5,,,,`),
     );
     expect(lines.join()).not.toContain(open.code);
-    const run = await SyncRun.findOne({ kind: 'exam_push_csv', batchId: w.batch._id }).lean();
+    const run = await SyncRun.findOne({ kind: 'exam_push_csv', intakeId: w.intake._id }).lean();
     expect(run).toMatchObject({ status: 'succeeded', stats: { rows: 3, applied: 3 } });
     expect((await Offering.findById(locked.id).lean())?.lastPushedAt).toBeInstanceOf(Date);
-    expect(await AuditLog.findOne({ action: 'ce.exported', entityId: w.ids.batchId }).lean()).toMatchObject({
+    expect(await AuditLog.findOne({ action: 'ce.exported', entityId: w.ids.intakeId }).lean()).toMatchObject({
       after: { offerings: 1, rows: 3, syncRunId: String(run?._id) },
     });
   });
@@ -297,7 +304,7 @@ describe('the exam section’s file (T4, T5, AC-M08-02, AC-M08-03)', () => {
       `Row 2: projectexternal has a mark, but ${code} has no project.`,
     ]);
     expect(
-      await SyncRun.findOne({ kind: 'exam_pull_csv', batchId: w.batch._id, status: 'failed' })
+      await SyncRun.findOne({ kind: 'exam_pull_csv', intakeId: w.intake._id, status: 'failed' })
         .sort({ startedAt: 1 })
         .lean(),
     ).toMatchObject({
@@ -312,7 +319,7 @@ describe('the exam section’s file (T4, T5, AC-M08-02, AC-M08-03)', () => {
     expect(
       (await EndSemMark.findOne({ offeringId: id, studentId: w.students[1]._id }).lean())?.externals,
     ).toMatchObject([{ component: 'practice', marks: null, max: 50, absent: true }]);
-    expect(await AuditLog.findOne({ action: 'endsem.imported', entityId: w.ids.batchId }).lean()).toMatchObject({
+    expect(await AuditLog.findOne({ action: 'endsem.imported', entityId: w.ids.intakeId }).lean()).toMatchObject({
       after: { rows: 3 },
     });
   });
@@ -363,7 +370,7 @@ describe('grade sheets (T6, AC-M08-04, AC-M08-05)', () => {
     await signInAs(w.admin);
     expect(await importEndSem(form({ ...w.ids, file: csvFile(csv) }))).toMatchObject({ ok: true });
     expect(await computeGradeSheets(w.ids)).toMatchObject({ ok: true, data: { started: true } });
-    const run = await SyncRun.findOne({ kind: 'grade_sheets', batchId: w.batch._id }).sort({ startedAt: -1 }).lean();
+    const run = await SyncRun.findOne({ kind: 'grade_sheets', intakeId: w.intake._id }).sort({ startedAt: -1 }).lean();
     await finished(`gs-${String(run?._id)}`);
     return { dect, demo1535, demo1014 };
   }
@@ -374,7 +381,7 @@ describe('grade sheets (T6, AC-M08-04, AC-M08-05)', () => {
     const [a, b, s3] = w.students;
     const sheetOf = (s: typeof a) => GradeSheet.findOne({ termId: w.term._id, studentId: s._id }).lean();
     const first = await sheetOf(a);
-    expect(first).toMatchObject({ status: 'draft', credits: 12, sgpa: 8.58, batchId: w.batch._id });
+    expect(first).toMatchObject({ status: 'draft', credits: 12, sgpa: 8.58, intakeId: w.intake._id });
     expect(first?.rows.map((r) => [r.pct, r.grade, r.gradePoint])).toEqual([
       [90, 'O', 10],
       [61, 'B+', 7],
@@ -388,7 +395,7 @@ describe('grade sheets (T6, AC-M08-04, AC-M08-05)', () => {
     const third = await sheetOf(s3);
     expect(third).toMatchObject({ status: 'draft', sgpa: 4.42 });
     expect(third?.rows.at(0)).toMatchObject({ pct: 73, grade: 'Ab', gradePoint: 0 });
-    expect(await SyncRun.findOne({ kind: 'grade_sheets', batchId: w.batch._id }).lean()).toMatchObject({
+    expect(await SyncRun.findOne({ kind: 'grade_sheets', intakeId: w.intake._id }).lean()).toMatchObject({
       status: 'succeeded',
       stats: { rows: 3, applied: 2, failed: 1 },
     });
@@ -406,7 +413,7 @@ describe('grade sheets (T6, AC-M08-04, AC-M08-05)', () => {
       2,
     );
     expect(await Notification.exists({ kind: 'gradeSheet.published', userId: b._id })).toBeNull();
-    expect(await AuditLog.findOne({ action: 'gradesheet.published', entityId: w.ids.batchId }).lean()).toMatchObject({
+    expect(await AuditLog.findOne({ action: 'gradesheet.published', entityId: w.ids.intakeId }).lean()).toMatchObject({
       after: { sheets: 2 },
     });
     await signInAs(a);

@@ -23,7 +23,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   getOfferingStats,
-  listBatchesForSelect,
+  listIntakesForSelect,
   listCurriculumForSelect,
   listDepartmentFaculty,
   listOfferings,
@@ -86,7 +86,7 @@ async function Offerings({ searchParams }: { searchParams: PageProps<'/admin/off
       icon={<PageIcon name="offerings" />}
       title="Offerings"
       description="A course taught to one batch (or section) in one term. Students see an offering once it is active."
-      actions={<NewOffering batchId={batch} terms={terms} />}
+      actions={<NewOffering intakeId={batch} terms={terms} />}
       stats={[
         { label: 'Offerings', value: stats.total, icon: <PageIcon name="offerings" className="size-7" /> },
         { label: 'Active', value: stats.active, icon: <PageIcon name="course" className="size-7" /> },
@@ -154,14 +154,14 @@ async function Offerings({ searchParams }: { searchParams: PageProps<'/admin/off
 }
 
 async function NewOffering({
-  batchId,
+  intakeId,
   terms,
 }: {
-  batchId?: string;
+  intakeId?: string;
   terms: { id: string; label: string; current: boolean }[];
 }) {
-  const batches = await listBatchesForSelect();
-  const batch = batches.find((b) => b.id === batchId);
+  const batches = await listIntakesForSelect();
+  const batch = batches.find((b) => b.id === intakeId);
   const [courses, faculty] = batch
     ? await Promise.all([listCurriculumForSelect(batch.programId), listDepartmentFaculty(batch.departmentId)])
     : [[], []];
@@ -204,7 +204,7 @@ async function NewOffering({
         </p>
       ) : (
         <div className="group/offering grid gap-5">
-          <input type="hidden" name="batchId" value={batch.id} />
+          <input type="hidden" name="intakeId" value={batch.id} />
           {!batch.departmentId && (
             <p className="text-warning text-sm">
               {batch.programme} has no department yet. Set it on the programme page first.

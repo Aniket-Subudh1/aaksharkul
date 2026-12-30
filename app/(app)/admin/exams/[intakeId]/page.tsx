@@ -29,7 +29,7 @@ import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { Textarea } from '@/components/ui/textarea';
 import { requireModule } from '@/lib/auth/modules';
-import { getExamBatch, type BatchCourse, type ExamBatch } from '@/lib/data/exams';
+import { getExamIntake, type IntakeCourse, type ExamIntake } from '@/lib/data/exams';
 import { cn } from '@/lib/cn';
 import { formatDateTime } from '@/lib/format';
 import { GRADE_SHEET_STATUSES, type GradeSheetStatus } from '@/lib/schemas/exams';
@@ -43,31 +43,31 @@ const Search = z.object({
   page: pageParam.catch(1),
 });
 
-export default function BatchExamsPage({ params, searchParams }: PageProps<'/admin/exams/[batchId]'>) {
+export default function IntakeExamsPage({ params, searchParams }: PageProps<'/admin/exams/[intakeId]'>) {
   return (
     <Suspense fallback={<PageSkeleton />}>
-      <BatchExams params={params} searchParams={searchParams} />
+      <IntakeExams params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const label = (c: BatchCourse) => `${c.code}${c.section ? ` · ${c.section}` : ''}`;
+const label = (c: IntakeCourse) => `${c.code}${c.section ? ` · ${c.section}` : ''}`;
 
 // M08 (mock-up E1 B, picked 23 Oct 2026): one batch in a term as four numbered steps — lock, send to the exam
 // section, bring back the marks, publish grade sheets — each saying what is done and what it waits for.
-async function BatchExams({
+async function IntakeExams({
   params,
   searchParams,
 }: {
-  params: PageProps<'/admin/exams/[batchId]'>['params'];
-  searchParams: PageProps<'/admin/exams/[batchId]'>['searchParams'];
+  params: PageProps<'/admin/exams/[intakeId]'>['params'];
+  searchParams: PageProps<'/admin/exams/[intakeId]'>['searchParams'];
 }) {
   await connection();
   await requireModule('evaluation');
-  const { batchId } = await params;
+  const { intakeId } = await params;
   const { term, sheets, page } = Search.parse(await searchParams);
-  const view = await getExamBatch(batchId, { termId: term, status: sheets, page });
+  const view = await getExamIntake(intakeId, { termId: term, status: sheets, page });
   const { courses } = view;
   const locked = courses.filter((c) => c.locked);
   const allLocked = courses.length > 0 && locked.length === courses.length;
@@ -79,7 +79,7 @@ async function BatchExams({
     <>
       <PageHeader
         icon={<PageIcon name="exams" />}
-        title={view.batch.name}
+        title={view.intake.name}
         description={`${view.term.code} · ${view.term.name} · ${plural(view.students, 'student')} · ${plural(courses.length, 'credit course')}`}
         actions={
           <Button variant="outline" asChild>
@@ -90,7 +90,7 @@ async function BatchExams({
           </Button>
         }
       >
-        <FilterForm action={`/admin/exams/${view.batch.id}`}>
+        <FilterForm action={`/admin/exams/${view.intake.id}`}>
           <FilterChoice
             name="term"
             label="Term"
@@ -126,7 +126,7 @@ async function BatchExams({
                 }}
               >
                 <input type="hidden" name="termId" value={view.term.id} />
-                <input type="hidden" name="batchId" value={view.batch.id} />
+                <input type="hidden" name="intakeId" value={view.intake.id} />
               </ActionForm>
             )
           }
@@ -148,7 +148,7 @@ async function BatchExams({
           action={
             locked.length > 0 && (
               <Button variant={now === 2 ? 'default' : 'outline'} asChild>
-                <a href={`/api/exports/internal-marks?termId=${view.term.id}&batchId=${view.batch.id}`}>
+                <a href={`/api/exports/internal-marks?termId=${view.term.id}&intakeId=${view.intake.id}`}>
                   <DownloadSimpleIcon />
                   Download the file (CSV)
                 </a>
@@ -246,7 +246,7 @@ function Step({
   );
 }
 
-function LockRun({ view }: { view: ExamBatch }) {
+function LockRun({ view }: { view: ExamIntake }) {
   const run = view.lockRun;
   const open = view.courses.some((c) => !c.locked);
   if (!run || (run.status !== 'running' && (run.failureCount === 0 || !open))) return null;
@@ -272,7 +272,7 @@ function LockRun({ view }: { view: ExamBatch }) {
   );
 }
 
-function Courses({ view }: { view: ExamBatch }) {
+function Courses({ view }: { view: ExamIntake }) {
   return (
     <DataTable
       bare
@@ -346,7 +346,7 @@ function Courses({ view }: { view: ExamBatch }) {
   );
 }
 
-function LockButton({ course }: { course: BatchCourse }) {
+function LockButton({ course }: { course: IntakeCourse }) {
   const name = label(course);
   if (course.locked) {
     return (
@@ -439,7 +439,7 @@ function LockButton({ course }: { course: BatchCourse }) {
 // The students a Lock window names, so it stays one screen; the rest are counted.
 const SHOWN = 4;
 
-function UploadDialog({ view, main }: { view: ExamBatch; main: boolean }) {
+function UploadDialog({ view, main }: { view: ExamIntake; main: boolean }) {
   return (
     <FormDialog
       trigger={<Button variant={main ? 'default' : 'outline'}>Upload the file</Button>}
@@ -451,7 +451,7 @@ function UploadDialog({ view, main }: { view: ExamBatch; main: boolean }) {
       successMessage="Marks saved."
     >
       <input type="hidden" name="termId" value={view.term.id} />
-      <input type="hidden" name="batchId" value={view.batch.id} />
+      <input type="hidden" name="intakeId" value={view.intake.id} />
       <Field
         name="file"
         label="The exam section’s file"
@@ -469,7 +469,7 @@ function UploadDialog({ view, main }: { view: ExamBatch; main: boolean }) {
 }
 
 // What the last upload did, and the courses that still wait for external marks.
-function Uploaded({ view }: { view: ExamBatch }) {
+function Uploaded({ view }: { view: ExamIntake }) {
   const run = view.importRun;
   const waiting = view.courses.filter((c) => c.locked && c.endSem < c.students);
   return (
@@ -531,12 +531,12 @@ function Uploaded({ view }: { view: ExamBatch }) {
   );
 }
 
-function SheetActions({ view, main }: { view: ExamBatch; main: boolean }) {
+function SheetActions({ view, main }: { view: ExamIntake; main: boolean }) {
   const { counts } = view.sheets;
   const ids = (
     <>
       <input type="hidden" name="termId" value={view.term.id} />
-      <input type="hidden" name="batchId" value={view.batch.id} />
+      <input type="hidden" name="intakeId" value={view.intake.id} />
     </>
   );
   if (view.sheetRun?.status === 'running') return null;
@@ -591,7 +591,7 @@ const STATUS_LABEL: Record<GradeSheetStatus, string> = {
   published: 'Published',
 };
 
-function Sheets({ view, page }: { view: ExamBatch; page: number }) {
+function Sheets({ view, page }: { view: ExamIntake; page: number }) {
   const { counts, status, rows, total } = view.sheets;
   const tiles: { icon: ReactNode; value: number; label: string; tone?: string }[] = [
     { icon: <PageIcon name="students" className="size-7" />, value: view.students, label: 'Students' },
@@ -609,7 +609,7 @@ function Sheets({ view, page }: { view: ExamBatch; page: number }) {
     },
     { icon: <PageIcon name="results" className="size-7" />, value: counts.published, label: 'Published' },
   ];
-  const base = `/admin/exams/${view.batch.id}`;
+  const base = `/admin/exams/${view.intake.id}`;
   return (
     <>
       <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">

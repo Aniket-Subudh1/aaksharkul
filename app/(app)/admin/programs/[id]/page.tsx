@@ -8,7 +8,7 @@ import {
   addProgrammeCourse,
   removeProgrammeCourse,
   saveBaskets,
-  saveBatch,
+  saveIntake,
   saveProgram,
   saveProgramOutcomes,
 } from '../../actions';
@@ -28,10 +28,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   getProgram,
-  listBatches,
+  listIntakes,
   listCurriculum,
   listDepartmentsForSelect,
-  type BatchRow,
+  type IntakeRow,
   type CurriculumRow,
   type ProgramDetail,
 } from '@/lib/data/structure';
@@ -165,13 +165,13 @@ async function Program({
 }
 
 async function Batches({ programId, page, path }: { programId: string; page: number; path: string }) {
-  const batches = await listBatches(programId, page);
+  const batches = await listIntakes(programId, page);
   return (
     <Section
       icon={<PageIcon name="batches" className="size-8" />}
       title="Batches"
       description="An intake year of students. Sections split a batch for offerings and enrolment."
-      action={<BatchDialog programId={programId} />}
+      action={<IntakeDialog programId={programId} />}
     >
       <DataTable
         bare
@@ -186,7 +186,7 @@ async function Batches({ programId, page, path }: { programId: string; page: num
           {
             header: 'Edit',
             className: 'w-0 text-right',
-            cell: (b) => <BatchDialog programId={programId} batch={b} />,
+            cell: (b) => <IntakeDialog programId={programId} batch={b} />,
           },
         ]}
         rows={batches.rows}
@@ -472,7 +472,7 @@ async function Curriculum({
   );
 }
 
-function BatchDialog({ programId, batch }: { programId: string; batch?: BatchRow }) {
+function IntakeDialog({ programId, batch }: { programId: string; batch?: IntakeRow }) {
   return (
     <FormDialog
       trigger={
@@ -489,7 +489,7 @@ function BatchDialog({ programId, batch }: { programId: string; batch?: BatchRow
       icon={<PageIcon name="batches" className="size-8" />}
       title={batch ? `Edit ${batch.name}` : 'Add a batch'}
       description="Students are created into a batch and section; offerings enrol a whole batch or one section."
-      action={saveBatch}
+      action={saveIntake}
       submitLabel={batch ? 'Save changes' : 'Add batch'}
       successMessage={batch ? 'Batch updated.' : 'Batch added.'}
     >

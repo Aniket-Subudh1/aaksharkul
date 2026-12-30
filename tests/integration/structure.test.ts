@@ -3,7 +3,7 @@ import {
   addProgrammeCourse,
   removeProgrammeCourse,
   saveBaskets,
-  saveBatch,
+  saveIntake,
   saveDepartment,
   saveProgram,
   saveProgramOutcomes,
@@ -13,7 +13,7 @@ import {
 import { db } from '@/lib/db';
 import { getProgram, getStructureCounts, listCurriculum, listDepartments, listPrograms } from '@/lib/data/structure';
 import { AuditLog } from '@/lib/models/audit-log';
-import { Batch } from '@/lib/models/batch';
+import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Department } from '@/lib/models/department';
@@ -33,7 +33,7 @@ const SAVED = { ok: true };
 beforeAll(async () => {
   await db();
   await Promise.all(
-    [AuditLog, Department, Program, Batch, Course, CurriculumEntry, Offering, Term].map((m) => m.createCollection()),
+    [AuditLog, Department, Program, Intake, Course, CurriculumEntry, Offering, Term].map((m) => m.createCollection()),
   );
   await Program.createIndexes();
 });
@@ -76,7 +76,7 @@ describe('getStructureCounts', () => {
       departments: await Department.countDocuments(),
       programs: await Program.countDocuments(),
       terms: await Term.countDocuments(),
-      batches: await Batch.countDocuments(),
+      intakes: await Intake.countDocuments(),
       noDepartment: await Program.countDocuments({ departmentId: null }),
     });
   });
@@ -277,15 +277,15 @@ describe('the curriculum', () => {
   });
 });
 
-describe('saveBatch', () => {
+describe('saveIntake', () => {
   it('splits sections, and one start year is one batch per programme', async () => {
     await asAdmin();
     const program = await Program.create({ code: 'BAT-1', name: 'B', departmentId: newId(), durationSemesters: 8 });
     const fields = { programId: String(program._id), name: '2026 intake', startYear: '2026', status: 'active' };
-    expect(await saveBatch(form({ ...fields, sections: 'A, B  C' }))).toMatchObject({ ok: true });
-    expect(await Batch.findOne({ programId: program._id })).toMatchObject({ sections: ['A', 'B', 'C'] });
-    expect(await saveBatch(form({ ...fields, sections: '' }))).toMatchObject({ ok: false, code: 'CONFLICT' });
-    expect(await saveBatch(form({ ...fields, sections: 'A, A' }))).toMatchObject({
+    expect(await saveIntake(form({ ...fields, sections: 'A, B  C' }))).toMatchObject({ ok: true });
+    expect(await Intake.findOne({ programId: program._id })).toMatchObject({ sections: ['A', 'B', 'C'] });
+    expect(await saveIntake(form({ ...fields, sections: '' }))).toMatchObject({ ok: false, code: 'CONFLICT' });
+    expect(await saveIntake(form({ ...fields, sections: 'A, A' }))).toMatchObject({
       ok: false,
       code: 'VALIDATION',
       fieldErrors: { sections: ['Each section can appear once.'] },
@@ -299,12 +299,12 @@ describe('saveBatch', () => {
         Program.create({ code, name: code, departmentId: newId(), durationSemesters: 8 }),
       ),
     );
-    const batch = await Batch.create({ programId: one._id, name: 'n', startYear: 2025 });
+    const intake = await Intake.create({ programId: one._id, name: 'n', startYear: 2025 });
     const edit = (programId: string) =>
-      form({ id: String(batch._id), programId, name: 'renamed', startYear: '2025', sections: 'A', status: 'active' });
-    expect(await saveBatch(edit(String(two._id)))).toMatchObject({ ok: false, code: 'NOT_FOUND' });
-    expect(await saveBatch(edit(String(one._id)))).toEqual(SAVED);
-    expect(await Batch.findById(batch._id)).toMatchObject({ name: 'renamed', sections: ['A'] });
+      form({ id: String(intake._id), programId, name: 'renamed', startYear: '2025', sections: 'A', status: 'active' });
+    expect(await saveIntake(edit(String(two._id)))).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+    expect(await saveIntake(edit(String(one._id)))).toEqual(SAVED);
+    expect(await Intake.findById(intake._id)).toMatchObject({ name: 'renamed', sections: ['A'] });
   });
 });
 

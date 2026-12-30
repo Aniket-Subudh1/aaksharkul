@@ -11,7 +11,7 @@ import type { MobileToken } from '@/lib/mobile/session';
 import { Assessment } from '@/lib/models/assessment';
 import { Attendance } from '@/lib/models/attendance';
 import { AuditLog } from '@/lib/models/audit-log';
-import { Batch } from '@/lib/models/batch';
+import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { Department } from '@/lib/models/department';
 import { EngagementDaily } from '@/lib/models/engagement-daily';
@@ -211,7 +211,7 @@ async function seedWorkspace(kind: WorkspaceKind, n: number, students: number) {
       departmentId: department._id,
       durationSemesters: 8,
     });
-    const batch = await Batch.create({ programId: program._id, name: '2026', startYear: 2026, status: 'active' });
+    const intake = await Intake.create({ programId: program._id, name: '2026', startYear: 2026, status: 'active' });
     const term = await Term.create({
       code: '2026-LOAD',
       name: 'Load term',
@@ -233,7 +233,7 @@ async function seedWorkspace(kind: WorkspaceKind, n: number, students: number) {
       _id: classIds[c],
       courseId: course._id,
       termId: term._id,
-      batchId: batch._id,
+      intakeId: intake._id,
       programId: program._id,
       departmentId: department._id,
       category: 'ugc',

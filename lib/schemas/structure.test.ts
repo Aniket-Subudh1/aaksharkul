@@ -160,7 +160,7 @@ describe('SaveBaskets', () => {
 });
 
 describe('CreateOfferings', () => {
-  const offering = { batchId: id, courseId: id, termId: id, 'sections[]': ['A', 'B'], 'faculty[]': [id] };
+  const offering = { intakeId: id, courseId: id, termId: id, 'sections[]': ['A', 'B'], 'faculty[]': [id] };
 
   it('takes several sections and faculty ticked or typed', () => {
     expect(CreateOfferings.safeParse(offering).success).toBe(true);

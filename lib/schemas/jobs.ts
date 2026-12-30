@@ -334,5 +334,10 @@ export const LockOfferingJob = z.object({ offeringId: objectId, syncRunId: objec
 export type LockOfferingJob = z.infer<typeof LockOfferingJob>;
 
 // `compute/gradeSheets` (M08): a batch's grade sheets for a term worked out again.
-export const GradeSheetsJob = z.object({ termId: objectId, batchId: objectId, syncRunId: objectId, actorId: objectId });
+export const GradeSheetsJob = z.object({
+  termId: objectId,
+  intakeId: objectId,
+  syncRunId: objectId,
+  actorId: objectId,
+});
 export type GradeSheetsJob = z.infer<typeof GradeSheetsJob>;

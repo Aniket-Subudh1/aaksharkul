@@ -9,7 +9,7 @@ import { db } from '@/lib/db';
 import { accessOf, lastDayOf } from '@/lib/domain/membership';
 import { covers, grantsOf, roleLine, type Holding, type Scope } from '@/lib/domain/permissions';
 import { contactOf } from '@/lib/domain/student-id';
-import { Batch } from '@/lib/models/batch';
+import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { Department } from '@/lib/models/department';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -269,7 +269,7 @@ export type MemberDetail = MemberRow & {
     employeeId: string | null;
     department: Named | null;
     program: Named | null;
-    batch: Named | null;
+    intake: Named | null;
     section: string | null;
   };
   lastLoginAt: Date | null;
@@ -319,14 +319,14 @@ export async function getMember(userId: string): Promise<MemberDetail | null> {
   };
   // M20b (Q8): where the workspace has no courses, nobody "takes" one.
   const courses = viewerHas(viewer, 'courses');
-  const [schools, departments, batches, department, program, batch, changeable, resettable, enrolled, courseCount] =
+  const [schools, departments, batches, department, program, intake, changeable, resettable, enrolled, courseCount] =
     await Promise.all([
       School.find({ _id: { $in: member.scope.schoolIds } }, { name: 1 }).lean(),
       Department.find({ _id: { $in: member.scope.departmentIds } }, { name: 1 }).lean(),
       Offering.find({ _id: { $in: member.scope.batchIds } }, { title: 1 }).lean(),
       member.departmentId ? Department.findById(member.departmentId, { name: 1 }).lean() : null,
       member.programId ? Program.findById(member.programId, { name: 1 }).lean() : null,
-      member.batchId ? Batch.findById(member.batchId, { name: 1 }).lean() : null,
+      member.intakeId ? Intake.findById(member.intakeId, { name: 1 }).lean() : null,
       mayActOn(viewer, { ...holding, userId }),
       mayReset(viewer, { ...holding, userId }),
       courses ? Enrollment.find(taking, { offeringId: 1 }).sort({ _id: -1 }).limit(10).lean() : [],
@@ -357,7 +357,7 @@ export async function getMember(userId: string): Promise<MemberDetail | null> {
       employeeId: member.employeeId ?? null,
       department: named(department),
       program: named(program),
-      batch: named(batch),
+      intake: named(intake),
       section: member.section ?? null,
     },
     lastLoginAt: user.lastLoginAt ?? null,
@@ -399,7 +399,7 @@ export type MemberPlaces = {
   departments: Choice[];
   programs: Choice[];
   // A university's intakes, for a student's details.
-  batches: Choice[];
+  intakes: Choice[];
   // M23: the batches someone may be limited to, each with its course, the latest to start first; none where courses do not
   // run in batches.
   runs: (Choice & { detail: string })[];
@@ -410,11 +410,11 @@ export async function getMemberPlaces(): Promise<MemberPlaces> {
   const viewer = await requireViewer('members.manage');
   await db();
   const reach = viewerHas(viewer, 'batches') ? await scopeFilter(viewer, 'members.manage') : null;
-  const [schools, departments, programs, batches, runs] = await Promise.all([
+  const [schools, departments, programs, intakes, runs] = await Promise.all([
     School.find({ status: 'active' }, { code: 1, name: 1 }).sort({ code: 1 }).limit(100).lean(),
     Department.find({}, { code: 1, name: 1 }).sort({ code: 1 }).limit(200).lean(),
     Program.find({}, { code: 1, name: 1 }).sort({ code: 1 }).limit(200).lean(),
-    Batch.find({ status: 'active' }, { programId: 1, name: 1, sections: 1 }).sort({ startYear: -1 }).limit(300).lean(),
+    Intake.find({ status: 'active' }, { programId: 1, name: 1, sections: 1 }).sort({ startYear: -1 }).limit(300).lean(),
     reach ? Offering.find(reach, { title: 1, courseId: 1 }).sort({ startsOn: -1, _id: -1 }).limit(300).lean() : [],
   ]);
   const courses = await Course.find({ _id: { $in: runs.map((run) => run.courseId) } }, { title: 1 }).lean();
@@ -428,7 +428,7 @@ export async function getMemberPlaces(): Promise<MemberPlaces> {
     schools: schools.map(choice),
     departments: departments.map(choice),
     programs: programs.map(choice),
-    batches: batches.map((b) => ({
+    intakes: intakes.map((b) => ({
       id: String(b._id),
       label: [codeOf.get(String(b.programId)), b.name, b.sections.length > 0 && `sections ${b.sections.join(', ')}`]
         .filter(Boolean)

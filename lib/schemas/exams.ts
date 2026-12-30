@@ -63,7 +63,7 @@ const reason = z
   .min(10, 'Say why, in at least 10 characters.')
   .max(500, 'Keep the reason to 500 characters.');
 
-export const BatchTerm = z.object({ termId: objectId, batchId: objectId });
+export const IntakeTerm = z.object({ termId: objectId, intakeId: objectId });
 
 // The reason is needed only when some students' internal marks are incomplete (M08 decision 2); the form always posts it.
 export const LockOffering = z.object({
@@ -71,5 +71,5 @@ export const LockOffering = z.object({
   overrideReason: z.preprocess((value) => (value === '' ? undefined : value), reason.optional()),
 });
 export const UnlockOffering = z.object({ offeringId: objectId, reason });
-export const ImportEndSem = BatchTerm.extend({ file: csvFile });
-export const UnpublishGradeSheets = BatchTerm.extend({ reason });
+export const ImportEndSem = IntakeTerm.extend({ file: csvFile });
+export const UnpublishGradeSheets = IntakeTerm.extend({ reason });

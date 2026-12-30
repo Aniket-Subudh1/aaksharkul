@@ -192,7 +192,7 @@ All collections below are tenant-owned (`tenantScoped`, 02 §7.5): `workspaceId`
 
 ### 5.1 `intakes` (renamed from `batches`, T1)
 
-Fields unchanged (`lib/models/batch.ts:3-14`): `programId` ObjectId required; `name` String ≤ 80 required; `startYear` Number 1990–2100 required; `sections` [String ≤ 10], ≤ 20, unique (`lib/schemas/structure.ts:154-169`); `status` `active` · `graduated`, default `active`. Index `{ workspaceId, programId, startYear }` unique (a programme's batch by year: setup lines, the people import). Every `batchId` that means the intake becomes `intakeId`: `offerings`, `gradeSheets`, `attainments`, `syncRuns`, `memberships` (M19's details), job payloads (`GradeSheetsJob`), DAL types and routes. The screen word stays "Batch" in University workspaces (01 §6.4 is unchanged).
+Fields unchanged (`lib/models/intake.ts`): `programId` ObjectId required; `name` String ≤ 80 required; `startYear` Number 1990–2100 required; `sections` [String ≤ 10], ≤ 20, unique; `status` `active` · `graduated`, default `active`. Index `{ programId, startYear }` unique (a programme's batch by year: setup lines, the people file). What means the intake is `intakeId` on `offerings`, `gradeSheets`, `attainments`, `syncRuns`, `memberships` and in job payloads. `batchId` and `batchIds` are left only where they mean a run (M23): `scope.batchIds`, `can(…, { batchId })`, `givenTo.batchIds`. The word on the screens, in the activity log (`entity: 'batch'`), in addresses (`?batch=`) and in what the student app reads (`batch`) stays "batch".
 
 ### 5.2 `programs`
 
@@ -560,17 +560,16 @@ Row builders per kind, pure, numbers as numbers (marks 2 dp, percentages 2 dp), 
 - **Load.** The student course Overview gains two indexed reads. T17 reruns `tests/load/pages.js` at 300 requests a second, p95 under 800 ms (02 §15.2).
 - **Cost.** No new service. Survey answers: about 200 bytes each; 30,000 students × 6 classes = 180,000 a term ≈ 36 MB. Exports: say 100 files a day × 5 MB kept 7 days = 3.5 GB × $0.015 a GB-month (02 §15.1) ≈ $0.05 a month. Both are rounding errors against the database line of $189 a month at 100,000 learners (`video-live-and-hosting-cost.md` §6). Cost per learner stays $0.020 at 100,000.
 
-## 13. Migration and rollout
+## 13. Moving what exists
 
-M19 removed the old customer's data (M19 §13, "No data migration"), so what exists is University workspaces created between M19 and M24 under the old shapes. `scripts/migrate-m24.ts` (`npm run db:migrate:m24 -- --workspace <id>` or `--all`, reading ids from the platform-wide `workspaces` collection and running each inside `withWorkspace`, 02 §7.3) is idempotent and, per workspace:
+Every deploy runs `scripts/sync-indexes.ts` before the new release is switched on (`infra/deploy.sh`), while the release before still serves. That script first calls `scripts/migrate-m24.ts`; a failure there stops the deploy, with the site as it was. Each part writes the new names beside the old ones and removes the old names of the part before, so the release before can come back. No dump is taken: the live data is a demonstration (the owner, 29 Dec 2026).
 
-1. Copies the workspace's documents from `batches` to `intakes` with the same ids and deletes them from `batches`; renames `batchId` to `intakeId` in its `offerings`, `gradeSheets`, `attainments`, `syncRuns` and `memberships` (first read how Mongoose 9.11 casts a `$rename` of a path the schema no longer has, in `node_modules/mongoose/`; use the driver's update through the model only if the cast drops it). After `--all`, the empty `batches` collection is dropped and `npm run db:indexes` builds the new indexes.
-2. Programmes: `outcomeTitles` → `outcomes`: every old code that has a title or is mapped by a course in the programme's curriculum, in code order, statement = title (or empty), name empty; no renumbering, so a programme that used PO12 keeps PO12 (§3 Out).
-3. Marking policy: the stored `evaluation` setting and every class's copy → `convertLegacyPolicy` (E9), `confirmed: true`. Before writing, for every credit class it recomputes internal marks in memory with the new code and compares with the stored `internalMarks` (parts, components, internal %, complete); any difference stops that workspace with the class named, writing nothing for it. `internalMarks.parts` gain `component: 'theory'`.
-4. `attendanceMinPct` → `attendanceRule.minPct` with the value in effect (75 if never saved), so no flag changes; new workspaces start with none.
-5. Unsets `stream` and `courseType` on curriculum entries, and `outcomeTitles`.
+1. **Part 1, batches are intakes** (T1, `moveIntakes`). `batches` are copied to `intakes` with the same ids, and `batchId` to `intakeId` on `offerings`, `memberships`, `gradeSheets`, `attainments` and `syncRuns`. It runs while the old unique index on classes stands, which the same step drops right after: left in place it would see every new class as one of no batch. From then on nothing is copied again, so a batch someone has taken off a person stays off.
+2. **Part 1, the minimum attendance** (T3). `attendanceMinPct` → `attendanceRule.minPct` with the value in effect (75 if never saved) for each University workspace that exists, so no flag changes; new workspaces start with none.
+3. **Part 2, marking policies** (T7). The stored `evaluation` and `grading` settings → one policy for every batch and programme, without least marks (E9); every class's copy → `policy`, beside `evaluation`; `internalMarks.parts` gain their component. Before anything is written, every credit class's internal marks are worked out with the new code and compared with the stored ones (parts, components, internal %, complete). One difference stops the deploy, and the log names the class.
+4. **Part 3, outcomes** (T10). `outcomeTitles` → `outcomes`: every old code that has a title or is mapped by a course of the programme, in code order, name = title (or the code), statement empty; no renumbering, so a programme that used PO12 keeps it (§3 Out).
 
-Release order: (1) `mongodump` of the database; (2) stop the worker; (3) deploy the build; (4) run the migration with `--all` and keep its report in `PROGRESS.md`; (5) start the worker. Switching back: restore the dump and deploy the previous build; a partial run is safe to repeat. No redirects from `/admin/*`: the routes served only the old customer and the staff of workspaces made since M19 (M19 moves admin screens).
+No redirects from `/admin/*`: those pages served only the staff of workspaces made since M19.
 
 ## 14. Tasks
 

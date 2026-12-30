@@ -91,7 +91,7 @@ export async function MemberPanel({
           <Fact label="Employee id">{details.employeeId ?? '—'}</Fact>
           <Fact label="Department">{details.department?.name ?? '—'}</Fact>
           <Fact label="Programme">{details.program?.name ?? '—'}</Fact>
-          <Fact label="Batch">{details.batch?.name ?? '—'}</Fact>
+          <Fact label="Batch">{details.intake?.name ?? '—'}</Fact>
           <Fact label="Section">{details.section ?? '—'}</Fact>
         </Block>
       )}
@@ -208,7 +208,7 @@ function EditRoles({ person, roles, places }: { person: MemberDetail; roles: Rol
 // The structure module's six details (§7.3). An emptied field is cleared.
 function EditDetails({ person, places }: { person: MemberDetail; places: MemberPlaces }) {
   const { details } = person;
-  const pick = (name: string, label: string, options: MemberPlaces['batches'], value: string | undefined) => (
+  const pick = (name: string, label: string, options: MemberPlaces['intakes'], value: string | undefined) => (
     <Choice
       name={name}
       label={label}
@@ -235,7 +235,7 @@ function EditDetails({ person, places }: { person: MemberDetail; places: MemberP
       </Field>
       {pick('departmentId', 'Department', places.departments, details.department?.id)}
       {pick('programId', 'Programme', places.programs, details.program?.id)}
-      {pick('batchId', 'Batch', places.batches, details.batch?.id)}
+      {pick('intakeId', 'Batch', places.intakes, details.intake?.id)}
       <Field name="section" label="Section">
         <Input name="section" maxLength={10} defaultValue={details.section ?? ''} className="sm:w-24" />
       </Field>

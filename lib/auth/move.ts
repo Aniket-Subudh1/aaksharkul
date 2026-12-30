@@ -51,7 +51,7 @@ const FIELDS = {
   employeeId: 1,
   departmentId: 1,
   programId: 1,
-  batchId: 1,
+  intakeId: 1,
   section: 1,
   loginId: 1,
 } as const;
@@ -200,13 +200,13 @@ export async function confirmMove(school: School, token: string): Promise<{ late
           { session },
         );
         // The workspace's details go with them; what the old membership lacks, the new one keeps.
-        const { rollNo, employeeId, departmentId, programId, batchId, section, loginId } = member;
+        const { rollNo, employeeId, departmentId, programId, intakeId, section, loginId } = member;
         const details = {
           rollNo,
           employeeId,
           departmentId,
           programId,
-          batchId,
+          intakeId,
           section,
           loginId,
           pinHash: pin?.pinHash,

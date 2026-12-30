@@ -12,7 +12,7 @@ import { env } from '@/lib/env';
 import { Assessment } from '@/lib/models/assessment';
 import { Attainment } from '@/lib/models/attainment';
 import { AuditLog } from '@/lib/models/audit-log';
-import { Batch } from '@/lib/models/batch';
+import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { EndSemMark } from '@/lib/models/end-sem-mark';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -70,7 +70,7 @@ beforeAll(async () => {
       Assessment,
       Attainment,
       AuditLog,
-      Batch,
+      Intake,
       Course,
       EndSemMark,
       Enrollment,
@@ -117,7 +117,7 @@ async function world(size = MARKS.length) {
     endsOn: new Date(Date.UTC(2026, 11, 15)),
     status: 'current',
   });
-  const batch = await Batch.create({
+  const intake = await Intake.create({
     programId: program._id,
     name: `Batch A${i}`,
     startYear: 2000 + i,
@@ -131,7 +131,7 @@ async function world(size = MARKS.length) {
   ]);
   const students = await Promise.all(
     Array.from({ length: size }, (_, s) =>
-      makeUser({ batchId: batch._id, programId: program._id, rollNo: `A${i}R${String(s + 1).padStart(2, '0')}` }),
+      makeUser({ intakeId: intake._id, programId: program._id, rollNo: `A${i}R${String(s + 1).padStart(2, '0')}` }),
     ),
   );
   const [co1, co2, co3] = [newId(), newId(), newId()];
@@ -159,7 +159,7 @@ async function world(size = MARKS.length) {
   const offering = await makeOffering({
     courseId: course._id,
     termId: term._id,
-    batchId: batch._id,
+    intakeId: intake._id,
     programId: program._id,
     departmentId,
     credits: { theory: 3, practice: 0, project: 0 },
@@ -170,7 +170,7 @@ async function world(size = MARKS.length) {
   return {
     program,
     term,
-    batch,
+    intake,
     faculty,
     hod,
     otherHod,
@@ -284,7 +284,7 @@ describe('working attainment out', () => {
     expect(r).toMatchObject({
       config: SETTINGS.attainment.schema.parse({}),
       programId: w.program._id,
-      batchId: w.batch._id,
+      intakeId: w.intake._id,
       termId: w.term._id,
       computedAt: now,
       computedBy: null,
@@ -427,7 +427,9 @@ describe('what queues it (EXM-06)', () => {
       ...w.students.map((s) => `${s.rollNo},${w.course.code},${w.term.code},40,,`),
     ].join('\n');
     const file = new File([csv], 'marks.csv', { type: 'text/csv' });
-    expect(await importEndSem(form({ termId: String(w.term._id), batchId: String(w.batch._id), file }))).toMatchObject({
+    expect(
+      await importEndSem(form({ termId: String(w.term._id), intakeId: String(w.intake._id), file })),
+    ).toMatchObject({
       ok: true,
     });
     await finished(`att-${w.id}`);
@@ -440,12 +442,12 @@ describe('what queues it (EXM-06)', () => {
       termId: w.term._id,
       studentId: w.students[0]._id,
       programId: w.program._id,
-      batchId: w.batch._id,
+      intakeId: w.intake._id,
       status: 'draft',
       computedAt: new Date(),
     });
     await signInAs(w.admin);
-    expect(await publishGradeSheets({ termId: String(w.term._id), batchId: String(w.batch._id) })).toMatchObject({
+    expect(await publishGradeSheets({ termId: String(w.term._id), intakeId: String(w.intake._id) })).toMatchObject({
       ok: true,
     });
     await finished(`att-${w.id}`);
@@ -507,7 +509,7 @@ describe('who reads it', () => {
         courseId,
         section,
         termId: w.term._id,
-        batchId: w.batch._id,
+        intakeId: w.intake._id,
         programId: w.program._id,
         departmentId: w.offering.departmentId,
       });
@@ -517,7 +519,7 @@ describe('who reads it', () => {
         offeringId,
         courseId,
         programId: w.program._id,
-        batchId: w.batch._id,
+        intakeId: w.intake._id,
         termId: w.term._id,
         config: SETTINGS.attainment.schema.parse({}),
         outcomes: [{ code: 'PO1', value: po1 }],
@@ -528,7 +530,7 @@ describe('who reads it', () => {
       stored(sectionB._id, w.course._id, 2),
       stored(otherA._id, other._id, 1.5),
     ]);
-    const input = { programId: String(w.program._id), batchId: String(w.batch._id) };
+    const input = { programId: String(w.program._id), intakeId: String(w.intake._id) };
     await signInAs(w.hod);
     const report = await getProgramAttainment(input);
     expect(report.courses.map((c) => [c.code, c.outcomes?.find((o) => o.code === 'PO1')?.value])).toEqual(
@@ -551,14 +553,14 @@ describe('who reads it', () => {
     await signInAs(w.hod);
     const filters = await getAttainmentFilters({ programId: String(foreign._id), termId: String(newId()) });
     expect(filters.programmes.map((p) => p.id)).toEqual([String(w.program._id)]);
-    expect(filters).toMatchObject({ programId: String(w.program._id), batchId: String(w.batch._id), termId: null });
-    expect(filters.batches).toEqual([{ id: String(w.batch._id), label: w.batch.name }]);
+    expect(filters).toMatchObject({ programId: String(w.program._id), intakeId: String(w.intake._id), termId: null });
+    expect(filters.intakes).toEqual([{ id: String(w.intake._id), label: w.intake.name }]);
     await signInAs(w.admin);
     const all = await getAttainmentFilters({ programId: String(foreign._id) });
     expect(all.programmes.map((p) => p.id)).toEqual(
       expect.arrayContaining([String(w.program._id), String(foreign._id)]),
     );
-    expect(all).toMatchObject({ programId: String(foreign._id), batchId: null });
+    expect(all).toMatchObject({ programId: String(foreign._id), intakeId: null });
     await signInAs(w.students[0]);
     await expect(getAttainmentFilters({})).rejects.toThrow();
   });

@@ -13,7 +13,7 @@ import { DEFAULT_OUTCOME_TITLES } from '@/lib/domain/catalog';
 import { accessFrom } from '@/lib/domain/store';
 import { Assessment } from '@/lib/models/assessment';
 import { Attainment } from '@/lib/models/attainment';
-import { Batch } from '@/lib/models/batch';
+import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Department } from '@/lib/models/department';
@@ -93,7 +93,7 @@ type Details = {
   employeeId?: string;
   departmentId?: Types.ObjectId;
   programId?: Types.ObjectId;
-  batchId?: Types.ObjectId;
+  intakeId?: Types.ObjectId;
   section?: string;
   scope?: { schoolIds?: Types.ObjectId[]; departmentIds?: Types.ObjectId[] };
 };
@@ -204,9 +204,9 @@ await withWorkspace(String(workspace._id), async () => {
   const program = found(btech, 'programme BTECH-CSE');
   const mscMath = found(msc, 'programme MSC-MATH');
 
-  const batch = found(
+  const intake = found(
     await upsert(
-      Batch,
+      Intake,
       { programId: program._id, startYear: 2025 },
       { programId: program._id, name: '2025', startYear: 2025, sections: ['A', 'B'] },
     ),
@@ -253,7 +253,7 @@ await withWorkspace(String(workspace._id), async () => {
       return person(`student${n}@seed.example.test`, `Student ${n}`, ['student'], {
         rollNo: `2501CSE0${n}`,
         programId: program._id,
-        batchId: batch._id,
+        intakeId: intake._id,
         section: 'A',
         departmentId: department._id,
       });
@@ -339,7 +339,7 @@ await withWorkspace(String(workspace._id), async () => {
       addedBy: owner._id,
       rollNo,
       programId: program._id,
-      batchId: batch._id,
+      intakeId: intake._id,
       section: 'B',
       departmentId: department._id,
     });
@@ -564,11 +564,11 @@ await withWorkspace(String(workspace._id), async () => {
   const offering = found(
     await upsert(
       Offering,
-      { courseId: programming._id, termId: term._id, batchId: batch._id, section: 'A' },
+      { courseId: programming._id, termId: term._id, intakeId: intake._id, section: 'A' },
       {
         courseId: programming._id,
         termId: term._id,
-        batchId: batch._id,
+        intakeId: intake._id,
         section: 'A',
         programId: program._id,
         departmentId: department._id,
@@ -586,11 +586,11 @@ await withWorkspace(String(workspace._id), async () => {
   );
   await upsert(
     Offering,
-    { courseId: excel._id, termId: term._id, batchId: batch._id, section: 'B' },
+    { courseId: excel._id, termId: term._id, intakeId: intake._id, section: 'B' },
     {
       courseId: excel._id,
       termId: term._id,
-      batchId: batch._id,
+      intakeId: intake._id,
       section: 'B',
       programId: program._id,
       departmentId: department._id,
@@ -607,11 +607,11 @@ await withWorkspace(String(workspace._id), async () => {
   const tracker = found(
     await upsert(
       Offering,
-      { courseId: ethics._id, termId: term._id, batchId: batch._id, section: 'A' },
+      { courseId: ethics._id, termId: term._id, intakeId: intake._id, section: 'A' },
       {
         courseId: ethics._id,
         termId: term._id,
-        batchId: batch._id,
+        intakeId: intake._id,
         section: 'A',
         programId: program._id,
         departmentId: department._id,
@@ -628,7 +628,7 @@ await withWorkspace(String(workspace._id), async () => {
     'offering DEMO1014 A',
   );
 
-  const enrolled = (await Membership.find({ batchId: batch._id, section: 'A' }, { userId: 1 }).lean()).map((m) => ({
+  const enrolled = (await Membership.find({ intakeId: intake._id, section: 'A' }, { userId: 1 }).lean()).map((m) => ({
     _id: m.userId,
   }));
   await Enrollment.bulkWrite(
@@ -677,11 +677,11 @@ await withWorkspace(String(workspace._id), async () => {
     const labOffering = found(
       await upsert(
         Offering,
-        { courseId: lab._id, termId: past._id, batchId: batch._id, section: 'A' },
+        { courseId: lab._id, termId: past._id, intakeId: intake._id, section: 'A' },
         {
           courseId: lab._id,
           termId: past._id,
-          batchId: batch._id,
+          intakeId: intake._id,
           section: 'A',
           programId: program._id,
           departmentId: department._id,
@@ -888,9 +888,9 @@ await withWorkspace(String(club._id), async () => {
     ),
     'programme EVENING',
   );
-  const batch = found(
+  const intake = found(
     await upsert(
-      Batch,
+      Intake,
       { programId: program._id, startYear: 2026 },
       { programId: program._id, name: '2026', startYear: 2026, sections: ['A'] },
     ),
@@ -927,11 +927,11 @@ await withWorkspace(String(club._id), async () => {
   const offering = found(
     await upsert(
       Offering,
-      { courseId: course._id, termId: term._id, batchId: batch._id, section: 'A' },
+      { courseId: course._id, termId: term._id, intakeId: intake._id, section: 'A' },
       {
         courseId: course._id,
         termId: term._id,
-        batchId: batch._id,
+        intakeId: intake._id,
         section: 'A',
         programId: program._id,
         departmentId: department._id,

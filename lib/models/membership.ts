@@ -48,7 +48,7 @@ const membershipSchema = new Schema(
     employeeId: { type: String, trim: true, maxlength: 30 },
     departmentId: { type: Schema.Types.ObjectId },
     programId: { type: Schema.Types.ObjectId },
-    batchId: { type: Schema.Types.ObjectId },
+    intakeId: { type: Schema.Types.ObjectId },
     section: { type: String, trim: true, maxlength: 10 },
     // T7b (LRN-07): what a student types at the address instead of an e-mail (cleanLoginId), with a 6-digit PIN the
     // server drew, kept only as its argon2id hash.
@@ -138,7 +138,7 @@ membershipSchema.index(
 membershipSchema.index({ email: 1 }, { partialFilterExpression: { email: { $gt: '' } }, name: 'email_1_set' });
 // M20: a group's people, a notice's readers.
 membershipSchema.index({ workspaceId: 1, groupIds: 1 });
-membershipSchema.index({ workspaceId: 1, batchId: 1, section: 1 });
+membershipSchema.index({ workspaceId: 1, intakeId: 1, section: 1 });
 // People search. A text index with an equality prefix needs the workspace in every search.
 membershipSchema.index({ workspaceId: 1, name: 'text', email: 'text', rollNo: 'text', loginId: 'text' });
 

@@ -6,7 +6,7 @@ import { policyOf } from '@/lib/data/internal-marks';
 import { notesOf } from '@/lib/data/locks';
 import { gradeSheet, type CourseMarks } from '@/lib/domain/grades';
 import { log } from '@/lib/log';
-import { Batch } from '@/lib/models/batch';
+import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { EndSemMark } from '@/lib/models/end-sem-mark';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -34,12 +34,12 @@ export async function workOutGradeSheets(job: GradeSheetsJob, now: Date, lastTry
   try {
     await db();
     const termId = new Types.ObjectId(job.termId);
-    const batch = await Batch.findById(job.batchId, { programId: 1 }).lean();
-    if (!batch) throw new Error(`Batch ${job.batchId} not found.`);
+    const intake = await Intake.findById(job.intakeId, { programId: 1 }).lean();
+    if (!intake) throw new Error(`Batch ${job.intakeId} not found.`);
     const grading = SETTINGS.grading.schema.parse(
       (await Setting.findOne({ key: 'grading' }, { value: 1 }).lean())?.value ?? {},
     );
-    const students = await Membership.find({ batchId: batch._id, status: 'active' }, { userId: 1 })
+    const students = await Membership.find({ intakeId: intake._id, status: 'active' }, { userId: 1 })
       .lean()
       .then((members) => members.map(asPerson));
     // The term's credit courses met so far, by offering id (null: not a credit course of this term).
@@ -105,7 +105,7 @@ export async function workOutGradeSheets(job: GradeSheetsJob, now: Date, lastTry
           }),
           grading,
         );
-        const base = { termId, studentId, programId: batch.programId, batchId: batch._id, computedAt: now };
+        const base = { termId, studentId, programId: intake.programId, intakeId: intake._id, computedAt: now };
         if (sheet.status === 'incomplete') stats.failed++;
         else stats.applied++;
         writes.push({
@@ -136,7 +136,7 @@ export async function workOutGradeSheets(job: GradeSheetsJob, now: Date, lastTry
       if (writes.length > 0) await GradeSheet.bulkWrite(writes, { ordered: false });
     }
     await SyncRun.updateOne({ _id: job.syncRunId }, { $set: { status: 'succeeded', finishedAt: new Date(), stats } });
-    log.info('grade sheets', { batchId: job.batchId, termId: job.termId, ...stats });
+    log.info('grade sheets', { intakeId: job.intakeId, termId: job.termId, ...stats });
   } catch (error) {
     if (lastTry) {
       await SyncRun.updateOne(

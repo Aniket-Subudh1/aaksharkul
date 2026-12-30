@@ -11,7 +11,7 @@ const attainmentSchema = new Schema(
     offeringId: { type: Schema.Types.ObjectId, required: true },
     courseId: { type: Schema.Types.ObjectId, required: true },
     programId: { type: Schema.Types.ObjectId, required: true },
-    batchId: { type: Schema.Types.ObjectId, required: true },
+    intakeId: { type: Schema.Types.ObjectId, required: true },
     termId: { type: Schema.Types.ObjectId, required: true },
     config: {
       type: new Schema(

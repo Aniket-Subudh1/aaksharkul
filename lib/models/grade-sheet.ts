@@ -11,7 +11,7 @@ const gradeSheetSchema = new Schema(
     termId: { type: Schema.Types.ObjectId, required: true },
     studentId: { type: Schema.Types.ObjectId, required: true },
     programId: { type: Schema.Types.ObjectId, required: true },
-    batchId: { type: Schema.Types.ObjectId, required: true },
+    intakeId: { type: Schema.Types.ObjectId, required: true },
     rows: {
       type: [
         {
@@ -61,7 +61,7 @@ const gradeSheetSchema = new Schema(
 
 tenantScoped(gradeSheetSchema);
 gradeSheetSchema.index({ termId: 1, studentId: 1 }, { unique: true });
-gradeSheetSchema.index({ termId: 1, batchId: 1, status: 1 });
+gradeSheetSchema.index({ termId: 1, intakeId: 1, status: 1 });
 gradeSheetSchema.index({ 'rows.offeringId': 1, status: 1 });
 
 export type GradeSheetDoc = InferSchemaType<typeof gradeSheetSchema>;

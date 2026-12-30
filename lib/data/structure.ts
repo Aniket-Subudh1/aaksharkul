@@ -7,7 +7,7 @@ import { cacheTags } from '@/lib/cache-tags';
 import { db } from '@/lib/db';
 import { istDayKey } from '@/lib/domain/time';
 import { creditTotal, type Credits } from '@/lib/domain/catalog';
-import { Batch } from '@/lib/models/batch';
+import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Department } from '@/lib/models/department';
@@ -26,7 +26,7 @@ export async function getStructureCounts(): Promise<{
   departments: number;
   programs: number;
   terms: number;
-  batches: number;
+  intakes: number;
   noDepartment: number;
 }> {
   await requireViewer('structure.manage');
@@ -40,14 +40,14 @@ async function readStructureCounts(workspaceId: string) {
   cacheTag(cacheTags.structure(workspaceId), cacheTags.catalog(workspaceId));
   await db();
   return withWorkspace(workspaceId, async () => {
-    const [departments, programs, terms, batches, noDepartment] = await Promise.all([
+    const [departments, programs, terms, intakes, noDepartment] = await Promise.all([
       Department.countDocuments(),
       Program.countDocuments(),
       Term.countDocuments(),
-      Batch.countDocuments(),
+      Intake.countDocuments(),
       Program.countDocuments({ departmentId: null }),
     ]);
-    return { departments, programs, terms, batches, noDepartment };
+    return { departments, programs, terms, intakes, noDepartment };
   });
 }
 
@@ -289,7 +289,7 @@ export async function listCurriculum(
   };
 }
 
-export type BatchRow = {
+export type IntakeRow = {
   id: string;
   name: string;
   startYear: number;
@@ -297,16 +297,16 @@ export type BatchRow = {
   status: 'active' | 'graduated';
 };
 
-export async function listBatches(programId: string, page: number): Promise<{ rows: BatchRow[]; total: number }> {
+export async function listIntakes(programId: string, page: number): Promise<{ rows: IntakeRow[]; total: number }> {
   await requireViewer('structure.manage');
   await db();
   const [docs, total] = await Promise.all([
-    Batch.find({ programId }, { name: 1, startYear: 1, sections: 1, status: 1 })
+    Intake.find({ programId }, { name: 1, startYear: 1, sections: 1, status: 1 })
       .sort({ startYear: -1 })
       .skip(skip(page))
       .limit(pageSize)
       .lean(),
-    Batch.countDocuments({ programId }),
+    Intake.countDocuments({ programId }),
   ]);
   return {
     rows: docs.map((b) => ({

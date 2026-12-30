@@ -4,7 +4,7 @@ import { requireViewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
 import { STALE_RUN_MS } from '@/lib/data/exams';
 import { githubConfigured, installUrl } from '@/lib/integrations/github';
-import { Batch } from '@/lib/models/batch';
+import { Intake } from '@/lib/models/intake';
 import { Project } from '@/lib/models/project';
 import { SyncRun } from '@/lib/models/sync-run';
 import { User } from '@/lib/models/user';
@@ -76,7 +76,7 @@ const isExamKind = (kind: string): kind is (typeof EXAM_KINDS)[number] => EXAM_K
 export type ExamRun = {
   id: string;
   kind: (typeof EXAM_KINDS)[number];
-  batch: { id: string; name: string } | null;
+  intake: { id: string; name: string } | null;
   termId: string | null;
   at: Date;
   by: string;
@@ -91,16 +91,16 @@ export async function listExamRuns(): Promise<ExamRun[]> {
   await db();
   const runs = await SyncRun.find(
     { kind: { $in: EXAM_KINDS } },
-    { kind: 1, batchId: 1, termId: 1, startedAt: 1, updatedAt: 1, actorId: 1, status: 1, stats: 1 },
+    { kind: 1, intakeId: 1, termId: 1, startedAt: 1, updatedAt: 1, actorId: 1, status: 1, stats: 1 },
   )
     .sort({ startedAt: -1 })
     .limit(50)
     .lean();
-  const [batches, actors] = await Promise.all([
-    Batch.find({ _id: { $in: runs.flatMap((r) => r.batchId ?? []) } }, { name: 1 }).lean(),
+  const [intakes, actors] = await Promise.all([
+    Intake.find({ _id: { $in: runs.flatMap((r) => r.intakeId ?? []) } }, { name: 1 }).lean(),
     User.find({ _id: { $in: runs.flatMap((r) => r.actorId ?? []) } }, { name: 1 }).lean(),
   ]);
-  const batchOf = new Map(batches.map((b) => [String(b._id), b.name]));
+  const intakeOf = new Map(intakes.map((b) => [String(b._id), b.name]));
   const actorOf = new Map(actors.map((a) => [String(a._id), a.name]));
   return runs.flatMap(({ kind, ...run }) =>
     isExamKind(kind)
@@ -108,7 +108,7 @@ export async function listExamRuns(): Promise<ExamRun[]> {
           {
             id: String(run._id),
             kind,
-            batch: run.batchId ? { id: String(run.batchId), name: batchOf.get(String(run.batchId)) ?? '—' } : null,
+            intake: run.intakeId ? { id: String(run.intakeId), name: intakeOf.get(String(run.intakeId)) ?? '—' } : null,
             termId: run.termId ? String(run.termId) : null,
             at: run.startedAt,
             by: actorOf.get(String(run.actorId)) ?? 'an administrator',

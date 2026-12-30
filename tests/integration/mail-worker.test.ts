@@ -554,7 +554,7 @@ describe('mail worker', () => {
     const offering = await m.Offering.create({
       courseId: course._id,
       termId: new Types.ObjectId(),
-      batchId: new Types.ObjectId(),
+      intakeId: new Types.ObjectId(),
       programId: program._id,
       departmentId,
       category: 'ugc',

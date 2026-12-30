@@ -153,7 +153,7 @@ describe('deans and heads of department (M14)', () => {
     const admin = await viewerOf(await makeUser({ presets: ['admin'] }));
     const hod = await viewerOf(await makeUser({ presets: ['teacher', 'hod'], departmentId: own }));
     const dean = await viewerOf(await makeUser({ presets: ['dean'], schoolId: newId() }));
-    const run = (departmentId: Types.ObjectId) => ({ departmentId, batchId: newId() });
+    const run = (departmentId: Types.ObjectId) => ({ departmentId, intakeId: newId() });
     expect(await canAtRun(admin, 'courses.manage', run(newId()))).toBe(true);
     expect(await canAtRun(hod, 'courses.manage', run(own))).toBe(true);
     expect(await canAtRun(hod, 'courses.manage', run(newId()))).toBe(false);

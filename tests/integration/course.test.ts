@@ -100,7 +100,7 @@ describe('createCourse', () => {
       category: 'skill',
       status: 'draft',
       termId: null,
-      batchId: null,
+      intakeId: null,
       credits: { theory: 0, practice: 0, project: 0 },
       joinOpen: true,
     });

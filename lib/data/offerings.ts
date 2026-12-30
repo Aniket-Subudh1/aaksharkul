@@ -10,7 +10,7 @@ import { db } from '@/lib/db';
 import { AppError } from '@/lib/errors';
 import { formatCredits } from '@/lib/domain/catalog';
 import { activeOn } from '@/lib/domain/membership';
-import { Batch } from '@/lib/models/batch';
+import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -75,7 +75,7 @@ export async function listCurriculumForSelect(programId: string): Promise<Course
   return readCurriculumOptions(await workspaceInScope(), programId);
 }
 
-export type BatchOption = Option & {
+export type IntakeOption = Option & {
   programId: string;
   programme: string;
   departmentId: string | null;
@@ -83,14 +83,14 @@ export type BatchOption = Option & {
 };
 
 // Active batches of every programme, for the first step of the New offering dialog.
-export async function listBatchesForSelect(): Promise<BatchOption[]> {
+export async function listIntakesForSelect(): Promise<IntakeOption[]> {
   const { departments } = await managed();
   await requireModule('structure');
-  return readBatchOptions(await workspaceInScope(), departments);
+  return readIntakeOptions(await workspaceInScope(), departments);
 }
 
 // M18 T2: some departments' batches, or every batch; expired by the batch and programme actions.
-async function readBatchOptions(workspaceId: string, departments: string[] | null): Promise<BatchOption[]> {
+async function readIntakeOptions(workspaceId: string, departments: string[] | null): Promise<IntakeOption[]> {
   'use cache';
   cacheLife('facts');
   cacheTag(cacheTags.structure(workspaceId), cacheTags.catalog(workspaceId));
@@ -101,7 +101,7 @@ async function readBatchOptions(workspaceId: string, departments: string[] | nul
           .limit(500)
           .lean()
       : null;
-    const docs = await Batch.find(
+    const docs = await Intake.find(
       { status: 'active', ...(own ? { programId: { $in: own.map((p) => p._id) } } : {}) },
       { programId: 1, name: 1, startYear: 1, sections: 1 },
     )

@@ -37,7 +37,7 @@ async function Exams({ searchParams }: { searchParams: PageProps<'/admin/exams'>
   const tiles: { icon: ReactNode; value: string; label: string }[] = [
     {
       icon: <PageIcon name="batches" className="size-7" />,
-      value: String(view.totals.batches),
+      value: String(view.totals.intakes),
       label: 'Batches this term',
     },
     {

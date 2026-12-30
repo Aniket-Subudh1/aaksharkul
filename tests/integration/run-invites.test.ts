@@ -78,7 +78,7 @@ const id = (doc: Run) => String(doc._id);
 const batch = (title = `JEE ${++n}`, over: Parameters<typeof makeOffering>[0] = {}) =>
   makeOffering({
     ...{ title, facultyIds: [teacher._id], status: 'active', category: 'skill' },
-    ...{ termId: null, batchId: null, departmentId: null },
+    ...{ termId: null, intakeId: null, departmentId: null },
     ...over,
   });
 

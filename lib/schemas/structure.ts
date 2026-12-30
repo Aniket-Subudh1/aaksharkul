@@ -135,7 +135,7 @@ export const SaveProgramOutcomes = z.preprocess(
   }),
 );
 
-export const SaveBatch = z.object({
+export const SaveIntake = z.object({
   id: objectId.optional(),
   programId: objectId,
   name: text(80),
@@ -368,7 +368,7 @@ const facultyMessage = { message: 'Choose 1 to 5 teachers.', path: ['faculty[]']
 // One offering per ticked section; "*" is the whole batch (a batch without sections, or all of it at once).
 export const CreateOfferings = z
   .object({
-    batchId: objectId,
+    intakeId: objectId,
     courseId: objectId,
     termId: objectId,
     'sections[]': z.preprocess(

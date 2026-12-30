@@ -21,7 +21,7 @@ const syncRunSchema = new Schema(
     },
     offeringId: { type: Schema.Types.ObjectId, default: null },
     termId: { type: Schema.Types.ObjectId, default: null },
-    batchId: { type: Schema.Types.ObjectId, default: null },
+    intakeId: { type: Schema.Types.ObjectId, default: null },
     projectId: { type: Schema.Types.ObjectId, default: null },
     status: { type: String, enum: ['running', 'succeeded', 'partial', 'failed'], required: true, default: 'running' },
     actorId: { type: Schema.Types.ObjectId, default: null },
@@ -62,7 +62,7 @@ const syncRunSchema = new Schema(
 tenantScoped(syncRunSchema);
 syncRunSchema.index({ kind: 1, startedAt: -1 });
 syncRunSchema.index({ offeringId: 1, startedAt: -1 });
-syncRunSchema.index({ batchId: 1, termId: 1, startedAt: -1 });
+syncRunSchema.index({ intakeId: 1, termId: 1, startedAt: -1 });
 
 export type SyncRunDoc = InferSchemaType<typeof syncRunSchema>;
 export const SyncRun: Model<SyncRunDoc> = mongoose.models.SyncRun ?? mongoose.model('SyncRun', syncRunSchema);

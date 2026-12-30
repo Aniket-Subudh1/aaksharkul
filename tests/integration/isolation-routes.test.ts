@@ -7,7 +7,7 @@ import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { buildKey } from '@/lib/domain/uploads';
 import { startMobileSession } from '@/lib/mobile/session';
-import { Batch } from '@/lib/models/batch';
+import { Intake } from '@/lib/models/intake';
 import { Lesson } from '@/lib/models/lesson';
 import { LiveSession } from '@/lib/models/live-session';
 import { Membership } from '@/lib/models/membership';
@@ -77,7 +77,7 @@ async function school(name: string, pupil: Id & { name: string; email: string })
     });
     const teacher = await makeUser({ presets: ['teacher'] });
     const program = await makeProgram({ code: 'BTECH' });
-    const batch = await Batch.create({ programId: program._id, name: '2025', startYear: 2025, status: 'active' });
+    const intake = await Intake.create({ programId: program._id, name: '2025', startYear: 2025, status: 'active' });
     const term = await Term.create({
       ...{ code: '2026-ODD', name: 'Odd 2026', academicYear: '2026-27', status: 'current' },
       ...{ startsOn: new Date('2026-07-01'), endsOn: new Date('2027-06-30') },
@@ -85,7 +85,7 @@ async function school(name: string, pupil: Id & { name: string; email: string })
     const course = await makeCourse({ code: 'CS101', title: 'Programming' });
     const moduleId = newId();
     const offering = await makeOffering({
-      ...{ courseId: course._id, termId: term._id, batchId: batch._id, programId: program._id },
+      ...{ courseId: course._id, termId: term._id, intakeId: intake._id, programId: program._id },
       ...{ facultyIds: [teacher._id], title: `CS101 of ${name}`, status: 'active' as const },
       ...{
         credits: { theory: 3, practice: 0, project: 1 },
@@ -208,7 +208,7 @@ async function school(name: string, pupil: Id & { name: string; email: string })
     });
     return {
       ...{ id: made.id, slug: made.slug, name, owner, teacher, fileKey, optionId: String(optionId) },
-      ...{ termId: String(term._id), batchId: String(batch._id), offeringId: String(offering._id) },
+      ...{ termId: String(term._id), intakeId: String(intake._id), offeringId: String(offering._id) },
       ...{
         docId: String(notes._id),
         videoId: String(video._id),
@@ -255,7 +255,7 @@ const ROUTES: Record<string, Entry> = {
   'GET covers/[listingId]': { skip: 'the picture of a page on sale, for anyone (store-public.test.ts)' },
   'GET exports/course-progress': { at: 'owner', a: 200, query: (s) => ({ offeringId: s.offeringId }) },
   // No course of the batch is locked, which is said only of a batch that is there.
-  'GET exports/internal-marks': { at: 'owner', a: 400, query: (s) => ({ termId: s.termId, batchId: s.batchId }) },
+  'GET exports/internal-marks': { at: 'owner', a: 400, query: (s) => ({ termId: s.termId, intakeId: s.intakeId }) },
   'GET files/[...key]': { at: 'student', a: 302, path: (s) => ({ key: s.fileKey.split('/') }) },
   'GET health': { skip: 'no record: whether the stores answer' },
   'GET health/platform': { skip: 'the platform’s own, with a key, and names no workspace (platform-health.test.ts)' },

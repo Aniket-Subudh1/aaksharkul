@@ -8,7 +8,7 @@ import { attainmentSettings } from '@/lib/data/attainment';
 import { db } from '@/lib/db';
 import { computeProgramAttainment, type OfferingAttainment, type OutcomeCode } from '@/lib/domain/attainment';
 import { Attainment } from '@/lib/models/attainment';
-import { Batch } from '@/lib/models/batch';
+import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
@@ -89,12 +89,12 @@ export type ProgramAttainment = {
 // department's.
 export async function getProgramAttainment(input: {
   programId: string;
-  batchId: string;
+  intakeId: string;
   termId?: string;
 }): Promise<ProgramAttainment> {
   const viewer = await requireViewer('reports.view');
   await requireModule('outcomes');
-  if (![input.programId, input.batchId, input.termId ?? input.batchId].every(isValidObjectId)) notFound();
+  if (![input.programId, input.intakeId, input.termId ?? input.intakeId].every(isValidObjectId)) notFound();
   await db();
   const program = await Program.findById(input.programId, {
     code: 1,
@@ -108,7 +108,7 @@ export async function getProgramAttainment(input: {
   if (departments && !departments.some((id) => program.departmentId?.equals(id))) notFound();
   const offerings = await Offering.find(
     {
-      batchId: input.batchId,
+      intakeId: input.intakeId,
       ...(input.termId ? { termId: input.termId } : {}),
       programId: program._id,
       category: 'ugc',
@@ -164,10 +164,10 @@ export async function getProgramAttainment(input: {
 
 export type AttainmentFilters = {
   programmes: { id: string; label: string }[];
-  batches: { id: string; label: string }[];
+  intakes: { id: string; label: string }[];
   terms: { id: string; label: string }[];
   programId: string | null;
-  batchId: string | null;
+  intakeId: string | null;
   // Null: every term.
   termId: string | null;
 };
@@ -176,7 +176,7 @@ export type AttainmentFilters = {
 // the chosen ones. An id that is not among them falls back to the first programme, its newest batch and every term.
 export async function getAttainmentFilters(filter: {
   programId?: string;
-  batchId?: string;
+  intakeId?: string;
   termId?: string;
 }): Promise<AttainmentFilters> {
   const viewer = await requireViewer('reports.view');
@@ -193,17 +193,17 @@ export async function getAttainmentFilters(filter: {
     Term.find({}, { code: 1, name: 1 }).sort({ code: -1 }).limit(100).lean(),
   ]);
   const program = programs.find((p) => String(p._id) === filter.programId) ?? programs.at(0);
-  const batches = program
-    ? await Batch.find({ programId: program._id }, { name: 1 }).sort({ startYear: -1 }).limit(50).lean()
+  const intakes = program
+    ? await Intake.find({ programId: program._id }, { name: 1 }).sort({ startYear: -1 }).limit(50).lean()
     : [];
-  const batch = batches.find((b) => String(b._id) === filter.batchId) ?? batches.at(0);
+  const intake = intakes.find((b) => String(b._id) === filter.intakeId) ?? intakes.at(0);
   const term = terms.find((t) => String(t._id) === filter.termId);
   return {
     programmes: programs.map((p) => ({ id: String(p._id), label: `${p.code} · ${p.name}` })),
-    batches: batches.map((b) => ({ id: String(b._id), label: b.name })),
+    intakes: intakes.map((b) => ({ id: String(b._id), label: b.name })),
     terms: terms.map((t) => ({ id: String(t._id), label: `${t.code} · ${t.name}` })),
     programId: program ? String(program._id) : null,
-    batchId: batch ? String(batch._id) : null,
+    intakeId: intake ? String(intake._id) : null,
     termId: term ? String(term._id) : null,
   };
 }

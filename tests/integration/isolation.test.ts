@@ -85,7 +85,7 @@ import * as workspaces from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { istDayKey } from '@/lib/domain/time';
 import { AppError } from '@/lib/errors';
-import { Batch } from '@/lib/models/batch';
+import { Intake } from '@/lib/models/intake';
 import { Coupon } from '@/lib/models/coupon';
 import { Department } from '@/lib/models/department';
 import { Earning } from '@/lib/models/earning';
@@ -180,7 +180,7 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       schoolId: school._id,
     });
     const program = await makeProgram({ code: 'BTECH', departmentId: department._id });
-    const batch = await Batch.create({ programId: program._id, name: '2025', startYear: 2025, status: 'active' });
+    const intake = await Intake.create({ programId: program._id, name: '2025', startYear: 2025, status: 'active' });
     const term = await Term.create({
       code: '2026-ODD',
       name: 'Odd 2026',
@@ -193,7 +193,7 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
     const offering = await makeOffering({
       courseId: course._id,
       termId: term._id,
-      batchId: batch._id,
+      intakeId: intake._id,
       programId: program._id,
       departmentId: department._id,
       facultyIds: [teacher._id],
@@ -409,7 +409,7 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       school,
       department,
       program,
-      batch,
+      intake,
       term,
       course,
       offering,
@@ -509,12 +509,12 @@ const TABLE: Record<string, Entry> = {
     b: (c) => attainmentViews.getOfferingAttainment(id(c.B.offering)),
   },
   'attainment-views.getProgramAttainment': {
-    a: (c) => attainmentViews.getProgramAttainment({ programId: id(c.A.program), batchId: id(c.A.batch) }),
-    b: (c) => attainmentViews.getProgramAttainment({ programId: id(c.B.program), batchId: id(c.B.batch) }),
+    a: (c) => attainmentViews.getProgramAttainment({ programId: id(c.A.program), intakeId: id(c.A.intake) }),
+    b: (c) => attainmentViews.getProgramAttainment({ programId: id(c.B.program), intakeId: id(c.B.intake) }),
   },
   'attainment-views.getAttainmentFilters': {
     a: (c) => attainmentViews.getAttainmentFilters({ programId: id(c.A.program) }),
-    b: (c) => attainmentViews.getAttainmentFilters({ programId: id(c.B.program), batchId: id(c.B.batch) }),
+    b: (c) => attainmentViews.getAttainmentFilters({ programId: id(c.B.program), intakeId: id(c.B.intake) }),
   },
   'attainment.attainmentSettings': { a: () => attainment.attainmentSettings() },
   'attainment.recomputeAttainment': { b: (c) => attainment.recomputeAttainment(id(c.B.offering), new Date()) },
@@ -673,13 +673,13 @@ const TABLE: Record<string, Entry> = {
     a: (c) => exams.getExamsTerm(id(c.A.term), 1),
     b: (c) => exams.getExamsTerm(id(c.B.term), 1),
   },
-  'exams.getExamBatch': {
-    a: (c) => exams.getExamBatch(id(c.A.batch), { page: 1 }),
-    b: (c) => exams.getExamBatch(id(c.B.batch), { page: 1 }),
+  'exams.getExamIntake': {
+    a: (c) => exams.getExamIntake(id(c.A.intake), { page: 1 }),
+    b: (c) => exams.getExamIntake(id(c.B.intake), { page: 1 }),
   },
-  'exams.getBatchSheet': {
-    a: (c) => exams.getBatchSheet(id(c.A.batch), id(c.A.student), id(c.A.term)),
-    b: (c) => exams.getBatchSheet(id(c.B.batch), id(c.B.student), id(c.B.term)),
+  'exams.getIntakeSheet': {
+    a: (c) => exams.getIntakeSheet(id(c.A.intake), id(c.A.student), id(c.A.term)),
+    b: (c) => exams.getIntakeSheet(id(c.B.intake), id(c.B.student), id(c.B.term)),
   },
   'exams.getMyResults': { a: () => exams.getMyResults() },
   'grade-sheets.workOutGradeSheets': { skip: 'a job: works in its payload’s workspace (exams.test.ts)' },
@@ -845,7 +845,7 @@ const TABLE: Record<string, Entry> = {
     a: (c) => offerings.listCurriculumForSelect(id(c.A.program)),
     b: (c) => offerings.listCurriculumForSelect(id(c.B.program)),
   },
-  'offerings.listBatchesForSelect': { a: () => offerings.listBatchesForSelect() },
+  'offerings.listIntakesForSelect': { a: () => offerings.listIntakesForSelect() },
   'offerings.listTermsForSelect': { a: () => offerings.listTermsForSelect() },
   'offerings.listDepartmentFaculty': {
     a: (c) => offerings.listDepartmentFaculty(id(c.A.department)),
@@ -1274,9 +1274,9 @@ const TABLE: Record<string, Entry> = {
     a: (c) => structure.listCurriculum(id(c.A.program), 1, undefined),
     b: (c) => structure.listCurriculum(id(c.B.program), 1, undefined),
   },
-  'structure.listBatches': {
-    a: (c) => structure.listBatches(id(c.A.program), 1),
-    b: (c) => structure.listBatches(id(c.B.program), 1),
+  'structure.listIntakes': {
+    a: (c) => structure.listIntakes(id(c.A.program), 1),
+    b: (c) => structure.listIntakes(id(c.B.program), 1),
   },
   'structure.listTerms': { a: () => structure.listTerms(1) },
   'student-ids.giveIds': { b: (c) => studentIds.giveIds([{ userId: id(c.B.student) }]) },

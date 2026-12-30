@@ -4,7 +4,7 @@ import { getViewer, inViewerWorkspace, type Viewer } from '@/lib/auth/session';
 import { asPerson } from '@/lib/data/members';
 import { db } from '@/lib/db';
 import { buildInternalMarksCsv, type InternalMarksRow } from '@/lib/domain/csv';
-import { Batch } from '@/lib/models/batch';
+import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
 import { InternalMark } from '@/lib/models/internal-mark';
@@ -12,7 +12,7 @@ import { Offering } from '@/lib/models/offering';
 import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
 import { Membership } from '@/lib/models/membership';
-import { BatchTerm, EXAM_LIMITS } from '@/lib/schemas/exams';
+import { IntakeTerm, EXAM_LIMITS } from '@/lib/schemas/exams';
 
 const text = (status: number, body: string) =>
   new Response(body, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
@@ -27,17 +27,17 @@ export async function GET(request: Request): Promise<Response> {
 }
 
 async function exportMarks(request: Request, viewer: Viewer): Promise<Response> {
-  const query = BatchTerm.safeParse(Object.fromEntries(new URL(request.url).searchParams));
+  const query = IntakeTerm.safeParse(Object.fromEntries(new URL(request.url).searchParams));
   if (!query.success) return text(400, 'Choose a batch and a term.');
-  const { termId, batchId } = query.data;
+  const { termId, intakeId } = query.data;
   await db();
-  const [term, batch] = await Promise.all([
+  const [term, intake] = await Promise.all([
     Term.findById(termId, { code: 1 }).lean(),
-    Batch.findById(batchId, { name: 1 }).lean(),
+    Intake.findById(intakeId, { name: 1 }).lean(),
   ]);
-  if (!term || !batch) return new Response(null, { status: 404 });
+  if (!term || !intake) return new Response(null, { status: 404 });
   const offerings = await Offering.find(
-    { batchId, termId, category: 'ugc', lockedAt: { $ne: null } },
+    { intakeId, termId, category: 'ugc', lockedAt: { $ne: null } },
     { courseId: 1 },
   ).lean();
   if (offerings.length === 0) return text(400, 'No course of this batch is locked yet. Lock the courses first.');
@@ -89,7 +89,7 @@ async function exportMarks(request: Request, viewer: Viewer): Promise<Response> 
           _id: syncRunId,
           kind: 'exam_push_csv',
           termId,
-          batchId,
+          intakeId,
           status: 'succeeded',
           actorId: viewer.id,
           startedAt: now,
@@ -109,13 +109,13 @@ async function exportMarks(request: Request, viewer: Viewer): Promise<Response> 
         actorId: viewer.id,
         action: 'ce.exported',
         entity: 'batch',
-        entityId: batchId,
+        entityId: intakeId,
         after: { termId, offerings: offerings.length, rows: rows.length, syncRunId: String(syncRunId) },
       },
       session,
     );
   });
-  const slug = `${term.code}-${batch.name}`
+  const slug = `${term.code}-${intake.name}`
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');

@@ -83,7 +83,7 @@ async function batch(
   const { modules = [{ _id: newId(), title: 'Module 1', order: 0 }], ...rest } = over;
   const run = await makeOffering({
     ...{ courseId, title, facultyIds: [teacher._id], status: 'active', category: 'skill' },
-    ...{ termId: null, batchId: null, departmentId: null },
+    ...{ termId: null, intakeId: null, departmentId: null },
     ...rest,
   });
   await Offering.updateOne({ _id: run._id }, { $set: { modules } });

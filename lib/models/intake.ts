@@ -1,7 +1,7 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 
-const batchSchema = new Schema(
+const intakeSchema = new Schema(
   {
     workspaceId: workspaceKey,
     programId: { type: Schema.Types.ObjectId, required: true },
@@ -13,8 +13,8 @@ const batchSchema = new Schema(
   { timestamps: true },
 );
 
-tenantScoped(batchSchema);
-batchSchema.index({ programId: 1, startYear: 1 }, { unique: true });
+tenantScoped(intakeSchema);
+intakeSchema.index({ programId: 1, startYear: 1 }, { unique: true });
 
-export type BatchDoc = InferSchemaType<typeof batchSchema>;
-export const Batch: Model<BatchDoc> = mongoose.models.Batch ?? mongoose.model('Batch', batchSchema);
+export type IntakeDoc = InferSchemaType<typeof intakeSchema>;
+export const Intake: Model<IntakeDoc> = mongoose.models.Intake ?? mongoose.model('Intake', intakeSchema);

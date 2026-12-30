@@ -43,12 +43,12 @@ async function AttainmentReport({ searchParams }: { searchParams: PageProps<'/re
   await connection();
   await requireModule('outcomes');
   const { program, batch, term } = Search.parse(await searchParams);
-  const filters = await getAttainmentFilters({ programId: program, batchId: batch, termId: term });
+  const filters = await getAttainmentFilters({ programId: program, intakeId: batch, termId: term });
   const report =
-    filters.programId && filters.batchId
+    filters.programId && filters.intakeId
       ? await getProgramAttainment({
           programId: filters.programId,
-          batchId: filters.batchId,
+          intakeId: filters.intakeId,
           termId: filters.termId ?? undefined,
         })
       : null;
@@ -84,12 +84,12 @@ function Filters({ filters }: { filters: AttainmentFilters }) {
         options={filters.programmes.map((p) => ({ value: p.id, label: p.label }))}
         defaultValue={filters.programId ?? undefined}
       />
-      {filters.batches.length > 0 && (
+      {filters.intakes.length > 0 && (
         <FilterChoice
           name="batch"
           label="Batch"
-          options={filters.batches.map((b) => ({ value: b.id, label: b.label }))}
-          defaultValue={filters.batchId ?? undefined}
+          options={filters.intakes.map((b) => ({ value: b.id, label: b.label }))}
+          defaultValue={filters.intakeId ?? undefined}
         />
       )}
       <FilterChoice

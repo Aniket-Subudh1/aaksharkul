@@ -35,7 +35,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M22b Uploads that go on | In progress: T0 to T4 built and live | Started 29 Dec 2026 on a plan the owner approved that day (D37), and built by the next: a lesson's video in parts, a record of every video file and the sweep of what no lesson took, a phone's HDR film in ordinary colours, and what the videos take and cost on the superadmin's screens. Live on both servers since 30 Dec 2026 (`aa9c038`). Open: the owner's walk of M22b §10 with a real iPhone and a real Android phone |
 | M23 Institutes | In progress: T0 to T14 built and live | Started 28 Dec 2026; the plan approved that day (D34). The server side is complete (T1 to T9); the mock-ups (T10) were approved on 29 Dec 2026; the batch screens (T11), the test and language screens (T12), Profile's reminder setting and the stop page (T13) and the checks with a batch of 20,000 (T14) are done, and every suite passed on this laptop. Live since 29 Dec 2026 (`b8ef579`), with the edge service. Open: the owner's walk of M23 §17 |
 | M23b Large live classes | Not started | Begun when a school wants to pay for live classes (D34) |
-| M24 University pack | In progress | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). T0 done |
+| M24 University pack | In progress | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). T0 and T1 done |
 | M25 Own domain and site builder | Not started | |
 | M26 Hardening and launch | In progress: part 1 | Split in two by the owner on 29 Dec 2026 (D35). Part 1, ready to sell (M26 §3.4), comes before M24: P0, P2 and P4 to P8 done and live that day (`ac177ce`). P1 and P3 (copies) wait for the first real customer, on the owner's word; P9 (mail from our domain) and the monitor for his consoles; P10 (the load night) for his word and a larger database plan; P11 is the walk of Gate A |
 
@@ -5579,3 +5579,22 @@ The owner saw it in a picture of a workspace's window: the × was not in its pla
 **Verification**
 
 - The milestone was read against the code of `aa9c038`, and five rule books against its marking rules: all five refuse a student with nothing in the exam; `gradeSheetRow` with the default settings gives 40 of 40 and 0 of 60 grade P, a pass.
+
+### 2026-12-30 · M24/T1, the yearly batch is an intake · Claude Code
+
+**Created** — `scripts/migrate-m24.ts` (what exists, copied to its new names), `tests/integration/migrate-m24.test.ts`.
+
+**Changed** — `lib/models/batch.ts` is `lib/models/intake.ts` (`Intake`, collection `intakes`), `app/(app)/admin/exams/[batchId]` is `[intakeId]`, and every `batchId` that means the intake is `intakeId`, in 52 files by a script that renames identifiers and leaves words on screens alone: models, schemas, `lib/data`, actions, pages, the exam file's route, seeds and tests. `scripts/sync-indexes.ts` calls the move first and retires the five indexes on the old name. Documents: `docs/02-ARCHITECTURE.md` (§3), `docs/03-ENGINEERING.md` (§4.8, §6.4, §8), M24 (§5.1, §13), this file (§2).
+
+**Not done** — The collection `batches` and the old `batchId` fields stay until Part 2, so the release before can come back.
+
+**Assumptions** — A class, batch or person changed in the minute between the move and the switch keeps its old name only; the live data is a demonstration.
+
+**Open questions** — None.
+
+**Verification**
+
+- `migrate-m24.test.ts` runs `scripts/sync-indexes.ts` itself, as a deploy does, on a database written by the release before → 4 pass: ids kept in both workspaces, two batches' section A of one course told apart, a run without a batch left alone, no old index left, and a batch taken off a person not brought back by the next deploy.
+- `npm test` → 1,914 pass. The whole integration suite → 1,288 pass. Types and lint clean.
+- `batchId` is left in three files, all about runs: `lib/auth/access.ts`, `lib/domain/permissions.ts` and its test.
+- Put right on the way: the rename had also changed `batch` in two answers the student app reads (`/me` and `/results`), and in the test that guards the first.

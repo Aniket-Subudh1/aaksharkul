@@ -38,14 +38,14 @@ export type PersonFields = Partial<UserDoc> & {
   departmentId?: Types.ObjectId | null;
   schoolId?: Types.ObjectId | null;
   programId?: Types.ObjectId;
-  batchId?: Types.ObjectId;
+  intakeId?: Types.ObjectId;
   section?: string;
 };
 
 export async function makeUser(fields: PersonFields = {}) {
   const i = next();
   const { presets = ['student'], candidate = false, rollNo, employeeId, departmentId, schoolId, ...rest } = fields;
-  const { programId, batchId, section, email: given, ...account } = rest;
+  const { programId, intakeId, section, email: given, ...account } = rest;
   // Every person made here has an e-mail; a student with an ID and no e-mail is made by `makeIdStudent`.
   const email = given ?? `user${i}@example.test`;
   const user = await User.create({ name: `User ${i}`, email, status: 'active', ...account });
@@ -65,7 +65,7 @@ export async function makeUser(fields: PersonFields = {}) {
     employeeId,
     departmentId: departmentId ?? undefined,
     programId,
-    batchId,
+    intakeId,
     section,
     addedBy: user._id,
   });
@@ -122,7 +122,7 @@ export async function makeOffering(over: Partial<OfferingDoc> = {}) {
   return Offering.create({
     courseId: newId(),
     termId: newId(),
-    batchId: newId(),
+    intakeId: newId(),
     programId: newId(),
     departmentId: newId(),
     category: 'ugc',

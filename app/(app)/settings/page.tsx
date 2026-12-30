@@ -470,7 +470,7 @@ async function ExamSection() {
         bare
         columns={[
           { header: 'What', cell: (r) => <span className="font-medium">{RUN_LABEL[r.kind]}</span> },
-          { header: 'Batch', cell: (r) => r.batch?.name ?? '—' },
+          { header: 'Batch', cell: (r) => r.intake?.name ?? '—' },
           { header: 'When', cell: (r) => <span className="text-xs whitespace-nowrap">{formatDateTime(r.at)}</span> },
           { header: 'By', cell: (r) => r.by },
           { header: 'Result', className: 'whitespace-normal', cell: (r) => <RunResult run={r} /> },
@@ -478,9 +478,9 @@ async function ExamSection() {
             header: '',
             className: 'w-20',
             cell: (r) =>
-              r.batch && (
+              r.intake && (
                 <Button asChild variant="outline" size="sm">
-                  <Link href={`/admin/exams/${r.batch.id}${r.termId ? `?term=${r.termId}` : ''}`}>Open</Link>
+                  <Link href={`/admin/exams/${r.intake.id}${r.termId ? `?term=${r.termId}` : ''}`}>Open</Link>
                 </Button>
               ),
           },

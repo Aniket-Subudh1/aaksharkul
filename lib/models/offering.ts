@@ -36,7 +36,7 @@ const offeringSchema = new Schema(
     courseId: { type: Schema.Types.ObjectId, required: true },
     // M20: the university chain, set only with the academic structure on; `createOfferings` still asks for it.
     termId: { type: Schema.Types.ObjectId, default: null },
-    batchId: { type: Schema.Types.ObjectId, default: null },
+    intakeId: { type: Schema.Types.ObjectId, default: null },
     // null = the whole batch; stored explicitly so the unique index treats it as one value.
     section: { type: String, trim: true, maxlength: 10, default: null },
     // denorm from the batch's programme (A-56).
@@ -79,11 +79,11 @@ tenantScoped(offeringSchema);
 // Two classes of a course in the same term, batch and section are refused; a course without the structure has runs
 // that name no term (and M23's batches). A range, as on `courses`.
 offeringSchema.index(
-  { courseId: 1, termId: 1, batchId: 1, section: 1 },
+  { courseId: 1, termId: 1, intakeId: 1, section: 1 },
   {
     unique: true,
     partialFilterExpression: { termId: { $gt: NO_ID } },
-    name: 'courseId_1_termId_1_batchId_1_section_1_set',
+    name: 'courseId_1_termId_1_intakeId_1_section_1_set',
   },
 );
 // The join page finds the run, and so its workspace, from the token alone, as a test link's.
@@ -98,7 +98,7 @@ offeringSchema.index({ facultyIds: 1, status: 1 });
 // A teaching assistant's courses (M14).
 offeringSchema.index({ assistantIds: 1, status: 1 });
 offeringSchema.index({ departmentId: 1, termId: 1 });
-offeringSchema.index({ batchId: 1, termId: 1 });
+offeringSchema.index({ intakeId: 1, termId: 1 });
 offeringSchema.index({ termId: 1, status: 1 });
 offeringSchema.index({ status: 1, _id: -1 });
 // The admin offering list's search box: the title carries the course code and title, term and section (17 Oct 2026).

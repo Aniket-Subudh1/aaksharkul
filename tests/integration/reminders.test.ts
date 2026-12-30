@@ -92,7 +92,7 @@ const mailOf = (to: string) => {
 };
 
 const batch = (title: string, facultyId = newId()) =>
-  makeOffering({ title, termId: null, batchId: null, facultyIds: [facultyId], startsOn: at('00:00') });
+  makeOffering({ title, termId: null, intakeId: null, facultyIds: [facultyId], startsOn: at('00:00') });
 const liveClass = (offeringId: Types.ObjectId, title: string, start: Date, over: AnyKeys<LiveSessionDoc> = {}) => {
   const _id = newId();
   return LiveSession.create({

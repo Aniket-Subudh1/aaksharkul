@@ -132,7 +132,7 @@ export const ChangeMemberDetailsInput = z.object({
   employeeId: optionalText(30).transform((v) => v?.toUpperCase()),
   departmentId: optionalId,
   programId: optionalId,
-  batchId: optionalId,
+  intakeId: optionalId,
   section: optionalText(10).transform((v) => v?.toUpperCase()),
 });
 export const SetMemberStatusInput = z.object({

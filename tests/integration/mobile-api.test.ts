@@ -15,7 +15,7 @@ import { getViewer, signIn as webSignIn } from '@/lib/auth/session';
 import { passwordLink } from '@/lib/auth/tokens';
 import { db } from '@/lib/db';
 import { AuditLog } from '@/lib/models/audit-log';
-import { Batch } from '@/lib/models/batch';
+import { Intake } from '@/lib/models/intake';
 import { Membership } from '@/lib/models/membership';
 import { Program } from '@/lib/models/program';
 import { Role } from '@/lib/models/role';
@@ -88,11 +88,11 @@ describe('sign-in', () => {
       departmentId: newId(),
       durationSemesters: 8,
     });
-    const batch = await Batch.create({ programId: program._id, name: '2024–28', startYear: 2024, sections: ['A'] });
+    const intake = await Intake.create({ programId: program._id, name: '2024–28', startYear: 2024, sections: ['A'] });
     const { id, email } = await makeAccount({
       rollNo: '240101',
       programId: program._id,
-      batchId: batch._id,
+      intakeId: intake._id,
       section: 'A',
     });
     const res = await signIn(post({ email: ` ${email.toUpperCase()} `, password: PASSWORD }));

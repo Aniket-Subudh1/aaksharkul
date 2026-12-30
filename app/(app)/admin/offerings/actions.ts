@@ -17,7 +17,7 @@ import { activeOn } from '@/lib/domain/membership';
 import { AppError } from '@/lib/errors';
 import { deleteObjects } from '@/lib/integrations/storage';
 import { Assessment } from '@/lib/models/assessment';
-import { Batch } from '@/lib/models/batch';
+import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -68,17 +68,17 @@ export const createOfferings = action(
   { input: CreateOfferings, can: 'courses.manage', module: 'structure' },
   async (input, viewer) => {
     await db();
-    const [batch, course, term] = await Promise.all([
-      Batch.findById(input.batchId, { programId: 1, sections: 1 }).lean(),
+    const [intake, course, term] = await Promise.all([
+      Intake.findById(input.intakeId, { programId: 1, sections: 1 }).lean(),
       Course.findById(input.courseId, { code: 1, title: 1, credits: 1, status: 1, modules: 1 }).lean(),
       Term.findById(input.termId, { code: 1 }).lean(),
     ]);
-    if (!batch) throw new AppError('VALIDATION', 'Choose an existing batch.');
+    if (!intake) throw new AppError('VALIDATION', 'Choose an existing batch.');
     if (!term) throw new AppError('VALIDATION', 'Choose an existing term.');
     if (!course || course.status === 'archived') {
       throw new AppError('VALIDATION', 'Choose an existing course that is not archived.');
     }
-    const program = await Program.findById(batch.programId, { code: 1, departmentId: 1 }).lean();
+    const program = await Program.findById(intake.programId, { code: 1, departmentId: 1 }).lean();
     if (!program) throw new AppError('VALIDATION', "The batch's programme no longer exists.");
     const departmentId = program.departmentId;
     if (!departmentId) {
@@ -95,7 +95,7 @@ export const createOfferings = action(
       );
     }
     const sections = input['sections[]'].includes('*') ? [null] : input['sections[]'];
-    const unknown = sections.filter((section) => section !== null && !batch.sections.includes(section));
+    const unknown = sections.filter((section) => section !== null && !intake.sections.includes(section));
     if (unknown.length > 0) {
       const message = `${unknown.join(', ')} ${unknown.length === 1 ? 'is not a section' : 'are not sections'} of that batch.`;
       throw new AppError('VALIDATION', message, { 'sections[]': [message] });
@@ -107,7 +107,7 @@ export const createOfferings = action(
       });
     }
     const taken = await Offering.find(
-      { courseId: course._id, termId: term._id, batchId: batch._id, section: { $in: sections } },
+      { courseId: course._id, termId: term._id, intakeId: intake._id, section: { $in: sections } },
       { section: 1 },
     ).lean();
     if (taken.length > 0) {
@@ -124,7 +124,7 @@ export const createOfferings = action(
     // The batch's members (students not yet signed in too); one suspended in this workspace is not enrolled.
     const studentsOf = async (section: string | null) => {
       const students = await Membership.find(
-        { ...activeOn(new Date()), batchId: batch._id, ...(section === null ? {} : { section }) },
+        { ...activeOn(new Date()), intakeId: intake._id, ...(section === null ? {} : { section }) },
         { userId: 1 },
       )
         .limit(MAX_BATCH_ENROLLMENT + 1)
@@ -146,7 +146,7 @@ export const createOfferings = action(
               {
                 courseId: course._id,
                 termId: term._id,
-                batchId: batch._id,
+                intakeId: intake._id,
                 section,
                 programId: program._id,
                 departmentId,

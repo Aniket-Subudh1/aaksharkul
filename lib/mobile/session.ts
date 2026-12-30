@@ -7,7 +7,7 @@ import { db } from '@/lib/db';
 import { MOBILE_SESSION_SEC } from '@/lib/domain/session-age';
 import { env } from '@/lib/env';
 import { log } from '@/lib/log';
-import { Batch } from '@/lib/models/batch';
+import { Intake } from '@/lib/models/intake';
 import { Device } from '@/lib/models/device';
 import { Membership } from '@/lib/models/membership';
 import { Program } from '@/lib/models/program';
@@ -63,11 +63,11 @@ export async function getMe(viewer: Viewer): Promise<Me> {
     const [user, learning, member] = await Promise.all([
       User.findById(viewer.id, { 'github.login': 1 }).lean(),
       learningWorkspaces(viewer.id),
-      Membership.findOne({ userId: viewer.id }, { rollNo: 1, programId: 1, batchId: 1, section: 1 }).lean(),
+      Membership.findOne({ userId: viewer.id }, { rollNo: 1, programId: 1, intakeId: 1, section: 1 }).lean(),
     ]);
-    const [program, batch] = await Promise.all([
+    const [program, intake] = await Promise.all([
       member?.programId ? Program.findById(member.programId, { code: 1, name: 1 }).lean() : null,
-      member?.batchId ? Batch.findById(member.batchId, { name: 1 }).lean() : null,
+      member?.intakeId ? Intake.findById(member.intakeId, { name: 1 }).lean() : null,
     ]);
     return {
       id: viewer.id,
@@ -76,7 +76,7 @@ export async function getMe(viewer: Viewer): Promise<Me> {
       loginId: viewer.membership?.loginId ?? null,
       rollNo: member?.rollNo ?? null,
       program: program ? `${program.code} · ${program.name}` : null,
-      batch: batch?.name ?? null,
+      batch: intake?.name ?? null,
       section: member?.section ?? null,
       github: user?.github ? { login: user.github.login } : null,
       workspace: { slug: workspace.slug, name: workspace.name },

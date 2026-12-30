@@ -9,7 +9,7 @@ import { Attendance } from '@/lib/models/attendance';
 import { AuditLog } from '@/lib/models/audit-log';
 import { BankItem } from '@/lib/models/bank-item';
 import { Commit } from '@/lib/models/commit';
-import { Batch } from '@/lib/models/batch';
+import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { EngagementDaily } from '@/lib/models/engagement-daily';
@@ -63,6 +63,7 @@ import { Payout } from '@/lib/models/payout';
 import { PayoutAccount } from '@/lib/models/payout-account';
 import { PlatformSetting } from '@/lib/models/platform-setting';
 import { Review } from '@/lib/models/review';
+import { moveIntakes, OLD_CLASS_INDEXES } from './migrate-m24';
 
 // Creates collections and declared indexes. Drops only the indexes named below, which no model declares any more, before
 // creating the rest; never any other (no syncIndexes()).
@@ -81,11 +82,15 @@ const retired: Readonly<Record<string, readonly string[]>> = {
     'workspaceId_1_employeeId_1',
     'workspaceId_1_loginId_1',
     'workspaceId_1_moved.to_1',
+    'workspaceId_1_batchId_1_section_1',
   ],
   Role: ['workspaceId_1_preset_1'],
-  // M20 (§5.2, §5.3): a course's code and a class's term are optional, so their unique indexes count only the set ones.
+  // M20 (§5.2): a course's code is optional, so its unique index counts only the set ones.
   Course: ['workspaceId_1_code_1'],
-  Offering: ['courseId_1_termId_1_batchId_1_section_1'],
+  // M24: the yearly batch is an intake. Left in place, the unique index would see every new class as one of no batch.
+  Offering: [...OLD_CLASS_INDEXES, 'batchId_1_termId_1'],
+  GradeSheet: ['termId_1_batchId_1_status_1'],
+  SyncRun: ['batchId_1_termId_1_startedAt_-1'],
   // M23: the same keys, begun by the workspace and with more behind them.
   Enrollment: ['offeringId_1_status_1'],
   EngagementDaily: ['offeringId_1_day_1'],
@@ -111,7 +116,7 @@ const models = [
   Department,
   School,
   Program,
-  Batch,
+  Intake,
   Term,
   Course,
   CurriculumEntry,
@@ -166,6 +171,7 @@ const models = [
 ];
 
 await db();
+await moveIntakes();
 for (const m of models) {
   await m.createCollection();
   for (const name of retired[m.modelName] ?? []) {

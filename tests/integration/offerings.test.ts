@@ -20,7 +20,7 @@ import { listMyOfferings, listRoster } from '@/lib/data/classroom';
 import type { Credits } from '@/lib/domain/catalog';
 import { Attendance } from '@/lib/models/attendance';
 import { AuditLog } from '@/lib/models/audit-log';
-import { Batch } from '@/lib/models/batch';
+import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Department } from '@/lib/models/department';
@@ -46,7 +46,7 @@ beforeAll(async () => {
   await Promise.all(
     [
       AuditLog,
-      Batch,
+      Intake,
       Course,
       CurriculumEntry,
       Department,
@@ -75,7 +75,7 @@ async function setup(opts: { credits?: Credits; listed?: boolean; withDepartment
     departmentId: opts.withDepartment === false ? null : department._id,
     durationSemesters: 8,
   });
-  const batch = await Batch.create({ programId: program._id, name: '2025', startYear: 2025, sections: ['A', 'B'] });
+  const intake = await Intake.create({ programId: program._id, name: '2025', startYear: 2025, sections: ['A', 'B'] });
   const term = await Term.create({
     code: `T${n}`,
     name: 'Term',
@@ -100,21 +100,21 @@ async function setup(opts: { credits?: Credits; listed?: boolean; withDepartment
     makeUser({
       presets: ['student'],
       status: 'active',
-      batchId: batch._id,
+      intakeId: intake._id,
       section,
       rollNo: `R${n}-${next()}`,
       ...over,
     });
   const fields = (over: Record<string, string | string[]> = {}) =>
     form({
-      batchId: String(batch._id),
+      intakeId: String(intake._id),
       courseId: String(course._id),
       termId: String(term._id),
       'sections[]': ['A'],
       'faculty[]': [String(faculty._id)],
       ...over,
     });
-  return { department, program, batch, term, course, faculty, student, fields };
+  return { department, program, intake, term, course, faculty, student, fields };
 }
 
 const asAdmin = async () => signInAs(await makeUser({ presets: ['admin'] }));
@@ -248,7 +248,7 @@ describe('createOfferings (AC-M01b-06)', () => {
       ok: false,
       fieldErrors: { otherFaculty: ['No teacher in this workspace has the e-mail nobody@example.test.'] },
     });
-    expect(await createOfferings(s.fields({ batchId: String(newId()) }))).toMatchObject({
+    expect(await createOfferings(s.fields({ intakeId: String(newId()) }))).toMatchObject({
       ok: false,
       code: 'VALIDATION',
     });

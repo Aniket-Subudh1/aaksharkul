@@ -9,7 +9,7 @@ import { db, isDuplicateKey } from '@/lib/db';
 import { DEFAULT_OUTCOME_TITLES, normalizeCode } from '@/lib/domain/catalog';
 import { istDateToDate } from '@/lib/domain/time';
 import { AppError } from '@/lib/errors';
-import { Batch } from '@/lib/models/batch';
+import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Department } from '@/lib/models/department';
@@ -21,7 +21,7 @@ import {
   AddProgrammeCourse,
   RemoveProgrammeCourse,
   SaveBaskets,
-  SaveBatch,
+  SaveIntake,
   SaveDepartment,
   SaveProgram,
   SaveProgramOutcomes,
@@ -264,27 +264,30 @@ export const removeProgrammeCourse = action(
   },
 );
 
-export const saveBatch = action({ input: SaveBatch, can: 'structure.manage' }, async ({ id, programId, ...fields }) => {
-  await db();
-  if (!(await Program.exists({ _id: programId }))) throw new AppError('NOT_FOUND', 'Programme not found.');
-  try {
-    if (id) {
-      const updated = await Batch.findOneAndUpdate(
-        { _id: id, programId },
-        { $set: fields },
-        { projection: { _id: 1 } },
-      );
-      if (!updated) throw new AppError('NOT_FOUND', 'Batch not found.');
-    } else {
-      await Batch.create({ ...fields, programId });
+export const saveIntake = action(
+  { input: SaveIntake, can: 'structure.manage' },
+  async ({ id, programId, ...fields }) => {
+    await db();
+    if (!(await Program.exists({ _id: programId }))) throw new AppError('NOT_FOUND', 'Programme not found.');
+    try {
+      if (id) {
+        const updated = await Intake.findOneAndUpdate(
+          { _id: id, programId },
+          { $set: fields },
+          { projection: { _id: 1 } },
+        );
+        if (!updated) throw new AppError('NOT_FOUND', 'Batch not found.');
+      } else {
+        await Intake.create({ ...fields, programId });
+      }
+    } catch (error) {
+      if (isDuplicateKey(error)) throw taken('A batch starting in', String(fields.startYear));
+      throw error;
     }
-  } catch (error) {
-    if (isDuplicateKey(error)) throw taken('A batch starting in', String(fields.startYear));
-    throw error;
-  }
-  updateTag(cacheTags.structure(await workspaceInScope()));
-  refresh();
-});
+    updateTag(cacheTags.structure(await workspaceInScope()));
+    refresh();
+  },
+);
 
 export const saveTerm = action({ input: SaveTerm, can: 'structure.manage' }, async ({ id, ...input }) => {
   await db();

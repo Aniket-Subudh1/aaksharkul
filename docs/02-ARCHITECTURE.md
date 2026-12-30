@@ -96,7 +96,7 @@ Paths are exact. A milestone that adds a folder adds it here in the same commit.
 │   └── jobs/                    one file per queue: mail, compute, sync, media; test-files and store (M21) beside compute
 ├── edge/                        a test while it is taken, on Cloudflare: index (the Worker) · sitting · room · wrangler.jsonc,
 │                                with a tsconfig of its own (M20c)
-├── scripts/                     seed · seed-load · create-admin · create-superadmin · sync-indexes · s3-setup · check-bundle
+├── scripts/                     seed · seed-load · create-admin · create-superadmin · sync-indexes · migrate-m24 · s3-setup · check-bundle
 │                                · clear-edge · db-copy · db-copy-check (M19b)
 ├── infra/                       the server as scripts: bootstrap, deploy, Caddy, the services (M19b, infra/README.md)
 ├── tests/

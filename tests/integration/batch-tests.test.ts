@@ -77,7 +77,7 @@ const batch = (teacher?: Doc) =>
   makeOffering({
     title: `JEE ${++n}`,
     termId: null,
-    batchId: null,
+    intakeId: null,
     departmentId: null,
     facultyIds: teacher ? [teacher._id] : [],
   });

@@ -28,7 +28,7 @@ import type { Permission } from '@/lib/schemas/permissions';
 // sees it through `courses.view` without changing it. `learn`: enrolled.
 export type OfferingAccess = 'teach' | 'manage' | 'assist' | 'oversee' | 'learn';
 
-// `batchId` is a run of a course (M23), what an institute calls a batch; never a university's intake (`Batch`).
+// `batchId` is a run of a course (M23), what an institute calls a batch; never a university's intake (`intakeId`).
 export type Place = { schoolId?: string | null; departmentId?: string | null; batchId?: string | null };
 
 // M20 (SMP-01): a record of a module the workspace does not have is not found, as one the viewer has no right to.

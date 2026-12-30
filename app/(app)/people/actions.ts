@@ -28,7 +28,7 @@ import { parseIdLines } from '@/lib/domain/student-id';
 import { istDayKey } from '@/lib/domain/time';
 import { AppError, csvRejected } from '@/lib/errors';
 import { formatDateTime, formatRupees } from '@/lib/format';
-import { Batch } from '@/lib/models/batch';
+import { Intake } from '@/lib/models/intake';
 import { Department } from '@/lib/models/department';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Membership } from '@/lib/models/membership';
@@ -367,15 +367,15 @@ export const changeMemberDetails = action(
   async ({ memberId, ...details }, viewer) => {
     await db();
     const member = await changeable(viewer, memberId);
-    const [department, program, batch] = await Promise.all([
+    const [department, program, intake] = await Promise.all([
       details.departmentId ? Department.exists({ _id: details.departmentId }) : true,
       details.programId ? Program.exists({ _id: details.programId }) : true,
-      details.batchId ? Batch.findById(details.batchId, { sections: 1 }).lean() : null,
+      details.intakeId ? Intake.findById(details.intakeId, { sections: 1 }).lean() : null,
     ]);
     if (!department) throw invalid({ departmentId: ['Choose a department of this workspace.'] });
     if (!program) throw invalid({ programId: ['Choose a programme of this workspace.'] });
-    if (details.batchId && !batch) throw invalid({ batchId: ['Choose a batch of this workspace.'] });
-    if (batch && details.section && !batch.sections.includes(details.section)) {
+    if (details.intakeId && !intake) throw invalid({ intakeId: ['Choose a batch of this workspace.'] });
+    if (intake && details.section && !intake.sections.includes(details.section)) {
       throw invalid({ section: [`${details.section} is not a section of that batch. Add it to the batch first.`] });
     }
     const set = Object.fromEntries(Object.entries(details).filter(([, value]) => value !== undefined));

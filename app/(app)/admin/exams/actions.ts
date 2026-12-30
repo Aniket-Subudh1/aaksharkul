@@ -12,7 +12,7 @@ import { db } from '@/lib/db';
 import { checkEndSemRow, formatCsvErrors, parseEndSemCsv } from '@/lib/domain/csv';
 import { externalMaxima } from '@/lib/domain/grades';
 import { AppError, csvRejected } from '@/lib/errors';
-import { Batch } from '@/lib/models/batch';
+import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { EndSemMark, type EndSemMarkDoc } from '@/lib/models/end-sem-mark';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -23,7 +23,7 @@ import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
 import { queueAttainment, queueGradeSheets, queueInternalMarks, queueLockOffering } from '@/lib/queue';
 import {
-  BatchTerm,
+  IntakeTerm,
   EXAM_LIMITS,
   ImportEndSem,
   LockOffering,
@@ -31,24 +31,24 @@ import {
   UnpublishGradeSheets,
 } from '@/lib/schemas/exams';
 
-// M08: an admin's batch page, /admin/exams/<batchId> (decision 1, mock-ups E1 B–E4).
+// M08: an admin's batch page, /admin/exams/<intakeId> (decision 1, mock-ups E1 B–E4).
 
-async function batchTerm(termId: string, batchId: string) {
+async function intakeTerm(termId: string, intakeId: string) {
   await db();
-  const [term, batch] = await Promise.all([
+  const [term, intake] = await Promise.all([
     Term.findById(termId, { code: 1, name: 1 }).lean(),
-    Batch.findById(batchId, { name: 1 }).lean(),
+    Intake.findById(intakeId, { name: 1 }).lean(),
   ]);
-  if (!term || !batch) throw new AppError('NOT_FOUND', 'That batch or term no longer exists.');
-  return { term, batch };
+  if (!term || !intake) throw new AppError('NOT_FOUND', 'That batch or term no longer exists.');
+  return { term, intake };
 }
 
 // A run of `kind` for the batch and term that is still going (one that has not moved for 2 hours has stopped).
-const running = (kind: 'marks_lock' | 'grade_sheets', termId: string, batchId: string) =>
+const running = (kind: 'marks_lock' | 'grade_sheets', termId: string, intakeId: string) =>
   SyncRun.exists({
     kind,
     termId,
-    batchId,
+    intakeId,
     status: 'running',
     updatedAt: { $gt: new Date(Date.now() - STALE_RUN_MS) },
   });
@@ -74,14 +74,14 @@ export const lockOffering = action(
 // T3: every unlocked credit course of the batch this term (at most 50), one job each; a course whose students' marks
 // are incomplete stays unlocked and the run says so.
 export const lockCompleteCourses = action(
-  { input: BatchTerm, can: 'evaluation.manage' },
-  async ({ termId, batchId }, viewer) => {
-    await batchTerm(termId, batchId);
-    if (await running('marks_lock', termId, batchId)) {
+  { input: IntakeTerm, can: 'evaluation.manage' },
+  async ({ termId, intakeId }, viewer) => {
+    await intakeTerm(termId, intakeId);
+    if (await running('marks_lock', termId, intakeId)) {
       throw new AppError('CONFLICT', 'This batch’s courses are being locked. Wait for that to finish.');
     }
     const offerings = await Offering.find(
-      { batchId, termId, category: 'ugc', status: { $ne: 'draft' }, lockedAt: null },
+      { intakeId, termId, category: 'ugc', status: { $ne: 'draft' }, lockedAt: null },
       { _id: 1 },
     )
       .sort({ title: 1 })
@@ -91,7 +91,7 @@ export const lockCompleteCourses = action(
     const run = await SyncRun.create({
       kind: 'marks_lock',
       termId,
-      batchId,
+      intakeId,
       status: 'running',
       actorId: viewer.id,
       startedAt: new Date(),
@@ -157,14 +157,14 @@ type Failure = { row: number; key: string | null; message: string };
 // enrolment in a credit course of this batch this term; a failed upload is kept as a run so the page lists its rows.
 export const importEndSem = action(
   { input: ImportEndSem, can: 'evaluation.manage' },
-  async ({ termId, batchId, file }, viewer) => {
+  async ({ termId, intakeId, file }, viewer) => {
     const startedAt = new Date();
-    const { term, batch } = await batchTerm(termId, batchId);
+    const { term, intake } = await intakeTerm(termId, intakeId);
     const rejected = async (failures: Failure[], rows: number | null) => {
       await SyncRun.create({
         kind: 'exam_pull_csv',
         termId,
-        batchId,
+        intakeId,
         status: 'failed',
         actorId: viewer.id,
         startedAt,
@@ -188,7 +188,7 @@ export const importEndSem = action(
         .then((members) => members.map((m) => ({ _id: m.userId, rollNo: m.rollNo }))),
       Course.find({ code: { $in: [...new Set(rows.map((r) => r.courseCode))] } }, { code: 1 }).lean(),
       Offering.find(
-        { batchId, termId, category: 'ugc', status: { $ne: 'draft' } },
+        { intakeId, termId, category: 'ugc', status: { $ne: 'draft' } },
         { courseId: 1, credits: 1, evaluation: 1 },
       ).lean(),
     ]);
@@ -250,7 +250,7 @@ export const importEndSem = action(
       if (matches.length !== 1) {
         fail(
           matches.length === 0
-            ? `${row.rollNo} is not enrolled in ${row.courseCode} in ${batch.name} this term.`
+            ? `${row.rollNo} is not enrolled in ${row.courseCode} in ${intake.name} this term.`
             : `${row.rollNo} is enrolled in two offerings of ${row.courseCode}. Drop one first.`,
         );
         continue;
@@ -284,7 +284,7 @@ export const importEndSem = action(
             _id: syncRunId,
             kind: 'exam_pull_csv',
             termId,
-            batchId,
+            intakeId,
             status: 'succeeded',
             actorId: viewer.id,
             startedAt,
@@ -305,7 +305,7 @@ export const importEndSem = action(
           actorId: viewer.id,
           action: 'endsem.imported',
           entity: 'batch',
-          entityId: batchId,
+          entityId: intakeId,
           after: { termId, rows: rows.length, syncRunId: String(syncRunId) },
         },
         session,
@@ -319,22 +319,22 @@ export const importEndSem = action(
 
 // T6: the batch's sheets worked out in the worker. Asking again while a run is going does nothing.
 export const computeGradeSheets = action(
-  { input: BatchTerm, can: 'evaluation.manage' },
-  async ({ termId, batchId }, viewer) => {
-    await batchTerm(termId, batchId);
-    if (await running('grade_sheets', termId, batchId)) return { started: false };
-    if (!(await Offering.exists({ batchId, termId, category: 'ugc', status: { $ne: 'draft' } }))) {
+  { input: IntakeTerm, can: 'evaluation.manage' },
+  async ({ termId, intakeId }, viewer) => {
+    await intakeTerm(termId, intakeId);
+    if (await running('grade_sheets', termId, intakeId)) return { started: false };
+    if (!(await Offering.exists({ intakeId, termId, category: 'ugc', status: { $ne: 'draft' } }))) {
       throw new AppError('VALIDATION', 'This batch has no credit course this term.');
     }
     const run = await SyncRun.create({
       kind: 'grade_sheets',
       termId,
-      batchId,
+      intakeId,
       status: 'running',
       actorId: viewer.id,
       startedAt: new Date(),
     });
-    await queueGradeSheets({ termId, batchId, syncRunId: String(run._id), actorId: viewer.id });
+    await queueGradeSheets({ termId, intakeId, syncRunId: String(run._id), actorId: viewer.id });
     refresh();
     return { started: true };
   },
@@ -342,13 +342,13 @@ export const computeGradeSheets = action(
 
 // T6: every draft of the batch published at once with its audit entry; then each student is told (in-app only).
 export const publishGradeSheets = action(
-  { input: BatchTerm, can: 'evaluation.manage' },
-  async ({ termId, batchId }, viewer) => {
-    const { term } = await batchTerm(termId, batchId);
-    if (await running('grade_sheets', termId, batchId)) {
+  { input: IntakeTerm, can: 'evaluation.manage' },
+  async ({ termId, intakeId }, viewer) => {
+    const { term } = await intakeTerm(termId, intakeId);
+    if (await running('grade_sheets', termId, intakeId)) {
       throw new AppError('CONFLICT', 'The grade sheets are being worked out. Publish them when that has finished.');
     }
-    const drafts = await GradeSheet.find({ termId, batchId, status: 'draft' }, { studentId: 1 }).lean();
+    const drafts = await GradeSheet.find({ termId, intakeId, status: 'draft' }, { studentId: 1 }).lean();
     if (drafts.length === 0) throw new AppError('CONFLICT', 'No grade sheet is ready to publish. Work them out first.');
     const now = new Date();
     const published = await mongoose.connection.transaction(async (session) => {
@@ -362,7 +362,7 @@ export const publishGradeSheets = action(
           actorId: viewer.id,
           action: 'gradesheet.published',
           entity: 'batch',
-          entityId: batchId,
+          entityId: intakeId,
           after: { termId, sheets: written.modifiedCount },
         },
         session,
@@ -375,7 +375,7 @@ export const publishGradeSheets = action(
     );
     // M09 (EXM-06): the batch's credit courses this term are worked out again with their final marks.
     const credit = await Offering.find(
-      { batchId, termId, category: 'ugc', status: { $ne: 'draft' } },
+      { intakeId, termId, category: 'ugc', status: { $ne: 'draft' } },
       { _id: 1 },
     ).lean();
     for (const offering of credit) await queueAttainment(String(offering._id));
@@ -387,11 +387,11 @@ export const publishGradeSheets = action(
 // T6: published sheets go back to drafts, so students no longer see them and end-sem marks can change again.
 export const unpublishGradeSheets = action(
   { input: UnpublishGradeSheets, can: 'evaluation.manage' },
-  async ({ termId, batchId, reason }, viewer) => {
-    await batchTerm(termId, batchId);
+  async ({ termId, intakeId, reason }, viewer) => {
+    await intakeTerm(termId, intakeId);
     const count = await mongoose.connection.transaction(async (session) => {
       const written = await GradeSheet.updateMany(
-        { termId, batchId, status: 'published' },
+        { termId, intakeId, status: 'published' },
         { $set: { status: 'draft', publishedAt: null, publishedBy: null } },
         { session },
       );
@@ -401,7 +401,7 @@ export const unpublishGradeSheets = action(
           actorId: viewer.id,
           action: 'gradesheet.unpublished',
           entity: 'batch',
-          entityId: batchId,
+          entityId: intakeId,
           reason,
           after: { termId, sheets: written.modifiedCount },
         },

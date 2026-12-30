@@ -139,7 +139,7 @@ export async function recomputeAttainment(
     credits: 1,
     courseId: 1,
     programId: 1,
-    batchId: 1,
+    intakeId: 1,
     termId: 1,
   }).lean();
   if (!offering) return { skipped: 'missing' };
@@ -231,7 +231,7 @@ export async function recomputeAttainment(
       $set: {
         courseId: offering.courseId,
         programId: offering.programId,
-        batchId: offering.batchId,
+        intakeId: offering.intakeId,
         termId: offering.termId,
         config: settings,
         cos: result.cos.map((co) => ({ ...co, coId: new Types.ObjectId(co.coId) })),
