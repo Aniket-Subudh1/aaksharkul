@@ -75,7 +75,11 @@ export function TabNav({ tabs, inCard = false, open }: { tabs: Tab[]; inCard?: b
               key={tab.href}
               value={tab.href}
               asChild
-              className="text-muted-foreground hover:text-foreground data-[state=active]:border-brand data-[state=active]:text-foreground -mb-px h-11 flex-none rounded-none border-0 border-b-2 border-transparent px-0 text-sm font-medium after:hidden data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:shadow-none [&_svg]:size-4"
+              className={cn(
+                'text-muted-foreground hover:text-foreground data-[state=active]:border-brand data-[state=active]:text-foreground h-11 flex-none rounded-none border-0 border-b-2 border-transparent px-0 text-sm font-medium after:hidden data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:shadow-none [&_svg]:size-4',
+                // Over the row's own line, which a row in a card does not have.
+                !inCard && '-mb-px',
+              )}
             >
               <IntentLink href={tab.href} aria-current={tab === current ? 'page' : undefined}>
                 {tab.icon}

@@ -499,7 +499,13 @@ export function StatTile({
     // first screen (UX-21).
     <section className="surface flex flex-wrap items-baseline justify-between gap-x-3 gap-y-3.5 px-5 py-4.5 sm:grid sm:items-stretch sm:justify-normal">
       <h2 className="text-muted-foreground text-sm font-medium max-sm:-order-2">{label}</h2>
-      <div className="flex items-end justify-between gap-3 max-sm:basis-full">
+      {/* A trend gives way to its number: narrower beside a long one, and left out where a phone has no room for it. */}
+      <div
+        className={cn(
+          'flex items-end justify-between gap-3 max-sm:basis-full [&>svg]:min-w-0',
+          value.length > 4 && 'max-sm:[&>svg]:hidden',
+        )}
+      >
         <span className="text-[2rem] leading-none font-semibold tracking-[-0.045em] tabular-nums">{value}</span>
         {trend}
       </div>

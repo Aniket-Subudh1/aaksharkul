@@ -37,7 +37,7 @@ export function ConsoleWindow({
       <DialogContent
         aria-describedby={undefined}
         {...focusBack}
-        className="bg-card [&>[data-slot=dialog-close]]:bg-card flex h-[min(46rem,calc(100dvh-2rem))] gap-0 overflow-hidden rounded-[1.75rem] border-0 p-0 max-md:flex-col max-md:overflow-y-auto sm:max-w-[66rem] [&>[data-slot=dialog-close]]:top-4 [&>[data-slot=dialog-close]]:right-4 [&>[data-slot=dialog-close]]:z-10 [&>[data-slot=dialog-close]]:grid [&>[data-slot=dialog-close]]:size-9 [&>[data-slot=dialog-close]]:place-items-center [&>[data-slot=dialog-close]]:rounded-full [&>[data-slot=dialog-close]]:border"
+        className="bg-card [&>[data-slot=dialog-close]]:bg-card flex h-[min(46rem,calc(100dvh-2rem))] gap-0 overflow-hidden rounded-[1.75rem] border-0 p-0 max-md:flex-col max-md:overflow-y-auto sm:w-[calc(100%-2rem)] sm:max-w-[66rem] [&>[data-slot=dialog-close]]:top-4 [&>[data-slot=dialog-close]]:right-4 [&>[data-slot=dialog-close]]:z-10 [&>[data-slot=dialog-close]]:grid [&>[data-slot=dialog-close]]:size-9 [&>[data-slot=dialog-close]]:place-items-center [&>[data-slot=dialog-close]]:rounded-full [&>[data-slot=dialog-close]]:border"
       >
         {aside}
         <div className="flex min-w-0 flex-1 flex-col gap-3.5 px-5 py-6 md:overflow-y-auto md:px-7">{children}</div>

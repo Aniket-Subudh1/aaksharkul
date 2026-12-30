@@ -5748,3 +5748,31 @@ A class's title may have 160 characters and so may a notice's, so a notice that 
 **Verification**
 
 - The whole integration suite, in six parts → 1,346 pass (`push` 6). `npm test` → 1,989 pass. Types and lint clean.
+
+### 2026-12-30 · M24, small faults in what every form and window shares · Claude Code
+
+Found while the university's screens were drawn on real data. Each one shows in the live app today.
+
+**Changed**
+
+- `components/action-form.tsx`: what the server says of a box stays under it until the box has another value. Leaving the box took the words away, though nothing had been put right. The first wrong box comes to the middle of what scrolls, so its words are seen on a phone too. A control that changes its value itself says so (`useFormWords`), as the search box in `components/choice.tsx` now does.
+- `app/globals.css`, `app/(app)/settings/forms.tsx`: "(optional)" is said once. A project's text and the attendance rule said it twice, and a choice of more than fifteen that must be made said it too.
+- `components/action-form.tsx`, `components/confirm-submit.tsx`: a question has one filled button, named by what it does. "Cancel this class?", "Suspend …?" and a dozen more had two that looked alike.
+- `components/form-dialog.tsx`, `components/console-window.tsx`, `components/app-nav.tsx`, `app/(public)/school/[workspace]/c/[slug]/preview-player.tsx`: a wide window keeps 16 px to each side on a tablet, where it touched both edges.
+- `components/tab-nav.tsx`: the line under the open tab is whole in a class and in Earnings; half of it was cut off.
+- `components/choice.tsx`: a filter with more than fifteen choices takes its half of the row on a phone; it pushed the page wider than the screen.
+- `components/charts.tsx`: a small trend line gives way to a long number on a phone; it ran out of its tile.
+- `tests/e2e/ux.spec.ts`: the walk of every screen now also measures "(optional)", a question's main button and the line under a tab. With a side panel open it measured the panel and not the window opened from it; now it measures the one on top. A test of its own for what the server says and for the margin on a tablet. Documents: `docs/03-ENGINEERING.md` (§3.8, §6.4, §7), `docs/04-UX.md` (§5), this file.
+
+**Not done** — None.
+
+**Assumptions** — None.
+
+**Open questions** — None.
+
+**Verification**
+
+- With the build before: the new test fails, as the words are gone once the box is left; a teacher's walk names 56 faults, tab lines cut off and a label that says "(optional)" twice.
+- With this build: every screen of all 13 roles and the new test, in five parts → 14 pass.
+- By hand, on a local copy with 2,408 students and 23 programmes, at 360 and 834 px: Home's numbers stay in their tiles and the catalogue's programme filter takes its half; no page scrolls sideways.
+- `npm test` → 1,989 pass. Types and lint clean.

@@ -295,7 +295,10 @@
 
 /* A box to type in that is not required says so after its label (components/action-form.tsx). */
 label:has(
-    :is(input:not([type='checkbox'], [type='radio'], [type='file'], [type='color'], [type='search']), textarea):optional
+    :is(
+      input:not([type='checkbox'], [type='radio'], [type='file'], [type='color'], [type='search'], [type='hidden']),
+      textarea
+    ):optional
   )
   > [data-slot='field-label']::after {
   content: ' (optional)';

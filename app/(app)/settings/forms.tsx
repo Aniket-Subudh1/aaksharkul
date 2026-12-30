@@ -75,7 +75,7 @@ const FORMS: { [K in FormKey]: Form<K> } = {
         label: 'Least attendance',
         text: (v) => inUnit(v.minPct, '%') ?? 'None',
         control: (page) => (
-          <Field name="minPct" label="Least attendance (optional)" hint={page.fieldHelp.minPct}>
+          <Field name="minPct" label="Least attendance" hint={page.fieldHelp.minPct}>
             <NumberInput
               name="minPct"
               min={1}

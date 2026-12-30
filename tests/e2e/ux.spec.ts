@@ -1,5 +1,5 @@
 import { expect, test, type CDPSession, type Page } from '@playwright/test';
-import { SCHOOL, idOf, signInWithCode, signInWithId, typePassword } from './sign-in';
+import { SCHOOL, idOf, signInWithCode, signInWithId, signInWithPassword, typePassword } from './sign-in';
 
 // The rules of docs/04-UX.md that a machine can measure, on every page each role reaches from Home by its links and
 // menus, at the size of a laptop with a mouse and of a phone with a finger, and in every modal a page's buttons open. The words, the controls and the
@@ -66,7 +66,10 @@ const look = (phone: boolean): [string, string][] => {
       .trim()
       .replace(/\s+/g, ' ')
       .slice(0, 60);
-  const dialog = document.querySelector('[role=dialog][data-state=open],[role=alertdialog][data-state=open]');
+  // The one on top: a window or a question may stand over the side panel it was opened from.
+  const dialog = [
+    ...document.querySelectorAll('[role=dialog][data-state=open],[role=alertdialog][data-state=open]'),
+  ].at(-1);
   const root = dialog ?? document.body;
   const fields = [
     ...root.querySelectorAll(
@@ -94,6 +97,10 @@ const look = (phone: boolean): [string, string][] => {
       if (/auto|scroll/.test(s.overflowX) && el.scrollWidth > el.clientWidth + 2 && !el.querySelector(':scope > table'))
         out.push(['UX-24', `the modal scrolls ${el.scrollWidth - el.clientWidth}px sideways`]);
     }
+    // A question names what it does in one filled button beside Cancel.
+    const main = dialog.querySelectorAll('[data-slot=button]:is([data-variant=default],[data-variant=destructive])');
+    if (dialog.matches('[role=alertdialog]') && main.length !== 1)
+      out.push(['UX-25', `the question has ${main.length} main buttons`]);
   } else {
     // Search and filter forms, and a marks grid opened with Edit, are the boxes a page may show.
     const editing = new URL(location.href).searchParams.has('edit');
@@ -111,6 +118,20 @@ const look = (phone: boolean): [string, string][] => {
       out.push(['UX-21', `"${name(main)}" is below the first screen`]);
     const wide = document.documentElement.scrollWidth - document.documentElement.clientWidth;
     if (wide > 0) out.push(['UX-24', `the page scrolls ${wide}px sideways`]);
+  }
+  // "(optional)" is said once, and only of a box that may stay empty.
+  for (const el of root.querySelectorAll('[data-slot=field-label]')) {
+    if (!seen(el) || !getComputedStyle(el, '::after').content.includes('(optional)')) continue;
+    const boxes = [...(el.closest('label')?.querySelectorAll('input,textarea') ?? [])].filter(seen);
+    if (el.textContent?.includes('(optional)')) out.push(['UX-20', `"${name(el)}" says "(optional)" twice`]);
+    else if (!boxes.some((box) => box.matches(':optional')))
+      out.push(['UX-20', `"${name(el)}" says "(optional)" and has to be filled in`]);
+  }
+  // A row of tabs scrolls sideways, so what hangs below it is cut off: the line under the open tab.
+  for (const tab of root.querySelectorAll('[role=tablist] [aria-current=page]')) {
+    const row = tab.closest('[data-slot=tabs]');
+    const down = row ? tab.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom : 0;
+    if (down > 0.5) out.push(['tabs', `the line under "${name(tab)}" is cut off by ${Math.round(down)} px`]);
   }
   // An icon alone in its button stands in the middle of it.
   for (const el of root.querySelectorAll('a[href],button')) {
@@ -408,3 +429,38 @@ for (const [role, enter, unsaid, leave] of ROLES) {
     expect(found.map((f) => `${f.rule} · ${f.at} · ${f.what}`)).toEqual([]);
   });
 }
+
+// 30 Dec 2026: what every form and window shares, seen wrong while the university's screens were drawn.
+test('what the server says of a box stands until the box is changed, and a wide window keeps its margins', async ({
+  page,
+}) => {
+  await signInWithPassword(page, 'admin@seed.example.test');
+  await page.goto('/catalog');
+  await page.getByRole('button', { name: 'New course' }).click();
+  const course = page.getByRole('dialog', { name: 'New course' });
+  const code = course.getByLabel('Code', { exact: true });
+  const taken = course.getByText('This code is taken.');
+  await course.getByLabel('Title').fill('Data Structures once more');
+  await code.fill('DEMO2101');
+  await course.getByRole('button', { name: 'Add course' }).click();
+  await expect(taken).toBeVisible();
+  await expect(code).toBeFocused();
+  // Left as it is, it is still taken.
+  await code.press('Tab');
+  await expect(code).not.toBeFocused();
+  await expect(taken).toBeVisible();
+  await code.fill('DEMO2101X');
+  await expect(taken).toBeHidden();
+
+  // A tablet held upright: as wide as the widest a form's window of this size may be.
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.goto('/people/roles');
+  await page.getByRole('button', { name: 'New role' }).click();
+  const role = page.getByRole('dialog', { name: 'New role' });
+  await expect
+    .poll(async () => {
+      const box = await role.boundingBox();
+      return box && [box.x, 768 - box.x - box.width].map(Math.round);
+    })
+    .toEqual([16, 16]);
+});

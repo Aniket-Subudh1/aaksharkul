@@ -325,7 +325,7 @@ export function AppSwitcher({
 function CreateWorkspace({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] gap-0 overflow-x-hidden overflow-y-auto border-0 p-0 sm:max-w-[26rem] md:max-w-[56rem] md:grid-cols-2">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] gap-0 overflow-x-hidden overflow-y-auto border-0 p-0 sm:w-[calc(100%-2rem)] sm:max-w-[26rem] md:max-w-[56rem] md:grid-cols-2">
         <SchoolNaming>
           <div className="bg-brand-soft relative h-52 overflow-hidden md:h-auto md:min-h-105">
             <NamedSchool

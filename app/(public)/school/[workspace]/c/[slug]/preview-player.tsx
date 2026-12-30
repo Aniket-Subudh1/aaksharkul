@@ -17,7 +17,7 @@ export function PreviewPlayer({
   if (!lesson) return null;
   return (
     <Dialog open onOpenChange={(open) => !open && window.history.replaceState(null, '', pathname)}>
-      <DialogContent className="gap-4 sm:max-w-3xl">
+      <DialogContent className="gap-4 sm:w-[calc(100%-2rem)] sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle className="font-display text-xl">{lesson.title}</DialogTitle>
           <DialogDescription>A free preview. Buy the course to watch every lesson.</DialogDescription>

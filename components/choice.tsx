@@ -2,7 +2,7 @@
 
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { CaretDownIcon, CheckIcon } from '@phosphor-icons/react';
-import { Field, FieldErrors } from '@/components/action-form';
+import { Field, FieldErrors, useFormWords } from '@/components/action-form';
 import { PersonRow } from '@/components/people-input';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
@@ -271,13 +271,13 @@ export function FilterChoice({
         options={rows}
         defaultValue={defaultValue}
         placeholder={label}
-        className="w-52"
+        className="w-52 max-sm:w-full"
         onPick={(form) => form?.requestSubmit()}
       />
     );
   }
   return (
-    <NativeSelect key={defaultValue} name={name} aria-label={label} defaultValue={defaultValue} className="max-w-60">
+    <NativeSelect key={defaultValue} name={name} aria-label={label} defaultValue={defaultValue} className="sm:max-w-60">
       {rows.map((option) => (
         <NativeSelectOption key={option.value} value={option.value}>
           {option.label}
@@ -309,6 +309,7 @@ function Search({
   onPick?: (form: HTMLFormElement | null) => void;
 }) {
   const id = useId();
+  const { righted } = useFormWords();
   const box = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState(defaultValue);
   const [typed, setTyped] = useState<string | null>(null);
@@ -320,6 +321,8 @@ function Search({
   function pick(option: Option) {
     setValue(option.value);
     setTyped(null);
+    // One picked with the mouse was never typed, so the form does not see the change.
+    righted(name);
     onValueChange?.(option.value);
     // The hidden field holds the new value once this has rendered.
     if (onPick) requestAnimationFrame(() => onPick(box.current?.form ?? null));

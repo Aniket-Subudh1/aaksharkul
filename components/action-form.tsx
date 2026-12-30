@@ -24,7 +24,12 @@ import { TAB_WORKSPACE, type ActionResult } from '@/lib/errors';
 type Result = ActionResult<unknown> | null;
 type Errors = Partial<Record<string, string[]>>;
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
-const FormErrors = createContext<Errors>({});
+// What is wrong now, by the name of each box, and how a box that changes its value itself says that it did.
+const FormWords = createContext<{ errors: Errors; righted: (place: string) => void }>({
+  errors: {},
+  righted: () => {},
+});
+export const useFormWords = () => use(FormWords);
 const noSubscription = () => () => {};
 
 const isControl = (el: unknown): el is Control =>
@@ -63,6 +68,12 @@ function problemOf(el: Control): string | null {
     if (validity.badInput) return 'Finish the date and time.';
   }
   return el.validationMessage;
+}
+
+// Goes to a box, in the middle of what scrolls, so that the words under it are seen too.
+function goTo(el: HTMLElement) {
+  el.focus();
+  el.scrollIntoView({ block: 'center' });
 }
 
 // Where a box's error is shown: the nearest `Field` around it, or the `FieldErrors` of its name.
@@ -186,7 +197,7 @@ export function ActionForm({
     const step = place.closest<HTMLElement>('[data-step][hidden]')?.dataset.step;
     if (step) return onStep?.(Number(step));
     unfold(place);
-    if (isControl(place)) place.focus();
+    if (isControl(place)) goTo(place);
     else place.scrollIntoView({ block: 'nearest' });
   });
   useEffect(() => refused(Object.keys(answered ?? {})), [answered]);
@@ -196,7 +207,22 @@ export function ActionForm({
   function say(el: Control, problem: string | null) {
     const place = placeOf(el);
     if (place === null) return el.setAttribute('aria-invalid', String(problem !== null));
-    setFound((before) => ({ ...before, [place]: problem === null ? undefined : [problem] }));
+    if (problem === null) return unsay(place);
+    setFound((before) => ({ ...before, [place]: [problem] }));
+  }
+
+  // Taken out, not emptied: what the server answered about this box still stands until it is changed.
+  function unsay(place: string) {
+    setFound((before) => {
+      const { [place]: said, ...others } = before;
+      return said ? others : before;
+    });
+  }
+
+  // A box has another value: what was said about the one before no longer holds.
+  function righted(place: string) {
+    unsay(place);
+    setChanged((before) => (before.includes(place) ? before : [...before, place]));
   }
 
   // Every box of the step shown; the first wrong one is brought into view, out of a folded section if need be.
@@ -212,7 +238,7 @@ export function ActionForm({
     unfold(first);
     // The radio buttons we draw keep a hidden one of the browser's beside them.
     const hidden = first.getAttribute('aria-hidden') === 'true';
-    (hidden ? first.closest('[data-field]')?.querySelector('button') : first)?.focus();
+    goTo((hidden && first.closest('[data-field]')?.querySelector('button')) || first);
     if (placeOf(first) === null) first.reportValidity();
     return false;
   }
@@ -284,14 +310,19 @@ export function ActionForm({
           <AlertDescription className="text-success">{messageOf(state.data) ?? successMessage}</AlertDescription>
         </Alert>
       )}
-      <FormErrors value={{ ...answered, ...Object.fromEntries(changed.map((name) => [name, undefined])), ...found }}>
+      <FormWords
+        value={{
+          errors: { ...answered, ...Object.fromEntries(changed.map((name) => [name, undefined])), ...found },
+          righted,
+        }}
+      >
         <fieldset
           disabled={pending}
           className="grid min-w-0 gap-5 transition-opacity not-has-[>:not([type=hidden])]:hidden disabled:opacity-60"
         >
           {children}
         </fieldset>
-      </FormErrors>
+      </FormWords>
       <div
         data-slot="form-footer"
         className={cn(
@@ -305,7 +336,7 @@ export function ActionForm({
           <ConfirmSubmit
             {...confirm}
             confirmLabel={submitLabel}
-            variant={submitVariant}
+            variant={submitVariant === 'destructive' ? 'destructive' : 'default'}
             pending={pending}
             ready={isRight}
           >
@@ -357,7 +388,7 @@ export function Field({
 }) {
   const id = useId();
   const field = useRef<HTMLDivElement>(null);
-  const errors = use(FormErrors)[name];
+  const errors = useFormWords().errors[name];
   const wrong = errors !== undefined && errors.length > 0;
   // The box is whatever the caller put inside, so it is tied to its words here.
   useEffect(() => {
@@ -392,7 +423,7 @@ export function Field({
 
 // For a group of controls that share one error list (a grid of rows), where `Field`'s single <label> does not fit.
 export function FieldErrors({ name }: { name: string }) {
-  const errors = use(FormErrors)[name];
+  const errors = useFormWords().errors[name];
   return (
     <div data-errors={name} role="alert" hidden={!errors?.length}>
       {errors && <Words errors={errors} />}

@@ -28,7 +28,7 @@ export function ConfirmSubmit({
   title: string;
   message: string;
   confirmLabel: string;
-  variant?: 'default' | 'destructive' | 'outline';
+  variant?: 'default' | 'destructive';
   pending: boolean;
   // Whether the form can be sent: a missing value is said beside its box instead of asking to confirm.
   ready: () => boolean;
