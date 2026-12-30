@@ -5715,3 +5715,20 @@ Found while M24/T3's browser tests ran side by side: one that opens the same pop
 - `npm test` → 1,989 pass. The whole integration suite, in six parts → 1,345 pass (`classes` 21). Types and lint clean.
 - On this laptop with a local database, a college of 2,400 students in 16 batches: the plan of a term 11 ms, the request 6 ms, the job 1.5 s for 336 classes and 16,800 enrolments; 336 teachers from a list 29 ms; opening them all 12 ms; 500 students seated again, a third of them in another section, 199 ms; taking the 336 away 1.1 s.
 - Browser, on a local build and database: `admin-structure` → 4 pass.
+
+### 2026-12-30 · M24, a dev server builds no indexes · Claude Code
+
+Found while M24/T4 was checked: on whatever database `npm run dev` is given, Mongoose built the indexes of the new code by itself, the live one included. T1's index tells a class by its `intakeId`, which the release that is live does not write. With that index in place, the live site would refuse section A of a second batch for a course that a first one takes that term.
+
+**Changed** — `lib/db.ts`: only a test's connection builds the indexes of the models it loads. Everywhere else they come from `npm run db:indexes`, which a deploy runs after it has moved what is there. Documents: `docs/03-ENGINEERING.md` (§3.2, §8.2, §8.3), this file.
+
+**Not done** — Whether that index is on the live database now was not looked at: nothing here reads it without the owner's word. The deploy of Part 1 puts it right either way, as it copies `batchId` to `intakeId` first. Until then the live site may refuse such a class.
+
+**Assumptions** — None.
+
+**Open questions** — None.
+
+**Verification**
+
+- On a local database with one class of the release before, as `next dev` connects: before the change the new unique index was built and the release's next such class refused; after it, no index and the class accepted. With two such classes there already, the index could not be built, before the change too, and nothing was refused.
+- `npm test` → 1,989 pass. Types clean.

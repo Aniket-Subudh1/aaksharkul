@@ -6,8 +6,10 @@ const globalForDb = globalThis as typeof globalThis & { mongoose?: Promise<typeo
 
 export function db(): Promise<typeof mongoose> {
   // A failed first connection is not cached, so the next request retries; once connected, the driver reconnects itself.
+  // Indexes come from `npm run db:indexes`. A dev server may be on the live database, where a new unique index would
+  // refuse what the release that is live still writes.
   globalForDb.mongoose ??= mongoose
-    .connect(env().MONGODB_URI, { autoIndex: env().NODE_ENV !== 'production', maxPoolSize: 20 })
+    .connect(env().MONGODB_URI, { autoIndex: env().NODE_ENV === 'test', maxPoolSize: 20 })
     .catch((error: unknown) => {
       globalForDb.mongoose = undefined;
       throw error;

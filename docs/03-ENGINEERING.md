@@ -224,7 +224,7 @@ Each entry names a real file and function. Open it and copy its shape; do not "i
 ### 3.2 Environment and connections — `lib/env.ts` `env`; `lib/db.ts` `db`, `isDuplicateKey`; `lib/queue.ts` `redis`
 
 - `env()` parses `process.env` on first call. Never call `env()`, `db()` or make a client at module top level: `next build` runs without secrets.
-- `db()` keeps one connection promise on `globalThis` (`maxPoolSize: 20`, `autoIndex` off in production; a failed first connection is not kept). `isDuplicateKey(error)` turns a duplicate key into CONFLICT (`saveTerm`). Producers in the web process share `redis()`.
+- `db()` keeps one connection promise on `globalThis` (`maxPoolSize: 20`; a failed first connection is not kept). Only a test's connection builds the indexes of the models it loads (`autoIndex`). Everywhere else `npm run db:indexes` makes them: a dev server may be on the live database, where a new unique index would refuse what the release that is live still writes. `isDuplicateKey(error)` turns a duplicate key into CONFLICT (`saveTerm`). Producers in the web process share `redis()`.
 
 ### 3.3 Schema — `lib/schemas/common.ts`, `lib/schemas/auth.ts`
 
@@ -899,7 +899,7 @@ One schema, `lib/env.ts`, for the web process, the worker and scripts. A new var
 
 | Variable | Required | Default | Notes |
 |---|---|---|---|
-| `NODE_ENV` | no | `development` | `production` makes cookies secure and turns `autoIndex` off |
+| `NODE_ENV` | no | `development` | `production` makes cookies secure; `test` alone turns `autoIndex` on |
 | `APP_URL` | yes | | Absolute: links in emails, OAuth redirects, bucket CORS, invitation ids |
 | `SITE_DOMAIN` | no | `APP_URL`'s host | M19 T7b: every workspace's address is `<slug>.<SITE_DOMAIN>`; it needs a wildcard DNS record and certificate where the site is reached by others |
 | `MONGODB_URI`, `REDIS_URL` | yes | | A replica set; Redis holds the queues and, unless the next names another, all that Redis holds |
@@ -935,7 +935,7 @@ Needs Node.js 24 and Docker with Compose. `compose.yaml` runs `mongo:8.0` (repli
 
 1. `npm ci` (its `postinstall` copies MediaPipe's wasm), then `docker compose up -d` and wait for `mongo` to be healthy (`docker compose ps`).
 2. `cp .env.example .env.local` and fill it in; connect to MongoDB with `?replicaSet=rs0&directConnection=true`.
-3. `npm run s3:setup` (bucket and CORS for `APP_URL` and the addresses under `SITE_DOMAIN`), then `npm run db:indexes`.
+3. `npm run s3:setup` (bucket and CORS for `APP_URL` and the addresses under `SITE_DOMAIN`), then `npm run db:indexes`, and again whenever a pull changes an index. Only on a local database: it also moves what an older release wrote, which on the live one is the deploy's work.
 4. `npm run admin:create -- --email <you> --name "<name>"` prints a one-time invitation link. Or `npm run db:seed` for development data, with every account active when `SEED_PASSWORD` is set; the seed refuses production and any hosted database unless given `--allow-remote`.
 5. `npm run dev`, and `npm run worker:dev` in another terminal. Mail at http://localhost:8025, the storage console at http://localhost:9001.
 
