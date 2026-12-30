@@ -187,7 +187,7 @@ async function NewOffering({
               key={batch?.id}
               name="batch"
               label="Batch"
-              options={batches.map((b) => ({ value: b.id, label: `${b.programme} · ${b.label}` }))}
+              options={batches.map((b) => ({ value: b.id, label: b.label }))}
               defaultValue={batch?.id}
               placeholder="Choose a batch"
             />

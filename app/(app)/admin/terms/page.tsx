@@ -3,9 +3,8 @@ import { Preload } from '@/components/preload';
 import type { Metadata } from 'next';
 import { PlusIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import { saveTerm } from '../actions';
+import { saveTerm } from '../../structure/actions';
 import { Field } from '@/components/action-form';
-import { Choice } from '@/components/choice';
 import { EmptyState, PageNav } from '@/components/data-table';
 import { FormDialog } from '@/components/form-dialog';
 import { PageHeader } from '@/components/page-header';
@@ -19,7 +18,6 @@ import { istDateToDate } from '@/lib/domain/time';
 import { listTerms, type TermRow } from '@/lib/data/structure';
 import { formatDate, statusTone, wordLabel } from '@/lib/format';
 import { page as pageParam, pageSize } from '@/lib/schemas/common';
-import { TERM_STATUSES } from '@/lib/schemas/structure';
 
 export const metadata: Metadata = { title: 'Terms' };
 
@@ -44,7 +42,7 @@ async function Terms({ searchParams }: { searchParams: PageProps<'/admin/terms'>
       <PageHeader
         icon={<PageIcon name="terms" />}
         title="Terms"
-        description="Exactly one term is current. Making another current closes the previous one."
+        description="What offerings run in. A term is current from its first day to its last."
         actions={<TermDialog />}
       />
       {rows.length === 0 ? (
@@ -99,7 +97,7 @@ function TermDialog({ term }: { term?: TermRow }) {
       }
       icon={<PageIcon name="terms" className="size-8" />}
       title={term ? `Edit ${term.code}` : 'Add a term'}
-      description="Offerings run in a term. Making this term current closes the one that is current now."
+      description="Offerings run in a term. Its academic year follows from its first day."
       openParam={term ? undefined : 'term'}
       action={saveTerm}
       submitLabel={term ? 'Save changes' : 'Add term'}
@@ -119,17 +117,6 @@ function TermDialog({ term }: { term?: TermRow }) {
           className="sm:w-56"
         />
       </Field>
-      <Field name="academicYear" label="Academic year">
-        <Input
-          name="academicYear"
-          required
-          pattern="\d{4}-\d{2}"
-          title="Write both years, like 2026-27."
-          defaultValue={term?.academicYear}
-          placeholder="2026-27"
-          className="sm:w-40"
-        />
-      </Field>
       <div role="group" aria-label="When it runs" className="grid grid-cols-2 gap-4">
         <Field name="startsOn" label="Starts on">
           <Input name="startsOn" type="date" required defaultValue={term?.startsOn} />
@@ -138,12 +125,6 @@ function TermDialog({ term }: { term?: TermRow }) {
           <Input name="endsOn" type="date" required defaultValue={term?.endsOn} />
         </Field>
       </div>
-      <Choice
-        name="status"
-        label="Status"
-        options={TERM_STATUSES.map((status) => ({ value: status, label: wordLabel(status) }))}
-        defaultValue={term?.status ?? 'upcoming'}
-      />
     </FormDialog>
   );
 }

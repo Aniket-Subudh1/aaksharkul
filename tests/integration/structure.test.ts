@@ -9,9 +9,16 @@ import {
   saveProgramOutcomes,
   saveSchool,
   saveTerm,
-} from '@/app/(app)/admin/actions';
+} from '@/app/(app)/structure/actions';
 import { db } from '@/lib/db';
-import { getProgram, getStructureCounts, listCurriculum, listDepartments, listPrograms } from '@/lib/data/structure';
+import {
+  getProgram,
+  getStructureCounts,
+  listCurriculum,
+  listDepartments,
+  listPrograms,
+  listTerms,
+} from '@/lib/data/structure';
 import { AuditLog } from '@/lib/models/audit-log';
 import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
@@ -69,14 +76,21 @@ describe('who may change the structure', () => {
 });
 
 describe('getStructureCounts', () => {
-  it('counts departments, programmes, terms, batches and programmes without a department', async () => {
+  it('counts each thing, the courses without a semester and the programmes without a department', async () => {
     await asAdmin();
     await makeDepartment('CNT');
+    const program = await makeProgram({ departmentId: null });
+    await CurriculumEntry.create([
+      { programId: program._id, courseId: newId(), courseCode: 'CNT1', semester: 3 },
+      { programId: program._id, courseId: newId(), courseCode: 'CNT2' },
+    ]);
     expect(await getStructureCounts()).toEqual({
       departments: await Department.countDocuments(),
       programs: await Program.countDocuments(),
       terms: await Term.countDocuments(),
       intakes: await Intake.countDocuments(),
+      courses: 2,
+      noSemester: 1,
       noDepartment: await Program.countDocuments({ departmentId: null }),
     });
   });
@@ -266,6 +280,7 @@ describe('the curriculum', () => {
         code: 'DEMO7001',
         title: course.title,
         credits: { theory: 3, practice: 0, project: 1 },
+        semester: null,
         basket: 'Basket I',
       },
     ]);
@@ -278,12 +293,15 @@ describe('the curriculum', () => {
 });
 
 describe('saveIntake', () => {
-  it('splits sections, and one start year is one batch per programme', async () => {
+  it('names a batch after its programme and years, splits its sections, and keeps one for each start year', async () => {
     await asAdmin();
-    const program = await Program.create({ code: 'BAT-1', name: 'B', departmentId: newId(), durationSemesters: 8 });
-    const fields = { programId: String(program._id), name: '2026 intake', startYear: '2026', status: 'active' };
-    expect(await saveIntake(form({ ...fields, sections: 'A, B  C' }))).toMatchObject({ ok: true });
-    expect(await Intake.findOne({ programId: program._id })).toMatchObject({ sections: ['A', 'B', 'C'] });
+    const program = await makeProgram({ code: 'BAT-1' });
+    const fields = { programId: String(program._id), startYear: '2026', status: 'active' };
+    expect(await saveIntake(form({ ...fields, sections: 'a, B  C' }))).toEqual(SAVED);
+    expect(await Intake.findOne({ programId: program._id })).toMatchObject({
+      name: 'BAT-1 2026–30',
+      sections: ['A', 'B', 'C'],
+    });
     expect(await saveIntake(form({ ...fields, sections: '' }))).toMatchObject({ ok: false, code: 'CONFLICT' });
     expect(await saveIntake(form({ ...fields, sections: 'A, A' }))).toMatchObject({
       ok: false,
@@ -292,74 +310,97 @@ describe('saveIntake', () => {
     });
   });
 
+  it('asks how long the programme takes first', async () => {
+    await asAdmin();
+    const program = await makeProgram({ durationSemesters: null });
+    expect(
+      await saveIntake(form({ programId: String(program._id), startYear: '2026', sections: '', status: 'active' })),
+    ).toMatchObject({ ok: false, code: 'VALIDATION' });
+  });
+
   it('only edits a batch of the programme named in the form', async () => {
     await asAdmin();
-    const [one, two] = await Promise.all(
-      ['BAT-2', 'BAT-3'].map((code) =>
-        Program.create({ code, name: code, departmentId: newId(), durationSemesters: 8 }),
-      ),
-    );
+    const [one, two] = await Promise.all([makeProgram({ code: 'BAT-2' }), makeProgram()]);
     const intake = await Intake.create({ programId: one._id, name: 'n', startYear: 2025 });
     const edit = (programId: string) =>
-      form({ id: String(intake._id), programId, name: 'renamed', startYear: '2025', sections: 'A', status: 'active' });
+      form({ id: String(intake._id), programId, startYear: '2025', sections: 'A', status: 'active' });
     expect(await saveIntake(edit(String(two._id)))).toMatchObject({ ok: false, code: 'NOT_FOUND' });
     expect(await saveIntake(edit(String(one._id)))).toEqual(SAVED);
-    expect(await Intake.findById(intake._id)).toMatchObject({ name: 'renamed', sections: ['A'] });
+    expect(await Intake.findById(intake._id)).toMatchObject({ name: 'BAT-2 2025–29', sections: ['A'] });
+  });
+
+  it('keeps a section that has students or classes', async () => {
+    await asAdmin();
+    const program = await makeProgram();
+    const intake = await Intake.create({
+      programId: program._id,
+      name: 'n',
+      startYear: 2024,
+      sections: ['A', 'B', 'C', 'D'],
+    });
+    await makeUser({ programId: program._id, intakeId: intake._id, section: 'B' });
+    await makeOffering({ programId: program._id, intakeId: intake._id, section: 'C' });
+    const edit = (sections: string) =>
+      form({ id: String(intake._id), programId: String(program._id), startYear: '2024', sections, status: 'active' });
+    expect(await saveIntake(edit('A'))).toMatchObject({
+      ok: false,
+      code: 'CONFLICT',
+      fieldErrors: { sections: ['B, C have students or classes. Move them first.'] },
+    });
+    expect(await saveIntake(edit('A B C'))).toEqual(SAVED);
+    expect((await Intake.findById(intake._id).lean())?.sections).toEqual(['A', 'B', 'C']);
+  });
+
+  it('calls the batches of a programme by its new code and length', async () => {
+    await asAdmin();
+    const department = await makeDepartment('REN');
+    const program = await makeProgram({ code: 'REN-1', departmentId: department._id });
+    const intake = await Intake.create({ programId: program._id, name: 'n', startYear: 2025 });
+    const fields = { id: String(program._id), name: 'Renamed', departmentId: String(department._id), status: 'active' };
+    expect(await saveProgram(form({ ...fields, code: 'REN-2', durationSemesters: '6' }))).toEqual(SAVED);
+    expect((await Intake.findById(intake._id).lean())?.name).toBe('REN-2 2025–28');
   });
 });
 
 describe('saveTerm', () => {
-  const term = (code: string, status: string, extra: Record<string, string> = {}) =>
-    form({
-      code,
-      name: code,
-      academicYear: '2026-27',
-      startsOn: '2026-07-20',
-      endsOn: '2026-12-20',
-      status,
-      ...extra,
-    });
+  const term = (code: string, extra: Record<string, string> = {}) =>
+    form({ code, name: code, startsOn: '2026-07-20', endsOn: '2026-12-20', ...extra });
 
-  it('stores calendar dates as midnight IST', async () => {
+  it('stores calendar dates as midnight IST and works out the academic year', async () => {
     await asAdmin();
-    expect(await saveTerm(term('T-DATES', 'upcoming'))).toMatchObject({ ok: true });
+    expect(await saveTerm(term('T-DATES'))).toEqual(SAVED);
     const saved = await Term.findOne({ code: 'T-DATES' });
     expect(saved?.startsOn.toISOString()).toBe('2026-07-19T18:30:00.000Z');
     expect(saved?.endsOn.toISOString()).toBe('2026-12-19T18:30:00.000Z');
+    expect(saved?.academicYear).toBe('2026-27');
+    expect(await saveTerm(term('T-DATES', { id: String(saved?._id), startsOn: '2026-01-05' }))).toEqual(SAVED);
+    expect((await Term.findOne({ code: 'T-DATES' }))?.academicYear).toBe('2025-26');
   });
 
-  it('closes the previous current term when another becomes current', async () => {
+  it('refuses a code that is taken and a term that ends before it starts', async () => {
     await asAdmin();
-    await saveTerm(term('T-A', 'current'));
-    await saveTerm(term('T-B', 'current'));
-    expect((await Term.findOne({ code: 'T-A' }))?.status).toBe('closed');
-    expect((await Term.findOne({ code: 'T-B' }))?.status).toBe('current');
-
-    const b = await Term.findOne({ code: 'T-B' });
-    expect(await saveTerm(term('T-B', 'current', { id: String(b?._id), name: 'B renamed' }))).toEqual(SAVED);
-    expect(await Term.countDocuments({ status: 'current' })).toBe(1);
-    expect((await Term.findOne({ code: 'T-B' }))?.name).toBe('B renamed');
-  });
-
-  it('leaves the current term alone when a new term is not current, and rejects a repeat code', async () => {
-    await asAdmin();
-    await saveTerm(term('T-C', 'current'));
-    await saveTerm(term('T-D', 'upcoming'));
-    expect((await Term.findOne({ code: 'T-C' }))?.status).toBe('current');
-    expect(await saveTerm(term('T-D', 'upcoming'))).toMatchObject({ ok: false, code: 'CONFLICT' });
-  });
-
-  it('refuses a term that ends before it starts and, on a repeat code, does not close the current term', async () => {
-    await asAdmin();
-    expect(await saveTerm(term('T-E', 'upcoming', { startsOn: '2026-12-20', endsOn: '2026-07-20' }))).toMatchObject({
+    await saveTerm(term('T-D'));
+    expect(await saveTerm(term('T-D'))).toMatchObject({ ok: false, code: 'CONFLICT' });
+    expect(await saveTerm(term('T-E', { startsOn: '2026-12-20', endsOn: '2026-07-20' }))).toMatchObject({
       ok: false,
       code: 'VALIDATION',
       fieldErrors: { endsOn: ['The term must start before it ends.'] },
     });
-    await saveTerm(term('T-F', 'current'));
-    await saveTerm(term('T-G', 'upcoming'));
-    expect(await saveTerm(term('T-G', 'current'))).toMatchObject({ ok: false, code: 'CONFLICT' });
-    expect((await Term.findOne({ code: 'T-F' }))?.status).toBe('current');
+  });
+
+  it('says which terms are to come, running and over from their days', async () => {
+    await asAdmin();
+    const day = (days: number) => new Date(Date.now() + days * 86_400_000);
+    const at = (code: string, from: number, to: number) => ({
+      ...{ code, name: code, academicYear: '2026-27', startsOn: day(from), endsOn: day(to) },
+    });
+    await Term.create([at('S-OVER', -90, -10), at('S-NOW', -9, 90), at('S-NEXT', 120, 200)]);
+    const rows = (await listTerms(1)).rows.filter((row) => row.code.startsWith('S-'));
+    expect(rows.map((row) => [row.code, row.status])).toEqual([
+      ['S-NEXT', 'upcoming'],
+      ['S-NOW', 'current'],
+      ['S-OVER', 'closed'],
+    ]);
   });
 });
 
@@ -371,7 +412,8 @@ describe('reads', () => {
     const { rows, total } = await listPrograms(1, {});
     expect(rows.length).toBeLessThanOrEqual(10);
     expect(total).toBe(await Program.countDocuments());
-    expect(rows.find((r) => r.code === 'RD-PROG')?.departmentCode).toBe('RD-1');
+    const placed = (await listPrograms(1, { departmentId: String(dept._id) })).rows;
+    expect(placed.map((r) => [r.code, r.departmentCode])).toEqual([['RD-PROG', 'RD-1']]);
     expect((await listDepartments(1)).rows.length).toBeLessThanOrEqual(10);
   });
 

@@ -5,6 +5,7 @@ import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { incompleteByOffering, type Incomplete } from '@/lib/data/locks';
 import { asPerson } from '@/lib/data/members';
+import { termChoices } from '@/lib/data/terms';
 import { db } from '@/lib/db';
 import { formatCredits } from '@/lib/domain/catalog';
 import { Intake } from '@/lib/models/intake';
@@ -28,14 +29,6 @@ import type { Component, GradeSheetStatus } from '@/lib/schemas/exams';
 export const STALE_RUN_MS = 2 * 60 * 60_000;
 
 type Option = { id: string; label: string };
-type TermRef = { _id: Types.ObjectId; code: string; name: string; status: string };
-
-// The term asked for, else the current one, else the newest.
-async function terms(termId?: string): Promise<{ options: Option[]; term: TermRef | null }> {
-  const all = await Term.find({}, { code: 1, name: 1, status: 1 }).sort({ code: -1 }).limit(100).lean();
-  const term = all.find((t) => String(t._id) === termId) ?? all.find((t) => t.status === 'current') ?? all[0] ?? null;
-  return { options: all.map((t) => ({ id: String(t._id), label: `${t.code} · ${t.name}` })), term };
-}
 
 // A term's credit courses that have started, the whole university's or one batch's.
 const creditCourses = (termId: Types.ObjectId, intakeId?: Types.ObjectId): QueryFilter<OfferingDoc> => ({
@@ -92,7 +85,7 @@ export async function getExamsTerm(termId: string | undefined, page: number): Pr
   await requireViewer('evaluation.manage');
   await requireModule('evaluation');
   await db();
-  const { options, term } = await terms(termId);
+  const { options, term } = await termChoices(termId);
   const empty = { terms: options, termId: term ? String(term._id) : null, rows: [], total: 0 };
   if (!term) return { ...empty, totals: { intakes: 0, courses: 0, locked: 0, ready: 0, published: 0 } };
   const offerings = await Offering.find(creditCourses(term._id), { intakeId: 1, lockedAt: 1 }).lean();
@@ -205,7 +198,7 @@ export async function getExamIntake(
   await db();
   const [intake, { options, term }] = await Promise.all([
     Intake.findById(intakeId, { name: 1, sections: 1 }).lean(),
-    terms(filter.termId),
+    termChoices(filter.termId),
   ]);
   if (!intake || !term) notFound();
   const offerings = await Offering.find(creditCourses(term._id, intake._id), {

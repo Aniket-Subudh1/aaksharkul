@@ -20,17 +20,18 @@ const collection = (name: string) => before().collection(name);
 const names = async (name: string) => (await collection(name).indexes()).map((index) => index.name);
 const [here, there] = [newId(), newId()];
 const [batch, other, theirs] = [newId(), newId(), newId()];
-const [course, term, student, evening] = [newId(), newId(), newId(), newId()];
+const [cse, course, term, student, evening] = [newId(), newId(), newId(), newId(), newId()];
 const [classA, classB, run1] = [newId(), newId(), newId()];
 
 beforeAll(async () => {
   const at = new Date();
   const kept = { createdAt: at, updatedAt: at };
   await collection('batches').insertMany([
-    { _id: batch, workspaceId: here, programId: newId(), name: '2025–29', startYear: 2025, sections: ['A'], ...kept },
+    { _id: batch, workspaceId: here, programId: cse, name: '2025', startYear: 2025, sections: ['A'], ...kept },
     { _id: other, workspaceId: here, programId: newId(), name: '2025–29', startYear: 2025, sections: ['A'], ...kept },
     { _id: theirs, workspaceId: there, programId: newId(), name: '2024–28', startYear: 2024, sections: [], ...kept },
   ]);
+  await collection('programs').insertOne({ _id: cse, workspaceId: here, code: 'BTCSE', durationSemesters: 8, ...kept });
   // Two programmes' section A of one course in one term: only the batch tells them apart. And an institute's run.
   await collection('offerings').insertMany([
     { _id: classA, workspaceId: here, courseId: course, termId: term, batchId: batch, section: 'A', title: 'DS · A' },
@@ -58,12 +59,13 @@ beforeAll(async () => {
 afterAll(() => before().dropDatabase());
 
 describe('the yearly batches of the release before', () => {
-  it('are intakes with the same ids, in every workspace, and the old ones stay', async () => {
+  it('are intakes with the same ids, in every workspace, called by their programme; the old ones stay', async () => {
     const [moved, old] = await Promise.all(
       ['intakes', 'batches'].map((name) => collection(name).find().sort({ _id: 1 }).toArray()),
     );
     expect(moved).toHaveLength(3);
-    expect(moved).toEqual(old);
+    expect(old.find((b) => batch.equals(b._id))?.name).toBe('2025');
+    expect(moved).toEqual(old.map((b) => (batch.equals(b._id) ? { ...b, name: 'BTCSE 2025–29' } : b)));
   });
 
   it('are named by what named them, beside the old name', async () => {

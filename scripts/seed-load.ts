@@ -5,6 +5,7 @@ import mongoose, { Types } from 'mongoose';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { ADDRESS_SESSION_SEC, MOBILE_SESSION_SEC } from '@/lib/domain/session-age';
+import { intakeName } from '@/lib/domain/setup';
 import { istDayKey } from '@/lib/domain/time';
 import { env } from '@/lib/env';
 import type { MobileToken } from '@/lib/mobile/session';
@@ -211,14 +212,14 @@ async function seedWorkspace(kind: WorkspaceKind, n: number, students: number) {
       departmentId: department._id,
       durationSemesters: 8,
     });
-    const intake = await Intake.create({ programId: program._id, name: '2026', startYear: 2026, status: 'active' });
+    const name = intakeName(program.code, 2026, 8);
+    const intake = await Intake.create({ programId: program._id, name, startYear: 2026, status: 'active' });
     const term = await Term.create({
       code: '2026-LOAD',
       name: 'Load term',
       academicYear: '2026-27',
       startsOn: daysAgo(120),
       endsOn: later,
-      status: 'current',
     });
     const course = await Course.create({
       code: 'LOAD101',

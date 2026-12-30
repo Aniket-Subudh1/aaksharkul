@@ -2,15 +2,20 @@ import 'server-only';
 import { cacheLife, cacheTag } from 'next/cache';
 import { notFound } from 'next/navigation';
 import { isValidObjectId } from 'mongoose';
+import { can, scopeDepartments } from '@/lib/auth/access';
 import { requireViewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
+import { presetRoles } from '@/lib/data/members';
 import { db } from '@/lib/db';
-import { istDayKey } from '@/lib/domain/time';
 import { creditTotal, type Credits } from '@/lib/domain/catalog';
+import { activeOn } from '@/lib/domain/membership';
+import { termStatus, type TermStatus } from '@/lib/domain/setup';
+import { istDayKey } from '@/lib/domain/time';
 import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Department } from '@/lib/models/department';
+import { Membership } from '@/lib/models/membership';
 import { Program } from '@/lib/models/program';
 import { School } from '@/lib/models/school';
 import { Term } from '@/lib/models/term';
@@ -20,35 +25,71 @@ import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
 
 const skip = (page: number) => (page - 1) * pageSize;
 
-// The admin landing's and the programme list's counts. "No department" is the programmes from the course list still
-// to place (A-61); { departmentId, status } serves it.
-export async function getStructureCounts(): Promise<{
+// M24 (§6): whoever keeps the structure, and the departments they keep it for: null for all of them. Someone limited to
+// a part reads and changes the programmes of their departments, with their batches and courses.
+async function keeper(): Promise<string[] | null> {
+  return scopeDepartments(await requireViewer('structure.manage'), 'structure.manage');
+}
+const inDepartments = (departments: string[] | null) => (departments ? { departmentId: { $in: departments } } : {});
+
+// A programme outside the viewer's part is not found, and neither is what hangs from it.
+async function requireProgram(programId: string): Promise<void> {
+  const departments = await keeper();
+  if (!isValidObjectId(programId)) notFound();
+  await db();
+  if (!(await Program.exists({ _id: programId, ...inDepartments(departments) }))) notFound();
+}
+
+export type StructureCounts = {
   departments: number;
   programs: number;
   terms: number;
   intakes: number;
+  // Courses of programmes, and those nobody has said the semester of.
+  courses: number;
+  noSemester: number;
+  // Programmes from the course list still to place (A-61).
   noDepartment: number;
-}> {
-  await requireViewer('structure.manage');
-  return readStructureCounts(await workspaceInScope());
+};
+
+// What there is of each thing, in the viewer's part.
+export async function getStructureCounts(): Promise<StructureCounts> {
+  return readStructureCounts(await workspaceInScope(), await keeper());
 }
 
 // M18 T2: expired by the structure and programme actions.
-async function readStructureCounts(workspaceId: string) {
+async function readStructureCounts(workspaceId: string, departments: string[] | null): Promise<StructureCounts> {
   'use cache';
   cacheLife('facts');
   cacheTag(cacheTags.structure(workspaceId), cacheTags.catalog(workspaceId));
   await db();
   return withWorkspace(workspaceId, async () => {
-    const [departments, programs, terms, intakes, noDepartment] = await Promise.all([
-      Department.countDocuments(),
-      Program.countDocuments(),
+    // A workspace has a few hundred programmes at most; what hangs from them is found by them.
+    const programs = await Program.find(inDepartments(departments), { departmentId: 1 }).lean();
+    const programId = { $in: programs.map((p) => p._id) };
+    const [inPart, terms, intakes, courses, noSemester] = await Promise.all([
+      Department.countDocuments(departments ? { _id: { $in: departments } } : {}),
       Term.countDocuments(),
-      Intake.countDocuments(),
-      Program.countDocuments({ departmentId: null }),
+      Intake.countDocuments({ programId }),
+      CurriculumEntry.countDocuments({ programId }),
+      CurriculumEntry.countDocuments({ programId, semester: null }),
     ]);
-    return { departments, programs, terms, intakes, noDepartment };
+    const noDepartment = programs.filter((p) => !p.departmentId).length;
+    return { departments: inPart, programs: programs.length, terms, intakes, courses, noSemester, noDepartment };
   });
+}
+
+// M24 (UNI-01): how far a university is set up: what there is of each thing its checklist asks for, its students, and
+// those of them in no batch. For whoever keeps the whole workspace; null for someone who keeps a part.
+export async function getSetupState(): Promise<(StructureCounts & { students: number; unplaced: number }) | null> {
+  if (await keeper()) return null;
+  const students = { ...activeOn(new Date()), candidate: false, roleIds: { $in: await presetRoles('student') } };
+  const [counts, all, unplaced] = await Promise.all([
+    readStructureCounts(await workspaceInScope(), null),
+    Membership.countDocuments(students),
+    Membership.countDocuments({ ...students, intakeId: null }),
+  ]);
+  return { ...counts, students: all, unplaced };
 }
 
 export type DepartmentRow = {
@@ -62,15 +103,16 @@ export type DepartmentRow = {
 };
 
 export async function listDepartments(page: number): Promise<{ rows: DepartmentRow[]; total: number }> {
-  await requireViewer('structure.manage');
+  const departments = await keeper();
   await db();
+  const filter = departments ? { _id: { $in: departments } } : {};
   const [docs, total] = await Promise.all([
-    Department.find({}, { code: 1, name: 1, status: 1, schoolId: 1 })
+    Department.find(filter, { code: 1, name: 1, status: 1, schoolId: 1 })
       .sort({ code: 1 })
       .skip(skip(page))
       .limit(pageSize)
       .lean(),
-    Department.countDocuments(),
+    Department.countDocuments(filter),
   ]);
   const schools = await School.find(
     { _id: { $in: docs.flatMap((d) => (d.schoolId ? [d.schoolId] : [])) } },
@@ -94,9 +136,10 @@ export type SchoolRow = { id: string; code: string; name: string; status: 'activ
 
 // M14 (ROL-01): schools are few (a university has a handful), so the page lists them whole, up to 100.
 export async function listSchools(): Promise<SchoolRow[]> {
-  await requireViewer('structure.manage');
+  const viewer = await requireViewer('structure.manage');
   await db();
-  const docs = await School.find({}, { code: 1, name: 1, status: 1 }).sort({ code: 1 }).limit(100).lean();
+  const own = can(viewer, 'structure.manage', {}) ? {} : { _id: { $in: viewer.membership?.scope.schoolIds ?? [] } };
+  const docs = await School.find(own, { code: 1, name: 1, status: 1 }).sort({ code: 1 }).limit(100).lean();
   const counts = await Department.aggregate<{ _id: unknown; n: number }>([
     { $match: { schoolId: { $in: docs.map((d) => d._id) } } },
     { $group: { _id: '$schoolId', n: { $sum: 1 } } },
@@ -113,8 +156,9 @@ export async function listSchools(): Promise<SchoolRow[]> {
 
 // Departments are few (dozens); the cap keeps a select bounded all the same.
 export async function listDepartmentsForSelect(): Promise<{ id: string; label: string }[]> {
-  await requireViewer('structure.manage');
-  return readDepartmentOptions(await workspaceInScope());
+  const departments = await keeper();
+  const all = await readDepartmentOptions(await workspaceInScope());
+  return departments ? all.filter((d) => departments.includes(d.id)) : all;
 }
 
 // M18 T2: expired by the structure actions.
@@ -145,13 +189,17 @@ export async function listPrograms(
   page: number,
   filters: ProgramFilter,
 ): Promise<{ rows: ProgramRow[]; total: number }> {
-  await requireViewer('structure.manage');
+  const departments = await keeper();
   await db();
   const q = filters.q?.trim();
   const filter = {
     ...(q ? { $text: { $search: q } } : {}),
-    ...(filters.departmentId ? { departmentId: filters.departmentId } : {}),
     ...(filters.status ? { status: filters.status } : {}),
+    ...inDepartments(departments),
+    // A department asked for that is outside the viewer's part leaves their own list as it is.
+    ...(filters.departmentId && (!departments || departments.includes(filters.departmentId))
+      ? { departmentId: filters.departmentId }
+      : {}),
   };
   const [docs, total] = await Promise.all([
     Program.find(filter, { code: 1, name: 1, departmentId: 1, durationSemesters: 1, status: 1 })
@@ -162,11 +210,8 @@ export async function listPrograms(
       .lean(),
     Program.countDocuments(filter),
   ]);
-  const departments = await Department.find(
-    { _id: { $in: docs.flatMap((p) => p.departmentId ?? []) } },
-    { code: 1 },
-  ).lean();
-  const codes = new Map(departments.map((d) => [String(d._id), d.code]));
+  const named = await Department.find({ _id: { $in: docs.flatMap((p) => p.departmentId ?? []) } }, { code: 1 }).lean();
+  const codes = new Map(named.map((d) => [String(d._id), d.code]));
   return {
     rows: docs.map((p) => ({
       id: String(p._id),
@@ -204,10 +249,10 @@ export type ProgramDetail = {
 };
 
 export async function getProgram(id: string): Promise<ProgramDetail> {
-  await requireViewer('structure.manage');
+  const departments = await keeper();
   if (!isValidObjectId(id)) notFound();
   await db();
-  const p = await Program.findById(id).lean();
+  const p = await Program.findOne({ _id: id, ...inDepartments(departments) }).lean();
   if (!p) notFound();
   // A programme lists at most 1,000 courses, so its totals come from two bounded reads.
   const entries = await CurriculumEntry.find({ programId: id }, { courseId: 1, basket: 1 }).limit(1000).lean();
@@ -246,6 +291,7 @@ export type CurriculumRow = {
   code: string | null;
   title: string;
   credits: Credits;
+  semester: number | null;
   basket: string | null;
 };
 
@@ -254,11 +300,10 @@ export async function listCurriculum(
   page: number,
   basket: string | undefined,
 ): Promise<{ rows: CurriculumRow[]; total: number }> {
-  await requireViewer('structure.manage');
-  await db();
+  await requireProgram(programId);
   const filter = { programId, ...(basket !== undefined ? { basket: basket || null } : {}) };
   const [entries, total] = await Promise.all([
-    CurriculumEntry.find(filter, { courseId: 1, basket: 1 })
+    CurriculumEntry.find(filter, { courseId: 1, semester: 1, basket: 1 })
       .sort({ basket: 1, courseCode: 1 })
       .skip(skip(page))
       .limit(pageSize)
@@ -280,6 +325,7 @@ export async function listCurriculum(
               code: course.code ?? null,
               title: course.title,
               credits: course.credits,
+              semester: e.semester ?? null,
               basket: e.basket ?? null,
             },
           ]
@@ -298,8 +344,7 @@ export type IntakeRow = {
 };
 
 export async function listIntakes(programId: string, page: number): Promise<{ rows: IntakeRow[]; total: number }> {
-  await requireViewer('structure.manage');
-  await db();
+  await requireProgram(programId);
   const [docs, total] = await Promise.all([
     Intake.find({ programId }, { name: 1, startYear: 1, sections: 1, status: 1 })
       .sort({ startYear: -1 })
@@ -327,35 +372,31 @@ export type TermRow = {
   academicYear: string;
   startsOn: string;
   endsOn: string;
-  status: 'upcoming' | 'current' | 'closed';
+  status: TermStatus;
 };
-
-const termRow = (t: {
-  _id: unknown;
-  code: string;
-  name: string;
-  academicYear: string;
-  startsOn: Date;
-  endsOn: Date;
-  status: TermRow['status'];
-}): TermRow => ({
-  id: String(t._id),
-  code: t.code,
-  name: t.name,
-  academicYear: t.academicYear,
-  startsOn: istDayKey(t.startsOn),
-  endsOn: istDayKey(t.endsOn),
-  status: t.status,
-});
-
-const termFields = { code: 1, name: 1, academicYear: 1, startsOn: 1, endsOn: 1, status: 1 };
 
 export async function listTerms(page: number): Promise<{ rows: TermRow[]; total: number }> {
   await requireViewer('structure.manage');
   await db();
   const [docs, total] = await Promise.all([
-    Term.find({}, termFields).sort({ code: -1 }).skip(skip(page)).limit(pageSize).lean(),
+    Term.find({}, { code: 1, name: 1, academicYear: 1, startsOn: 1, endsOn: 1 })
+      .sort({ startsOn: -1 })
+      .skip(skip(page))
+      .limit(pageSize)
+      .lean(),
     Term.countDocuments(),
   ]);
-  return { rows: docs.map(termRow), total };
+  const now = new Date();
+  return {
+    rows: docs.map((t) => ({
+      id: String(t._id),
+      code: t.code,
+      name: t.name,
+      academicYear: t.academicYear,
+      startsOn: istDayKey(t.startsOn),
+      endsOn: istDayKey(t.endsOn),
+      status: termStatus(t, now),
+    })),
+    total,
+  };
 }

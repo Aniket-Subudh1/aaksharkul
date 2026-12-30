@@ -4,6 +4,7 @@ import { isValidObjectId, Types, type QueryFilter } from 'mongoose';
 import { departmentScope, offeringAccess, scopeFilter, type DepartmentScope } from '@/lib/auth/access';
 import { requireModule, viewerHas } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
+import { termChoices } from '@/lib/data/terms';
 import { db } from '@/lib/db';
 import {
   computeOfferingEngagement,
@@ -28,7 +29,6 @@ import { LiveSession } from '@/lib/models/live-session';
 import { Offering, type OfferingDoc } from '@/lib/models/offering';
 import { Project } from '@/lib/models/project';
 import { Submission } from '@/lib/models/submission';
-import { Term } from '@/lib/models/term';
 import { Membership } from '@/lib/models/membership';
 import { User } from '@/lib/models/user';
 import { limit } from '@/lib/rate-limit';
@@ -232,19 +232,12 @@ export async function getEngagementReport(
   const viewer = await requireViewer('reports.view');
   await requireModule('engagement');
   await db();
-  const [terms, scope] = await Promise.all([
-    Term.find({}, { code: 1, name: 1, status: 1 }).sort({ code: -1 }).limit(100).lean(),
-    departmentScope(viewer, filter.departmentId),
-  ]);
-  const termId =
-    terms.find((t) => String(t._id) === filter.termId)?._id ??
-    terms.find((t) => t.status === 'current')?._id ??
-    terms[0]?._id ??
-    null;
+  const [terms, scope] = await Promise.all([termChoices(filter.termId), departmentScope(viewer, filter.departmentId)]);
+  const termId = terms.term?._id ?? null;
   const category = filter.category ?? null;
   const base = {
     scope: scope.scope,
-    terms: terms.map((t) => ({ id: String(t._id), label: `${t.code} · ${t.name}` })),
+    terms: terms.options,
     termId: termId ? String(termId) : null,
     departments: scope.departments,
     departmentId: scope.departmentId ? String(scope.departmentId) : null,

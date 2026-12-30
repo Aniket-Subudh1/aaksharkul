@@ -21,10 +21,10 @@ test('an admin locks a course, sends and brings back its marks and publishes; a 
   await admin.getByRole('combobox', { name: 'Term' }).selectOption({ label: '2025-EVEN · Even semester 2025-26' });
   await expect(admin).toHaveURL(/term=[0-9a-f]{24}/);
   await admin
-    .getByRole('row', { name: /^2025 / })
+    .getByRole('row', { name: /^BTECH-CSE 2025–29 / })
     .getByRole('link', { name: 'Open' })
     .click();
-  await expect(admin.getByRole('heading', { name: '2025', exact: true })).toBeVisible();
+  await expect(admin.getByRole('heading', { name: 'BTECH-CSE 2025–29', exact: true })).toBeVisible();
 
   // Step 1: the course is complete, so it locks without a reason.
   const course = admin.getByRole('row', { name: /LAB0201 · Programming Lab/ });
@@ -37,7 +37,7 @@ test('an admin locks a course, sends and brings back its marks and publishes; a 
   const downloading = admin.waitForEvent('download');
   await admin.getByRole('link', { name: 'Download the file (CSV)' }).click();
   const download = await downloading;
-  expect(download.suggestedFilename()).toBe('internal-marks-2025-even-2025.csv');
+  expect(download.suggestedFilename()).toBe('internal-marks-2025-even-btech-cse-2025-29.csv');
   const lines = (await readFile(await download.path(), 'utf8')).split('\r\n');
   expect(lines).toHaveLength(21);
   expect(lines[1]).toBe('2501CSE001,Student 01,LAB0201,2025-EVEN,,40.5,,,,');

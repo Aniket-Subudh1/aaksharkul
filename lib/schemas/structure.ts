@@ -4,7 +4,6 @@ import { uploadedFiles } from '@/lib/schemas/uploads';
 
 export const CATEGORIES = ['ugc', 'skill'] as const;
 export const BLOOM_LEVELS = ['remember', 'understand', 'apply', 'analyse', 'evaluate', 'create'] as const;
-export const TERM_STATUSES = ['upcoming', 'current', 'closed'] as const;
 // CO-PO-PSO maps use these fixed codes; each programme gives them its own titles (CPP-02, Q-08).
 export const OUTCOME_CODES = [
   'PO1',
@@ -85,6 +84,35 @@ export const csvFile = z
   .min(1, 'The file is empty.')
   .max(2_000_000, 'The file is larger than 2 MB. Split it into smaller files.');
 
+// --- M24 (UNI-01): a university's own lists, pasted a line a record (`lib/domain/setup.ts`) ---
+
+// How many lines a step takes at a time.
+export const SETUP_LINES = { departments: 200, programmes: 200, intakes: 500, terms: 20, courses: 1_000 } as const;
+
+// The lines as typed: a blank one at the top still counts in "Line 3".
+export const PasteLines = z.object({
+  text: z
+    .string()
+    .max(200_000, 'This is too long. Add it in parts.')
+    .refine((text) => text.trim() !== '', 'Add at least one line.'),
+});
+
+// A batch's sections as typed, "A B C" or "A, B; C", kept in capitals.
+export const SectionNames = z
+  .string()
+  .transform((v) =>
+    v
+      .toUpperCase()
+      .split(/[\s,;]+/)
+      .filter(Boolean),
+  )
+  .pipe(
+    z
+      .array(z.string().max(10, 'A section name uses at most 10 characters.'))
+      .max(20, 'A batch has at most 20 sections.')
+      .refine(unique, 'Each section can appear once.'),
+  );
+
 // --- Departments, programs, batches, terms (M01 T4) ---
 
 export const SaveDepartment = z.object({
@@ -135,36 +163,18 @@ export const SaveProgramOutcomes = z.preprocess(
   }),
 );
 
+// Its name is worked out from the programme and the year (`intakeName`).
 export const SaveIntake = z.object({
   id: objectId.optional(),
   programId: objectId,
-  name: text(80),
   startYear: num.pipe(z.number().int().min(1990).max(2100)),
-  sections: z
-    .string()
-    .transform((v) => v.split(/[\s,;]+/).filter(Boolean))
-    .pipe(
-      z
-        .array(z.string().max(10, 'A section name uses at most 10 characters.'))
-        .max(20, 'A batch has at most 20 sections.')
-        .refine(unique, 'Each section can appear once.'),
-    ),
+  sections: SectionNames,
   status: z.enum(['active', 'graduated']),
 });
 
+// Its academic year and its state (to come, running, over) follow from its days (`academicYearOf`, `termStatus`).
 export const SaveTerm = z
-  .object({
-    id: objectId.optional(),
-    code: code(20),
-    name: text(80),
-    academicYear: z
-      .string()
-      .trim()
-      .regex(/^\d{4}-\d{2}$/, 'Use the form 2026-27.'),
-    startsOn: istDate,
-    endsOn: istDate,
-    status: z.enum(TERM_STATUSES),
-  })
+  .object({ id: objectId.optional(), code: code(20), name: text(80), startsOn: istDate, endsOn: istDate })
   .refine((t) => t.startsOn < t.endsOn, { message: 'The term must start before it ends.', path: ['endsOn'] });
 
 // --- Course catalogue (M01b) ---
@@ -341,6 +351,8 @@ export const SaveBaskets = z.looseObject({ programId: objectId, rows: rowCount }
 export const AddProgrammeCourse = z.object({
   programId: objectId,
   code: courseCode,
+  // M24 (UNI-10): when a batch takes it; a term's classes are made from it.
+  semester: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(12).optional()),
   basket: optionalText(60),
 });
 export const RemoveProgrammeCourse = z.object({ programId: objectId, courseId: objectId });

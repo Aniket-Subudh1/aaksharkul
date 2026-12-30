@@ -127,17 +127,17 @@ Typed entries are counted as in 01 §9 rule 8: a field a person types or chooses
    (Students sign in at the university's address, `<slug>.<our domain>`, shown under the checklist with **Copy**. Only the people imported can join: a University starts with `joining: 'added'`, M19 LRN-05.)
    7. Classes for this term · **Create classes**
    With `evaluation` on, a step 8 "Marking policy · Not confirmed yet" · **Check the marking policy**.
-3. **Add departments** opens the modal "Add departments" with one text area, **Departments** (1 entry): "One per line: code, name, and the school's code and name if you have schools." Example in the placeholder only: `CSE, Computer Science and Engineering, SOET, School of Engineering and Technology`. Note: "Paste from a spreadsheet or type. A line that has a code already updates its name." Button **Add departments**. Success: "4 departments added, 1 school added." The step shows "4 departments".
-4. **Add programmes**: text area **Programmes** (1): "One per line: code, name, department code, semesters." With `outcomes` on, radio **Start each programme with** (2): "The 11 NBA engineering outcomes" (chosen) · "No outcomes; I will add them". Button **Add programmes**.
-5. **Add batches**: text area **Batches** (1): "One per line: programme code, year it starts, sections." (`BTCSE, 2026, A B C`). Each batch is named from its years ("2026–30"). Button **Add batches**.
-6. **Add terms**: text area **Terms** (1): "One per line: code, name, first day, last day." (`2026-ODD, Odd semester 2026, 15-07-2026, 10-12-2026`). Dates as 15-07-2026, 15/07/2026 or 2026-07-15. The term that includes today becomes the current term. Button **Add terms**.
-7. **Add courses**: text area **Courses** (1): "One per line: code, title, credits as theory-practical-project, programme code." (`CSE2101, Data Structures, 3-1-0, BTCSE`). An existing code adds the course to the programme; a new one creates it. Button **Add courses**.
+3. **Add departments** opens the modal "Add departments" with one text area, **Departments** (1 entry): "One per line: code, name, and the school's code and name if you have schools." Example in the placeholder only: `CSE, Computer Science and Engineering, SOET, School of Engineering and Technology`. Note: "Paste from a spreadsheet or type. A line whose code is here already changes its name." A line without a school leaves the one the department has; a school is named on one of its lines. Button **Add departments**. Success: "4 departments added. 1 school added." The step shows "4 departments".
+4. **Add programmes**: text area **Programmes** (1): "One per line: code, name, department code, semesters." From Part 3 (T10), with `outcomes` on, radio **Start each programme with** (2): "The 11 NBA engineering outcomes" (chosen) · "No outcomes; I will add them". A programme that has classes stays in its department. Button **Add programmes**.
+5. **Add batches**: text area **Batches** (1): "One per line: programme code, year it starts, sections." (`BTCSE, 2026, A B C`). Each batch is named from its programme and its years ("BTCSE 2026–30"), here and in every list, so no list needs the programme beside it. A batch that is here gains the sections it does not have and never loses one. Button **Add batches**.
+6. **Add terms**: text area **Terms** (1): "One per line: code, name, first day, last day." (`2026-ODD, Odd semester 2026, 15-07-2026, 10-12-2026`). Dates as 15-07-2026, 15/07/2026 or 2026-07-15. A term is current from its first day to its last, and two may overlap. Button **Add terms**.
+7. **Add courses**: text area **Courses** (1): "One per line: code, title, credits as theory-practical-project, programme code, semester, and a basket if students choose from one." (`CSE2101, Data Structures, 3-1-0, BTCSE, 3`). A course the catalogue has is added to the programme as it is there: a line with another title or other credits is wrong, as it may name the wrong course. A new code makes the course. A new basket is one students choose from. Button **Add courses**.
 8. **Import students** opens M19's **Import from a file** modal with this workspace's columns listed: "email, name, role, rollno, programme, batch, section, apaar (optional). Teachers: employeeid, department." (1 file). Errors stay in the modal, one per row: "Row 14: batch 2027 of BTCSE does not exist. Add it under Batches first." A row without an e-mail gets its roll number as the ID it signs in with and a PIN, and the sheet of slips is printed at the end (M19 J10); a row with one signs in with a code.
 9. **Create classes** opens "New classes" (§7, S6): **Batch** (1), then **Term** (2), **Courses** (3, ticked from the batch's programme), **Sections** (4, all ticked). Button **Create classes**. Success: "12 classes created; 720 students enrolled."
 10. **Check the marking policy** opens the full-screen editor (J2). Saving it ticks the step.
 11. When every step is done the checklist folds to one line, "Setup done", with **Show steps**.
 
-Errors, in the modal beside the field (UX-19), nothing saved until every line is right: "Line 3 has 2 values; it needs 3 or 4. If a name has a comma, put it in quotes." · "Line 5: department EEE does not exist. Add it under Departments first." · "Line 2: write the date as 15-07-2026." · "Lines 2 and 4 both include today. Only one term can be current." · "Add up to 200 lines at a time."
+Errors, in the modal beside the field (UX-19), nothing saved until every line is right, the first ten named and the rest counted: "Line 3: This line has 2 values; it needs 4. If a name has a comma, put it in quotes." · "Line 5: There is no department EEE. Add it under Departments first." · "Line 2: Write its first and last day like 15-07-2026." · "Line 4: CSE is on line 1 already." · "Add up to 200 lines at a time."
 
 Typed entries for a college with 1 school, 4 departments, 4 programmes, 4 batches of 3 sections, 2 terms, 40 courses and 600 students: **8** (5 text areas, the outcome radio, the file, the batch in the classes modal; the term, courses and sections come pre-chosen; the marking policy step is a review, J2). The lines themselves are pasted from the university's spreadsheet. The same set-up in the first build's forms took 68 entries before any course: departments 4 × 4 fields, programmes 4 × 5, batches 4 × 5, terms 2 × 6 (`lib/schemas/structure.ts:106-184`).
 
@@ -282,14 +282,15 @@ Rules: at most one `attendance` part per component; `reviews` only in `project`.
 - `rubricMarks.component`: theory · practice · project (was practice · project, `lib/models/rubric-mark.ts:10`); `criteria` keyed by part key. Collection name stays.
 - `assessments.countsToward`: String ≤ 24 or null (was the enum, `lib/models/assessment.ts:150`); must be the key of an `assessments` part of a component the class has.
 - `syncRuns`: `intakeId`; index `{ workspaceId, intakeId, termId, startedAt: -1 }`.
-- `curriculumentries`: `stream` and `courseType` removed (`lib/models/curriculum-entry.ts:12-14`, the old customer's labels).
+- `curriculumentries`: `semester` 1–12 or null, the semester a batch takes the course in. (`stream` and `courseType` went with M19.)
+- `terms`: a term's state follows from its days (`termStatus`), and its academic year from its first (`academicYearOf`). `status` is read by nothing; it stays until Part 2 for the release before. Index `{ workspaceId, startsOn: -1 }` in place of the one by state.
 
 ## 6. Permissions and modules
 
 | What | Module | Permission | Scope (M19 `can(viewer, p, where)`) |
 |---|---|---|---|
-| Structure page, setup steps, programmes, batches, curriculum | `structure` | `structure.manage` | Department-scoped: their departments' programmes, batches and curriculum; no departments, schools or terms. School-scoped: also departments of their schools. Unscoped: all |
-| Courses step (create courses, add to a programme) | `structure` | `structure.manage` and `courses.create` | as above, by the programme's department |
+| Structure page, setup steps, programmes, batches, curriculum | `structure` | `structure.manage` | Unscoped: all. Department-scoped: their departments' programmes, batches and curriculum, one by one or from pasted lines; no departments, schools or terms. School-scoped: the same for the departments of their schools, and those departments themselves, one by one. A programme outside the scope is not found (404); pasted, it is a wrong line. The checklist is for the unscoped |
+| Courses step | `structure` | `structure.manage`; to make a course the catalogue does not have, also `courses.create` | as above, by the programme's department. Who does not run every course coordinates those they make, as in the catalogue |
 | Classes page: list | `structure` | `courses.view` or `courses.manage` | by the class's department |
 | Classes: create, staff, delete | `structure` | `courses.manage` | by the class's department |
 | Marking policy and grades: see | `evaluation` | `evaluation.view` or `evaluation.manage` | workspace-wide setting |
@@ -355,16 +356,14 @@ Every function below starts with the session and the permission (02 §9.1), runs
 
 | Name | Input (Zod, `lib/schemas/structure.ts`) | Output · errors | Audit · tags · jobs |
 |---|---|---|---|
-| `getSetupState()` (DAL) | — | `{ steps: { key, done, detail }[] }` from counts (`countDocuments` with indexes of §5) | — |
-| `listDepartments`, `listPrograms`, `listTerms`, `listIntakes(programId)`, `listCurriculum(programId, q, page)` (DAL, reshaped from `lib/data/structure.ts:61-358`) | page, filters | 25 a page; `scopeFilter(viewer, 'structure.manage')` in the query (03 §5.2) | — |
-| `addDepartments` | `PasteLines` `{ text: string ≤ 200,000 chars }` | `{ created, updated, unchanged, schoolsCreated }` · VALIDATION with `fieldErrors.text` = line errors · FORBIDDEN out of scope | `structure.imported` (step, counts); structure tag |
-| `addPrograms` | `PasteLines` + `startWith: 'nba' \| 'none'` | as above; CONFLICT "BTCSE has classes; its department cannot change." (as `app/(app)/admin/actions.ts:77-104`) | `structure.imported`; structure and catalog tags |
-| `addIntakes` | `PasteLines` | as above | `structure.imported`; structure tag |
-| `addTerms` | `PasteLines` | CONFLICT on two current terms | `structure.imported`; structure tag |
-| `addCourses` | `PasteLines` | ≤ 1,000 courses a programme (`app/(app)/admin/actions.ts:193-237`) | `structure.imported`, `programme.curriculum_changed`; catalog tag |
-| `saveSchool`, `saveDepartment`, `saveProgram`, `saveIntake`, `saveTerm`, `addProgrammeCourses`, `removeProgrammeCourse`, `saveBaskets` | today's schemas (`lib/schemas/structure.ts:106-184`) minus `academicYear`, plus `intakeId` naming | as today | today's entries; tags as today |
+| `getSetupState()` (DAL) | — | what there is of each thing the checklist asks for: departments, programmes, batches, terms, courses, courses without a semester, students, students in no batch; null for someone with a scope | — |
+| `getStructureCounts`, `listDepartments`, `listDepartmentsForSelect`, `listSchools`, `listPrograms`, `getProgram`, `listCurriculum(programId, page, basket)`, `listIntakes(programId, page)`, `listTerms(page)` (DAL) | page, filters | 10 a page; the viewer's departments in the query (`scopeDepartments`) | — |
+| `termChoices(asked?)` (DAL, `lib/data/terms.ts`) | a term's id | the terms a filter offers, newest first, the one asked for or the one that is now (`termNow`); one place for every page with a **Term** filter | — |
+| `addDepartments`, `addPrograms`, `addIntakes`, `addTerms`, `addCourses` | `PasteLines` `{ text: string ≤ 200,000 chars }` | `{ message }`, as "4 departments added, 2 already here." · VALIDATION with `fieldErrors.text`: every wrong line · CONFLICT when someone else added one of them at the same moment · FORBIDDEN for departments and terms with a scope | `structure.imported`: the step, the codes added, what changed from what to what, how many were here already; structure and catalog tags |
+| `saveSchool`, `saveDepartment`, `saveProgram`, `saveIntake`, `saveTerm` | `lib/schemas/structure.ts`; a batch without its name and a term without its academic year and state, which are worked out | CONFLICT on a code that is taken, on moving a programme that has classes, on taking away a section that has students or classes | `school.`, `department.`, `programme.`, `batch.`, `term.` with `created` or `updated`, before and after; structure tag, for a programme also catalog |
+| `addProgrammeCourse` (with an optional semester), `removeProgrammeCourse`, `saveBaskets`, `saveProgramOutcomes` | as before | as before | `programme.curriculum_changed`, `programme.outcomes_changed` |
 
-Each paste action: parse every line with the pure functions of §10.5, look up existing codes in one query per kind, refuse with every line error at once, then write in one transaction (`bulkWrite` upserts by code) with one audit entry. Lines are capped: departments 200, schools 100 (`lib/data/structure.ts:93-125`), programmes 200, batches 500, terms 20, courses 1,000.
+Each paste action reads every line with the pure functions of §10.5, looks up the codes they name in one query per kind, refuses with every wrong line at once, then writes in one transaction (`bulkWrite` upserts by code) with one audit entry. Lines are capped: departments 200, programmes 200, batches 500, terms 20, courses 1,000. A changed code or length of a programme renames its batches in the same transaction.
 
 ### 8.2 Classes — `lib/data/offerings.ts`, `app/(app)/classes/actions.ts`
 
@@ -526,13 +525,16 @@ Existing vectors in `lib/domain/attainment.test.ts` stay as they are.
 
 ### 10.5 Setup lines — `lib/domain/setup.ts`
 
-- `splitLine(line)`: tab-separated when the line has a tab, else comma-separated (quotes allowed); cells trimmed. A first line whose first cell is "code" or the step's first column name is skipped; blank lines are skipped.
+- `splitLine(line)`: tab-separated when the line has a tab, else comma-separated (quotes allowed); cells trimmed. A first line whose first cell is "code" or the name of the step's first column is skipped, and so are blank lines; a line's number is the one the text box shows. A code twice in one list is an error on the later line.
 - `readDate(text)`: `YYYY-MM-DD`, `DD-MM-YYYY`, `DD/MM/YYYY`. Vectors: "15-07-2026", "15/07/2026", "2026-07-15" → 2026-07-15; "31-02-2026" → error; "07/15/2026" → error.
-- `academicYearOf(date)`: from June (month ≥ 6) the year starts (assumption, §19 Q10). 2026-07-15 → "2026-27"; 2027-01-05 → "2026-27"; 2026-06-01 → "2026-27"; 2026-05-31 → "2025-26"; 2099-07-01 → "2099-00".
-- `termStatus(first, last, today)`: last day inclusive. (2026-07-15, 2026-12-10, 2026-12-16) → closed; same with today 2026-12-10 → current; (2027-01-05, 2027-05-20, 2026-12-16) → upcoming.
-- `intakeName(startYear, semesters)`: years = ⌈semesters ÷ 2⌉. (2026, 8) → "2026–30"; (2025, 3) → "2025–27"; (2099, 8) → "2099–03".
-- `readSections(text)`: "A B C", "A, B; C" → [A, B, C]; "A A" → error "Each section can appear once."
-- `readCredits` reuses `parseCredits` (`lib/domain/catalog.ts`): "3-1-0" → theory 3, practice 1, project 0.
+- `academicYearOf(day)`: the year turns in June (§19 Q10). 2026-07-15 → "2026-27"; 2027-01-05 → "2026-27"; 2026-06-01 → "2026-27"; 2026-05-31 → "2025-26"; 2099-07-01 → "2099-00".
+- `semesterAt(startYear, first day of the term)`: June to November begins an odd semester, December to May an even one. A batch of 2026: 2026-07-15 → 1; 2027-01-05 → 2; 2027-07-15 → 3; 2026-01-05 → below 1, not started.
+- `termStatus(term, now)`: last day inclusive, in India. (2026-07-15, 2026-12-10, on 2026-12-16) → closed; on 2026-12-10 → current; (2027-01-05, 2027-05-20, on 2026-12-16) → upcoming.
+- `termNow(terms, now)`: the one running, the latest to start when two overlap; between two, the one that ended last; before the first, the first to come.
+- `intakeName(programme, startYear, semesters)`: years = ⌈semesters ÷ 2⌉. (BTCSE, 2026, 8) → "BTCSE 2026–30"; (MCA, 2025, 3) → "MCA 2025–27"; (BTCSE, 2099, 8) → "BTCSE 2099–03".
+- Sections: "a B C", "A, B; C" → A, B, C, in capitals; "A A" → error "Each section can appear once."
+- `readCredits(text)`: "3-1-0", "3+1+0" → theory 3, practical 1, project 0; halves allowed, 30 at most in all; a date that a spreadsheet made of 3-1-0 ("03-01-2000") is read back.
+- `importWords`, `lineErrors`: what the person is told (§4 J1).
 
 ### 10.6 APAAR — `lib/domain/apaar.ts`
 
@@ -564,7 +566,7 @@ Row builders per kind, pure, numbers as numbers (marks 2 dp, percentages 2 dp), 
 
 Every deploy runs `scripts/sync-indexes.ts` before the new release is switched on (`infra/deploy.sh`), while the release before still serves. That script first calls `scripts/migrate-m24.ts`; a failure there stops the deploy, with the site as it was. Each part writes the new names beside the old ones and removes the old names of the part before, so the release before can come back. No dump is taken: the live data is a demonstration (the owner, 29 Dec 2026).
 
-1. **Part 1, batches are intakes** (T1, `moveIntakes`). `batches` are copied to `intakes` with the same ids, and `batchId` to `intakeId` on `offerings`, `memberships`, `gradeSheets`, `attainments` and `syncRuns`. It runs while the old unique index on classes stands, which the same step drops right after: left in place it would see every new class as one of no batch. From then on nothing is copied again, so a batch someone has taken off a person stays off.
+1. **Part 1, batches are intakes** (T1, `moveIntakes`). `batches` are copied to `intakes` with the same ids, and `batchId` to `intakeId` on `offerings`, `memberships`, `gradeSheets`, `attainments` and `syncRuns`. It runs while the old unique index on classes stands, which the same step drops right after: left in place it would see every new class as one of no batch. From then on nothing is copied again, so a batch someone has taken off a person stays off. Each is named after its programme and its years (`intakeName`) where the programme says how long it takes.
 2. **Part 1, the minimum attendance** (T3). `attendanceMinPct` → `attendanceRule.minPct` with the value in effect (75 if never saved) for each University workspace that exists, so no flag changes; new workspaces start with none.
 3. **Part 2, marking policies** (T7). The stored `evaluation` and `grading` settings → one policy for every batch and programme, without least marks (E9); every class's copy → `policy`, beside `evaluation`; `internalMarks.parts` gain their component. Before anything is written, every credit class's internal marks are worked out with the new code and compared with the stored ones (parts, components, internal %, complete). One difference stops the deploy, and the log names the class.
 4. **Part 3, outcomes** (T10). `outcomeTitles` → `outcomes`: every old code that has a title or is mapped by a course of the programme, in code order, name = title (or the code), statement empty; no renumbering, so a programme that used PO12 keeps it (§3 Out).
@@ -613,7 +615,7 @@ No redirects from `/admin/*`: those pages served only the staff of workspaces ma
 
 **Integration (`tests/integration/`), each with the access cases of 03 §7.3:**
 
-- `structure-setup.test.ts`: each paste step creates, updates and leaves unchanged; a bad line saves nothing and returns every line error; a department-scoped `structure.manage` holder gets FORBIDDEN on another department's programme and cannot add terms; audit `structure.imported`.
+- `structure-setup.test.ts`: each paste step creates, updates and leaves unchanged; a bad line saves nothing and returns every line error; a department-scoped `structure.manage` holder reads and changes their own programmes, finds none of another department's (404; a wrong line in a paste) and gets FORBIDDEN on schools, departments and terms; a school-scoped one keeps its departments; audit `structure.imported` and one entry a save.
 - `classes.test.ts`: refused until the policy is confirmed (with `evaluation` on), allowed without `evaluation`; a Head of department creates classes only in their department; students enrolled by section from memberships.
 - `marking-policy.test.ts`: save is `evaluation.manage` only, audited in one transaction; a new class copies it; an old class keeps its copy until **Use the current policy**; entered marks above a part's max fail; locked → LOCKED; `countsToward` must be a part key.
 - `outcomes.test.ts`: add up to 15 POs and 5 PSOs, remove only the last; course map columns are the union of codes; attainment ignores missing codes with a warning; AI suggestion and plan e-mail read programme outcomes.

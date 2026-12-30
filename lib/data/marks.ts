@@ -7,6 +7,7 @@ import { requireViewer } from '@/lib/auth/session';
 import { escapeRegex } from '@/lib/data/courses';
 import { asPerson } from '@/lib/data/members';
 import { classesOf, gradedAttempts, policyOf } from '@/lib/data/internal-marks';
+import { termChoices } from '@/lib/data/terms';
 import { db } from '@/lib/db';
 import { countedAttempt } from '@/lib/domain/attempts';
 import { RUBRICS, reviewAverages, rubricMax, type RubricCriteria } from '@/lib/domain/evaluation';
@@ -18,7 +19,6 @@ import { Membership } from '@/lib/models/membership';
 import { Offering, type OfferingDoc } from '@/lib/models/offering';
 import { ProjectReview } from '@/lib/models/project-review';
 import { RubricMark } from '@/lib/models/rubric-mark';
-import { Term } from '@/lib/models/term';
 import { User } from '@/lib/models/user';
 import { ASSESSMENT_LIMITS, type AssessmentMode, type AttemptPolicy } from '@/lib/schemas/assessment';
 import { pageSize } from '@/lib/schemas/common';
@@ -437,18 +437,11 @@ export async function getCeReport(filter: { termId?: string; departmentId?: stri
   const viewer = await requireViewer('reports.view');
   await requireModule('evaluation');
   await db();
-  const [terms, scope] = await Promise.all([
-    Term.find({}, { code: 1, name: 1, status: 1 }).sort({ code: -1 }).limit(100).lean(),
-    departmentScope(viewer, filter.departmentId),
-  ]);
-  const termId =
-    terms.find((t) => String(t._id) === filter.termId)?._id ??
-    terms.find((t) => t.status === 'current')?._id ??
-    terms[0]?._id ??
-    null;
+  const [terms, scope] = await Promise.all([termChoices(filter.termId), departmentScope(viewer, filter.departmentId)]);
+  const termId = terms.term?._id ?? null;
   const base = {
     scope: scope.scope,
-    terms: terms.map((t) => ({ id: String(t._id), label: `${t.code} · ${t.name}` })),
+    terms: terms.options,
     termId: termId ? String(termId) : null,
     departments: scope.departments,
     departmentId: scope.departmentId ? String(scope.departmentId) : null,

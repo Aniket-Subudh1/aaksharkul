@@ -79,7 +79,6 @@ test('admin offers a course to two sections at once and a student of one sees it
   await page.getByRole('button', { name: 'Add term' }).click();
   const termDialog = page.getByRole('dialog', { name: 'Add a term' });
   await termDialog.getByLabel('Code', { exact: true }).fill(term);
-  await termDialog.getByLabel('Academic year', { exact: true }).fill('2027-28');
   await termDialog.getByLabel('Name', { exact: true }).fill(`Term ${term}`);
   await termDialog.getByLabel('Starts on', { exact: true }).fill('2027-07-01');
   await termDialog.getByLabel('Ends on', { exact: true }).fill('2027-12-20');
@@ -89,8 +88,7 @@ test('admin offers a course to two sections at once and a student of one sees it
   await page.goto('/admin/offerings');
   await page.getByRole('button', { name: 'New offering' }).click();
   const dialog = page.getByRole('dialog', { name: 'New offering' });
-  // Both programmes have a 2025 batch; this course is listed for the BTECH-CSE one.
-  await choose(dialog, 'Batch', 'BTECH-CSE · B.Tech Computer Science and Engineering · 2025 intake');
+  await choose(dialog, 'Batch', 'BTECH-CSE 2025–29');
   await dialog.getByRole('button', { name: 'Continue' }).click();
   await choose(dialog, 'Course', 'DEMO1014 · Gender, Human Rights and Ethics · 1.5-0-1.5');
   await choose(dialog, 'Term', `${term} · Term ${term}`);

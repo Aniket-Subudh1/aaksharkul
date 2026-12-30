@@ -4,7 +4,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PlusIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import { saveProgram } from '../actions';
+import { saveProgram } from '../../structure/actions';
 import { Field } from '@/components/action-form';
 import { Choice, FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';

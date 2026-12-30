@@ -5,6 +5,7 @@ import { instructs, offeringAccess, scopeDepartments } from '@/lib/auth/access';
 import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { attainmentSettings } from '@/lib/data/attainment';
+import { termChoices } from '@/lib/data/terms';
 import { db } from '@/lib/db';
 import { computeProgramAttainment, type OfferingAttainment, type OutcomeCode } from '@/lib/domain/attainment';
 import { Attainment } from '@/lib/models/attainment';
@@ -190,20 +191,20 @@ export async function getAttainmentFilters(filter: {
           .limit(200)
           .lean()
       : [],
-    Term.find({}, { code: 1, name: 1 }).sort({ code: -1 }).limit(100).lean(),
+    termChoices(),
   ]);
   const program = programs.find((p) => String(p._id) === filter.programId) ?? programs.at(0);
   const intakes = program
     ? await Intake.find({ programId: program._id }, { name: 1 }).sort({ startYear: -1 }).limit(50).lean()
     : [];
   const intake = intakes.find((b) => String(b._id) === filter.intakeId) ?? intakes.at(0);
-  const term = terms.find((t) => String(t._id) === filter.termId);
+  const term = terms.options.find((t) => t.id === filter.termId);
   return {
     programmes: programs.map((p) => ({ id: String(p._id), label: `${p.code} · ${p.name}` })),
     intakes: intakes.map((b) => ({ id: String(b._id), label: b.name })),
-    terms: terms.map((t) => ({ id: String(t._id), label: `${t.code} · ${t.name}` })),
+    terms: terms.options,
     programId: program ? String(program._id) : null,
     intakeId: intake ? String(intake._id) : null,
-    termId: term ? String(term._id) : null,
+    termId: term?.id ?? null,
   };
 }

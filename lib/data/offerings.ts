@@ -6,6 +6,7 @@ import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
 import { rolesGranting } from '@/lib/data/members';
+import { termChoices } from '@/lib/data/terms';
 import { db } from '@/lib/db';
 import { AppError } from '@/lib/errors';
 import { formatCredits } from '@/lib/domain/catalog';
@@ -117,7 +118,7 @@ async function readIntakeOptions(workspaceId: string, departments: string[] | nu
       const program = byId.get(String(b.programId));
       return {
         id: String(b._id),
-        label: b.name.includes(String(b.startYear)) ? `${b.name} intake` : `${b.name} (${b.startYear} intake)`,
+        label: b.name,
         programId: String(b.programId),
         programme: program ? `${program.code} · ${program.name}` : '—',
         departmentId: program?.departmentId ? String(program.departmentId) : null,
@@ -130,22 +131,10 @@ async function readIntakeOptions(workspaceId: string, departments: string[] | nu
 export async function listTermsForSelect(): Promise<(Option & { current: boolean })[]> {
   await managed();
   await requireModule('structure');
-  return readTermOptions(await workspaceInScope());
-}
-
-// M18 T2: expired by the term action.
-async function readTermOptions(workspaceId: string): Promise<(Option & { current: boolean })[]> {
-  'use cache';
-  cacheLife('facts');
-  cacheTag(cacheTags.structure(workspaceId));
-  await db();
-  return withWorkspace(workspaceId, async () => {
-    const docs = await Term.find({}, { code: 1, name: 1, status: 1 }).sort({ code: -1 }).limit(100).lean();
-    return docs.map((t) => ({
-      id: String(t._id),
-      label: `${t.code} · ${t.name}${t.status === 'current' ? ' (current)' : ''}`,
-      current: t.status === 'current',
-    }));
+  const { options, now } = await termChoices();
+  return options.map(({ id, label }) => {
+    const current = id === String(now?._id);
+    return { id, label: current ? `${label} (current)` : label, current };
   });
 }
 

@@ -91,6 +91,7 @@ const retired: Readonly<Record<string, readonly string[]>> = {
   Offering: [...OLD_CLASS_INDEXES, 'batchId_1_termId_1'],
   GradeSheet: ['termId_1_batchId_1_status_1'],
   SyncRun: ['batchId_1_termId_1_startedAt_-1'],
+  Term: ['workspaceId_1_status_1'],
   // M23: the same keys, begun by the workspace and with more behind them.
   Enrollment: ['offeringId_1_status_1'],
   EngagementDaily: ['offeringId_1_day_1'],

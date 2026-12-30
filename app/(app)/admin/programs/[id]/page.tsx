@@ -11,7 +11,7 @@ import {
   saveIntake,
   saveProgram,
   saveProgramOutcomes,
-} from '../../actions';
+} from '../../../structure/actions';
 import { Field, FieldErrors } from '@/components/action-form';
 import { Choice, FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
@@ -451,7 +451,12 @@ async function Curriculum({
                     undo: {
                       message: `${c.code ?? c.title} removed. Its running offerings are not affected.`,
                       action: addProgrammeCourse,
-                      fields: { programId: program.id, code: c.code ?? '', basket: c.basket ?? '' },
+                      fields: {
+                        programId: program.id,
+                        code: c.code ?? '',
+                        semester: String(c.semester ?? ''),
+                        basket: c.basket ?? '',
+                      },
                     },
                   },
                 ]}
@@ -488,16 +493,13 @@ function IntakeDialog({ programId, batch }: { programId: string; batch?: IntakeR
       }
       icon={<PageIcon name="batches" className="size-8" />}
       title={batch ? `Edit ${batch.name}` : 'Add a batch'}
-      description="Students are created into a batch and section; offerings enrol a whole batch or one section."
+      description="It is named after the programme and its years. Offerings enrol a whole batch or one section."
       action={saveIntake}
       submitLabel={batch ? 'Save changes' : 'Add batch'}
       successMessage={batch ? 'Batch updated.' : 'Batch added.'}
     >
       <input type="hidden" name="programId" value={programId} />
       {batch && <input type="hidden" name="id" value={batch.id} />}
-      <Field name="name" label="Name">
-        <Input name="name" required maxLength={80} defaultValue={batch?.name} placeholder="2026 intake" />
-      </Field>
       <Field name="startYear" label="Year it started">
         <NumberInput
           name="startYear"

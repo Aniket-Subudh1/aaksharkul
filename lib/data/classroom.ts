@@ -26,6 +26,7 @@ import { offeringNeeds, type OfferingNeeds } from '@/lib/data/offerings';
 import { readSnapshot, type EngagementSnapshot } from '@/lib/data/engagement';
 import { lessonCounts } from '@/lib/data/learning';
 import { getSettings } from '@/lib/data/settings';
+import { termChoices } from '@/lib/data/terms';
 import { countedScore } from '@/lib/domain/attempts';
 import { attendancePct, shortOfAttendance } from '@/lib/domain/attendance';
 import { progressOf } from '@/lib/domain/completion';
@@ -373,15 +374,13 @@ async function handIns(facultyId: string): Promise<{ toGrade: number; graded: nu
 }
 
 async function adminSummary(viewer: Viewer): Promise<NonNullable<HomeSummary['admin']>> {
-  const [programs, courses, activeOfferings, users, roles, term] = await Promise.all([
+  const [programs, courses, activeOfferings, users, roles, { term }] = await Promise.all([
     Program.countDocuments({ status: 'active' }),
     Course.countDocuments(),
     Offering.countDocuments({ status: 'active' }),
     Membership.countDocuments(),
     Role.find({}, { name: 1 }).sort({ _id: 1 }).limit(40).lean(),
-    Term.findOne({ status: 'current' }, { code: 1 })
-      .lean()
-      .then((current) => current ?? Term.findOne({}, { code: 1 }).sort({ code: -1 }).lean()),
+    termChoices(),
   ]);
   // Each a count on the { workspaceId, roleIds } index.
   const people = await Promise.all(

@@ -3,7 +3,7 @@ import { Preload } from '@/components/preload';
 import type { Metadata } from 'next';
 import { PlusIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import { saveDepartment, saveSchool } from '../actions';
+import { saveDepartment, saveSchool } from '../../structure/actions';
 import { Field } from '@/components/action-form';
 import { Choice } from '@/components/choice';
 import { EmptyState, PageNav } from '@/components/data-table';

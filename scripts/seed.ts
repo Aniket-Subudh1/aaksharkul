@@ -10,6 +10,7 @@ import { addEngagement, snapshotEngagement } from '@/lib/data/engagement';
 import { recomputeInternalMarks } from '@/lib/data/internal-marks';
 import { db } from '@/lib/db';
 import { DEFAULT_OUTCOME_TITLES } from '@/lib/domain/catalog';
+import { intakeName } from '@/lib/domain/setup';
 import { accessFrom } from '@/lib/domain/store';
 import { Assessment } from '@/lib/models/assessment';
 import { Attainment } from '@/lib/models/attainment';
@@ -208,7 +209,7 @@ await withWorkspace(String(workspace._id), async () => {
     await upsert(
       Intake,
       { programId: program._id, startYear: 2025 },
-      { programId: program._id, name: '2025', startYear: 2025, sections: ['A', 'B'] },
+      { programId: program._id, name: intakeName(program.code, 2025, 8), startYear: 2025, sections: ['A', 'B'] },
     ),
     'batch 2025',
   );
@@ -222,7 +223,6 @@ await withWorkspace(String(workspace._id), async () => {
         academicYear: '2026-27',
         startsOn: new Date('2026-07-01T00:00:00+05:30'),
         endsOn: new Date('2026-12-31T00:00:00+05:30'),
-        status: 'current',
       },
     ),
     'term 2026-ODD',
@@ -656,7 +656,6 @@ await withWorkspace(String(workspace._id), async () => {
           academicYear: '2025-26',
           startsOn: new Date('2026-01-05T00:00:00+05:30'),
           endsOn: new Date('2026-05-30T00:00:00+05:30'),
-          status: 'closed',
         },
       ),
       'term 2025-EVEN',
@@ -892,7 +891,7 @@ await withWorkspace(String(club._id), async () => {
     await upsert(
       Intake,
       { programId: program._id, startYear: 2026 },
-      { programId: program._id, name: '2026', startYear: 2026, sections: ['A'] },
+      { programId: program._id, name: intakeName(program.code, 2026, 1), startYear: 2026, sections: ['A'] },
     ),
     'batch EVENING 2026',
   );
@@ -906,7 +905,6 @@ await withWorkspace(String(club._id), async () => {
         academicYear: '2026-27',
         startsOn: new Date('2026-07-01T00:00:00+05:30'),
         endsOn: new Date('2027-06-30T00:00:00+05:30'),
-        status: 'current',
       },
     ),
     'term 2026-27',

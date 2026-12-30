@@ -9,6 +9,8 @@ const curriculumEntrySchema = new Schema(
     courseId: { type: Schema.Types.ObjectId, required: true },
     // denorm: the course's code, so a programme's list sorts by code with one index.
     courseCode: { type: String, required: true, maxlength: 20 },
+    // M24 (UNI-10): the semester a batch takes it in; null until someone says.
+    semester: { type: Number, min: 1, max: 12, default: null },
     // The name of one of the programme's baskets; null = no basket.
     basket: { type: String, trim: true, maxlength: 60, default: null },
   },

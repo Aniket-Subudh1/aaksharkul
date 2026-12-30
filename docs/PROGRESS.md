@@ -35,7 +35,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M22b Uploads that go on | In progress: T0 to T4 built and live | Started 29 Dec 2026 on a plan the owner approved that day (D37), and built by the next: a lesson's video in parts, a record of every video file and the sweep of what no lesson took, a phone's HDR film in ordinary colours, and what the videos take and cost on the superadmin's screens. Live on both servers since 30 Dec 2026 (`aa9c038`). Open: the owner's walk of M22b §10 with a real iPhone and a real Android phone |
 | M23 Institutes | In progress: T0 to T14 built and live | Started 28 Dec 2026; the plan approved that day (D34). The server side is complete (T1 to T9); the mock-ups (T10) were approved on 29 Dec 2026; the batch screens (T11), the test and language screens (T12), Profile's reminder setting and the stop page (T13) and the checks with a batch of 20,000 (T14) are done, and every suite passed on this laptop. Live since 29 Dec 2026 (`b8ef579`), with the edge service. Open: the owner's walk of M23 §17 |
 | M23b Large live classes | Not started | Begun when a school wants to pay for live classes (D34) |
-| M24 University pack | In progress | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). T0 and T1 done |
+| M24 University pack | In progress | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). T0 to T2 done |
 | M25 Own domain and site builder | Not started | |
 | M26 Hardening and launch | In progress: part 1 | Split in two by the owner on 29 Dec 2026 (D35). Part 1, ready to sell (M26 §3.4), comes before M24: P0, P2 and P4 to P8 done and live that day (`ac177ce`). P1 and P3 (copies) wait for the first real customer, on the owner's word; P9 (mail from our domain) and the monitor for his consoles; P10 (the load night) for his word and a larger database plan; P11 is the walk of Gate A |
 
@@ -5598,3 +5598,33 @@ The owner saw it in a picture of a workspace's window: the × was not in its pla
 - `npm test` → 1,914 pass. The whole integration suite → 1,288 pass. Types and lint clean.
 - `batchId` is left in three files, all about runs: `lib/auth/access.ts`, `lib/domain/permissions.ts` and its test.
 - Put right on the way: the rename had also changed `batch` in two answers the student app reads (`/me` and `/results`), and in the test that guards the first.
+
+### 2026-12-30 · M24/T2, the structure from pasted lists · Claude Code
+
+**Created** — `lib/domain/setup.ts` and its test (what a pasted line says, a batch's name, the semester a batch is in, a term's year and state from its days), `lib/data/terms.ts` (the terms a screen offers and the one that runs now), `tests/integration/structure-setup.test.ts`.
+
+**Changed**
+
+- `app/(app)/admin/actions.ts` is `app/(app)/structure/actions.ts`. Departments with their schools, programmes, batches with sections, terms and a programme's courses come from pasted lines, all or nothing: every wrong line is named and nothing is written until all are right. Lines that are here already change nothing.
+- Every save keeps to the person's part: schools, terms and the two lists of the whole university ask for the whole workspace; the rest goes by the department of the programme. Every save and every list is in the activity log, with what was there before.
+- A programme's course has a semester. A batch's name is worked out ("BTCSE 2026–30") and follows the programme's code and length. A term has no status to choose any more: it is current from its first day to its last.
+- `lib/data/structure.ts` (counts, what is still to set up, only one's own departments), `lib/schemas/structure.ts`, `lib/models/curriculum-entry.ts`, `lib/models/term.ts`; the screens that offer terms read them through `lib/data/terms.ts` (`exams`, `marks`, `engagement-views`, `classroom`, `offerings`, `attainment-views`).
+- `scripts/migrate-m24.ts` names the batches it copies the same way, `scripts/sync-indexes.ts` retires the index on a term's status, both seeds follow.
+- The old pages lost the fields that are worked out now (a batch's name, a term's academic year and status) and keep working until T5.
+- Documents: M24 (§4 J1, §5.8, §6, §8.1, §10.5, §13, §15), `docs/02-ARCHITECTURE.md` (§6.3), `docs/03-ENGINEERING.md` (§3.6, §5.5), this file (§2).
+
+**Not done** — The window for pasted lines and the checklist: T5, after the mock-ups. `terms.status` stays in the database until Part 2, for the release before.
+
+**Assumptions**
+
+- A pasted course whose title or credits differ from the catalogue's is refused by name instead of linked: it may be another course with that code.
+- A list adds sections to a batch and never takes one away; a section with students or classes cannot be taken away in the window either. A programme with classes stays in its department.
+- An empty cell leaves what is there.
+
+**Open questions** — None.
+
+**Verification**
+
+- `npm test` → 1,939 pass (25 new). The whole integration suite, in six parts → 1,308 pass (`structure-setup` 18, `structure` 25, `migrate-m24` 4). Types and lint clean.
+- Browser, on a local build and database: `admin-structure`, `navigation`, `exams`, `marks`, `outcomes` and `home` → 12 pass; `ux` for the admin, who opens the two changed windows → pass. `exams` had failed first, on a file's name that now holds the batch's full name. The other walks of `ux` were not run: their roles do not see these windows.
+- Put right on the way: the suite in parts failed one test a run, a different one each time. `near-redis.test.ts` emptied Redis database 5, where the fourth part's jobs wait; it has a database of its own now.

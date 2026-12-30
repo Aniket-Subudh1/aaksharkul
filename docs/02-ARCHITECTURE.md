@@ -234,7 +234,7 @@ Rules for a cached read:
 | A workspace's settings group (`getSettings`) | `'minutes'` | `settings:<workspaceId>:<key>` | the settings action |
 | One of the platform's settings for selling (`getPlatformSetting`, M21), and so the store's gate (`getStoreState`) | `'minutes'` | `platform:<key>` | `savePlatformSetting`, `savePolicy` |
 | Programme and curriculum lists for forms | `'minutes'` | `catalog:<workspaceId>` | the catalogue, programme and course-list actions |
-| Structure counts and the lists of departments, terms and batches | `'facts'` | `structure:<workspaceId>` | the school, department, batch and term actions |
+| Structure counts and the lists of departments and batches | `'facts'` | `structure:<workspaceId>`, with batches and counts also `catalog:<workspaceId>` | the structure's actions, single saves and pasted lists alike. Terms are read each time: which one is now changes with the day (`lib/data/terms.ts`, M24) |
 | A run's modules and lessons (`readLessonTree`) | `'facts'` | `content:<offeringId>` | every lesson and module action; `expireTags` in the media worker when a video is ready or fails |
 | The marketplace, one page of it for each search, order and page number (`getMarketplace`, M21) | `'public'` | `store:market` | publishing, unpublishing, a change to a page on sale, `setWorkspaceListings` |
 | The workspace at an address and one page of what it sells (`getWorkspaceStore`, M21) | `'public'` | `store:ws:<workspaceId>` | the same; a workspace's new name or logo shows within the profile's minute, with no tag |

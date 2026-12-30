@@ -75,6 +75,7 @@ import * as sittings from '@/lib/data/sittings';
 import * as storePublic from '@/lib/data/store-public';
 import * as structure from '@/lib/data/structure';
 import * as studentIds from '@/lib/data/student-ids';
+import * as terms from '@/lib/data/terms';
 import * as testHome from '@/lib/data/test-home';
 import * as testLinks from '@/lib/data/test-links';
 import * as testPeople from '@/lib/data/test-people';
@@ -1262,6 +1263,7 @@ const TABLE: Record<string, Entry> = {
   'sittings.awaitsSittings': { skip: pure },
   'sittings.countArrived': { b: (c) => sittings.countArrived(c.B.assessment._id) },
   'structure.getStructureCounts': { a: () => structure.getStructureCounts() },
+  'structure.getSetupState': { a: () => structure.getSetupState() },
   'structure.listDepartments': { a: () => structure.listDepartments(1) },
   'structure.listSchools': { a: () => structure.listSchools() },
   'structure.listDepartmentsForSelect': { a: () => structure.listDepartmentsForSelect() },
@@ -1279,6 +1281,7 @@ const TABLE: Record<string, Entry> = {
     b: (c) => structure.listIntakes(id(c.B.program), 1),
   },
   'structure.listTerms': { a: () => structure.listTerms(1) },
+  'terms.termChoices': { a: () => terms.termChoices(), b: (c) => terms.termChoices(id(c.B.term)) },
   'student-ids.giveIds': { b: (c) => studentIds.giveIds([{ userId: id(c.B.student) }]) },
   'student-ids.makeStudents': { skip: 'makes students in the workspace in scope (student-ids.test.ts)' },
   'test-links.linkUrl': { skip: pure },
@@ -1459,6 +1462,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   'store-public': storePublic,
   structure,
   'student-ids': studentIds,
+  terms,
   'test-home': testHome,
   'test-links': testLinks,
   'test-people': testPeople,
