@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { QueueEvents } from 'bullmq';
 import { Redis } from 'ioredis';
 import type { Types } from 'mongoose';
-import { refreshEvaluation } from '@/app/(app)/admin/offerings/actions';
+import { refreshEvaluation } from '@/app/(app)/classes/actions';
 import { updateAssessmentSettings } from '@/app/(app)/courses/[offeringId]/assessments/actions';
 import { requestRecompute, saveRubricMarks } from '@/app/(app)/courses/[offeringId]/marks/actions';
 import { recomputeInternalMarks } from '@/lib/data/internal-marks';

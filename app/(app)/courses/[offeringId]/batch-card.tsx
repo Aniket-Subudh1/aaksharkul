@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { sellBatch } from './selling/actions';
-import { updateOfferingFaculty } from '@/app/(app)/admin/offerings/actions';
+import { updateOfferingFaculty } from '@/app/(app)/classes/actions';
 import { updateRun } from '@/app/(app)/batches/actions';
 import { ActionForm, FieldErrors } from '@/components/action-form';
 import { CopyButton } from '@/components/copy-button';

@@ -96,6 +96,8 @@ import {
   ProctorRetentionJob,
   ReleaseFilesJob,
   RunInviteJob,
+  TermClassesJob,
+  SeatStudentsJob,
   MoveRecordsJob,
   ActivityDayJob,
   PackPaperJob,
@@ -134,6 +136,7 @@ import {
 } from '@/worker/jobs/store';
 import { moveRecords } from '@/worker/jobs/move-records';
 import { runInvite } from '@/worker/jobs/run-invite';
+import { seatStudents, termClasses } from '@/worker/jobs/classes';
 import { packPaper } from '@/worker/jobs/pack-paper';
 import { takenOut } from '@/worker/jobs/taken-out';
 import { remark } from '@/worker/jobs/remark';
@@ -1189,6 +1192,10 @@ async function runIn(job: Job<ComputeData, void, ComputeName>): Promise<void> {
   if (job.name === 'runInvite') {
     return runInvite(RunInviteJob.parse(job.data), job.attemptsMade + 1 >= (job.opts.attempts ?? 1));
   }
+  if (job.name === 'termClasses') {
+    return termClasses(TermClassesJob.parse(job.data), job.attemptsMade + 1 >= (job.opts.attempts ?? 1));
+  }
+  if (job.name === 'seatStudents') return seatStudents(SeatStudentsJob.parse(job.data), new Date());
   LiveSweepJob.parse(job.data);
   return liveSweep(new Date());
 }

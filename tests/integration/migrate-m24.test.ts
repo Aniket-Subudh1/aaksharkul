@@ -23,6 +23,7 @@ const [batch, other, theirs] = [newId(), newId(), newId()];
 const [cse, course, term, student, evening] = [newId(), newId(), newId(), newId(), newId()];
 const [classA, classB, run1] = [newId(), newId(), newId()];
 const [untouched, institute, owner, registrar] = [newId(), newId(), newId(), newId()];
+const [byFile, elsewhere, early] = [newId(), newId(), newId()];
 
 beforeAll(async () => {
   const at = new Date();
@@ -42,6 +43,18 @@ beforeAll(async () => {
   await collection('memberships').insertMany([
     { _id: newId(), workspaceId: here, userId: student, name: 'Asha', batchId: batch, section: 'A' },
     { _id: newId(), workspaceId: here, userId: evening, name: 'Ravi' },
+    { _id: newId(), workspaceId: here, userId: byFile, name: 'Sana', batchId: batch, section: 'A' },
+    { _id: newId(), workspaceId: here, userId: elsewhere, name: 'Tara', batchId: batch, section: 'B' },
+    { _id: newId(), workspaceId: here, userId: early, name: 'Uma', batchId: batch, section: 'A' },
+  ]);
+  // Asha came in with the batch; what someone did by hand is told by its source, or by where the student belongs.
+  await collection('enrollments').insertMany([
+    { workspaceId: here, offeringId: classA, studentId: student, status: 'active', source: 'copy', ...kept },
+    { workspaceId: here, offeringId: classA, studentId: evening, status: 'active', source: 'copy', ...kept },
+    { workspaceId: here, offeringId: classA, studentId: byFile, status: 'active', source: 'csv', ...kept },
+    { workspaceId: here, offeringId: classA, studentId: elsewhere, status: 'active', source: 'copy', ...kept },
+    { workspaceId: here, offeringId: classA, studentId: early, status: 'active', ...kept },
+    { workspaceId: there, offeringId: run1, studentId: student, status: 'active', source: 'copy', ...kept },
   ]);
   await collection('gradeSheets').insertOne({ workspaceId: here, termId: term, studentId: student, batchId: batch });
   await collection('attainments').insertOne({ workspaceId: here, offeringId: classA, batchId: batch });
@@ -92,6 +105,16 @@ describe('the yearly batches of the release before', () => {
     for (const name of ['gradeSheets', 'attainments', 'syncruns']) {
       expect((await collection(name).findOne())?.intakeId).toEqual(batch);
     }
+  });
+
+  it('mark who came into a class with their batch and section, so that a change of section takes them along', async () => {
+    const rows = await collection('enrollments').find({ offeringId: classA }).toArray();
+    const sourceOf = (who: typeof student) => rows.find((row) => who.equals(row.studentId))?.source;
+    // The oldest enrolments do not say how they came.
+    expect([student, early, evening, byFile, elsewhere].map(sourceOf)).toEqual([
+      ...['section', 'section', 'copy', 'csv', 'copy'],
+    ]);
+    expect((await collection('enrollments').findOne({ offeringId: run1 }))?.source).toBe('copy');
   });
 
   it('leaves each university the least attendance it had: its own, or the 75 % nobody had changed', async () => {

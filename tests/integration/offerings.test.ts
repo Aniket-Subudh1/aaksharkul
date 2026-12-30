@@ -1,11 +1,6 @@
 import type { Types } from 'mongoose';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import {
-  createOfferings,
-  deleteOffering,
-  setOfferingStatus,
-  updateOfferingFaculty,
-} from '@/app/(app)/admin/offerings/actions';
+import { createOfferings, deleteOffering, setOfferingStatus, updateOfferingFaculty } from '@/app/(app)/classes/actions';
 import { saveModule } from '@/app/(app)/courses/[offeringId]/content/actions';
 import { publishResults } from '@/app/(app)/courses/[offeringId]/assessments/actions';
 import {
@@ -141,8 +136,8 @@ describe('createOfferings (AC-M01b-06)', () => {
 
     const offerings = await Offering.find({ courseId: s.course._id }).sort({ section: 1 }).lean();
     expect(offerings.map((o) => o.title)).toEqual([
-      `${s.course.code} · ${s.course.title} · ${s.term.code} · A`,
-      `${s.course.code} · ${s.course.title} · ${s.term.code} · B`,
+      `${s.course.code} · ${s.course.title} · ${s.term.code} · ${s.intake.name} A`,
+      `${s.course.code} · ${s.course.title} · ${s.term.code} · ${s.intake.name} B`,
     ]);
     for (const offering of offerings) {
       expect(offering).toMatchObject({
@@ -163,9 +158,14 @@ describe('createOfferings (AC-M01b-06)', () => {
       (await Enrollment.find({ offeringId: offerings[i]._id }).lean()).map((e) => String(e.studentId)).sort();
     expect(await enrolled(0)).toEqual([a1._id, a2._id].map(String).sort());
     expect(await enrolled(1)).toEqual([String(b1._id)]);
-    expect(
-      await AuditLog.countDocuments({ action: 'enrollment.changed', offeringId: { $in: offerings.map((o) => o._id) } }),
-    ).toBe(2);
+    const entries = await AuditLog.find({ offeringId: { $in: offerings.map((o) => o._id) } }).lean();
+    expect(entries.map(({ action, after }) => ({ action, after }))).toEqual(
+      expect.arrayContaining([
+        { action: 'offering.created', after: { title: offerings[0].title, students: 2 } },
+        { action: 'offering.created', after: { title: offerings[1].title, students: 1 } },
+      ]),
+    );
+    expect(entries).toHaveLength(2);
   });
 
   it('keeps each offering on the policy it was created with', async () => {
@@ -198,6 +198,16 @@ describe('createOfferings (AC-M01b-06)', () => {
     const offering = await Offering.findOne({ courseId: whole.course._id }).lean();
     expect(offering?.section).toBeNull();
     expect(await Enrollment.countDocuments({ offeringId: offering?._id })).toBe(2);
+  });
+
+  it('adds nobody to a class its students choose (UNI-10)', async () => {
+    await asAdmin();
+    const s = await setup();
+    await s.student('A');
+    expect(await createOfferings(s.fields({ elective: 'true' }))).toMatchObject({ ok: true });
+    const offering = await Offering.findOne({ courseId: s.course._id }).lean();
+    expect(offering).toMatchObject({ elective: true, section: 'A' });
+    expect(await Enrollment.countDocuments({ offeringId: offering?._id })).toBe(0);
   });
 
   it('asks how projects are tracked exactly when the course has project credits', async () => {

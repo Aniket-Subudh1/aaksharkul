@@ -41,6 +41,8 @@ export const NOTIFICATION_KINDS = [
   'live.soon',
   'test.open',
   'students.added',
+  // M24 (UNI-10): a term's classes were made or taken away; some students could not change classes with their section.
+  'classes.done',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
@@ -77,6 +79,7 @@ export const NOTICE_MODULES: Record<NotificationKind, readonly ModuleKey[]> = {
   'live.soon': ['live'],
   'test.open': ['assessments', 'tests'],
   'students.added': ['courses'],
+  'classes.done': ['structure'],
 };
 
 const notificationSchema = new Schema(

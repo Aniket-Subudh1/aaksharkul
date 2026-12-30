@@ -50,7 +50,7 @@ import { Role } from '@/lib/models/role';
 import { School } from '@/lib/models/school';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
-import { queueTakenOut } from '@/lib/queue';
+import { queueSeats, queueTakenOut } from '@/lib/queue';
 import { limit, tally } from '@/lib/rate-limit';
 import type { WorkspaceKind } from '@/lib/schemas/modules';
 import { PRESETS, type PresetKey } from '@/lib/schemas/permissions';
@@ -299,6 +299,8 @@ const logged = (details: PersonDetails) =>
 // Of what is held, what these changes replace.
 const replaced = (held: PersonDetails, changes: PersonDetails) =>
   logged(Object.fromEntries(Object.entries(detailsOf(held)).filter(([detail]) => detail in changes)));
+// Whether these changes put a student in other classes (UNI-10): those of a batch and a section.
+const placedBy = (changes: PersonDetails) => 'intakeId' in changes || 'section' in changes;
 
 // J2 step 4: a CSV of people, their names and roles; nothing is saved until every row is right. M24 (UNI-01): with the
 // academic structure it also says where they belong, a student may have a roll number in place of an e-mail, and what it
@@ -396,6 +398,11 @@ export const importMembers = action({ input: ImportMembersInput, can: 'members.m
     byEmail.map((one) => String(one.id)),
     viewer.id,
   );
+  const placed = [
+    ...made.flatMap(({ id }, i) => (placedBy(adding[i].details) ? [String(id)] : [])),
+    ...changing.flatMap(({ person, details }) => (placedBy(details) ? [person.userId] : [])),
+  ];
+  await queueSeats(placed, viewer.id);
   refresh();
   const notes = [
     withId > 0 && `${counted(withId)} without an e-mail: print their slips.`,
@@ -533,6 +540,7 @@ export const changeMemberDetails = action(
       if (!isDuplicateKey(error)) throw error;
       throw new AppError('CONFLICT', 'Someone else was given one of these just now. Try again.');
     }
+    if (placedBy(changes)) await queueSeats([memberId], viewer.id);
     refresh();
   },
 );
@@ -562,6 +570,8 @@ export const setMemberStatus = action(
       );
     });
     if (status === 'suspended') await queueTakenOut({ userIds: [memberId] });
+    // Classes made for their section meanwhile left them out.
+    else if (viewerHas(viewer, 'structure')) await queueSeats([memberId], viewer.id);
     refresh();
   },
 );

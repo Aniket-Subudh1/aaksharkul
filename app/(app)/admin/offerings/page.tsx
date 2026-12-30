@@ -9,7 +9,7 @@ import {
   refreshEvaluation,
   setOfferingStatus,
   updateOfferingFaculty,
-} from './actions';
+} from '@/app/(app)/classes/actions';
 import { ActionForm, FieldErrors } from '@/components/action-form';
 import { Choice, FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';

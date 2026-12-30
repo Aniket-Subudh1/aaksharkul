@@ -11,6 +11,7 @@ import {
   readDepartments,
   readIntakes,
   readProgrammes,
+  readTeachers,
   readTerms,
   semesterAt,
   splitLine,
@@ -107,7 +108,7 @@ describe('readIntakes', () => {
 
   it('refuses a year that is not one, a section twice and a batch twice', () => {
     expect(lineErrors(readIntakes('BTCSE, 26, A\nBTECE, 2026, A a\nMBA, 2026\nmba, 2026, A').errors)).toEqual([
-      'Line 1: Write the year it starts, like 2026.',
+      'Line 1: Write the year the batch starts, like 2026.',
       'Line 2: Each section can appear once.',
       'Line 4: MBA 2026 is on line 3 already.',
     ]);
@@ -275,6 +276,48 @@ describe('readCourses', () => {
       'Line 3: CSE2101 has other credits on another line.',
       'Line 4: CSE2101 in BTCSE is on line 1 already.',
       'Line 5: Write the credits as theory-practical-project, like 3-1-0. Write the semester as a number, from 1 to 12.',
+    ]);
+  });
+});
+
+describe('readTeachers', () => {
+  it('reads a line a teacher, by e-mail or employee id, for a section or the whole batch', () => {
+    const text = [
+      'Programme\tBatch\tSection\tCourse\tTeacher',
+      'BTCSE\t2026\ta\tcse 2101\tRavi@College.example',
+      'BTCSE\t2026\tA\tCSE2101\te102',
+      'MBA\t2026-28\t\tMBA101\tE7',
+    ].join('\n');
+    expect(readTeachers(text)).toEqual({
+      rows: [
+        ...['ravi@college.example', 'E102'].map((teacher, i) => ({
+          ...{ line: i + 2, programme: 'BTCSE', startYear: 2026, section: 'A', course: 'CSE2101', teacher },
+        })),
+        { line: 4, programme: 'MBA', startYear: 2026, section: null, course: 'MBA101', teacher: 'E7' },
+      ],
+      errors: [],
+    });
+  });
+
+  it('takes the list of classes without a teacher back half filled in', () => {
+    const { rows, errors } = readTeachers('BTCSE,2026,A,CSE2101,E102\nBTCSE,2026,B,CSE2101,\nMBA,2026,,MBA101,');
+    expect(rows.map(({ line, teacher }) => [line, teacher])).toEqual([[1, 'E102']]);
+    expect(errors).toEqual([]);
+  });
+
+  it('refuses a line that names no class, two sections at once, and a teacher twice', () => {
+    const text = [
+      'BTCSE, 2026, A',
+      'BTCSE, 26, A B, CSE2101, E102',
+      'BTCSE, 2026, A, , E102',
+      'BTCSE, 2026, A, CSE2101, E102',
+      'BTCSE, 2026, A, CSE2101, E102',
+    ].join('\n');
+    expect(lineErrors(readTeachers(text).errors)).toEqual([
+      'Line 1: This line has 3 values; it needs 4 or 5. If a name has a comma, put it in quotes.',
+      'Line 2: Write one section, like A, or none for the whole batch. Write the year the batch starts, like 2026.',
+      "Line 3: Write the course's code.",
+      'Line 5: E102 for CSE2101 of BTCSE 2026 A is on line 4 already.',
     ]);
   });
 });

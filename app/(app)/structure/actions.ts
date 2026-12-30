@@ -20,6 +20,7 @@ import {
   readIntakes,
   readProgrammes,
   readTerms,
+  wrongLines,
   type LineError,
 } from '@/lib/domain/setup';
 import { istDateToDate, istDayKey } from '@/lib/domain/time';
@@ -492,13 +493,6 @@ async function addLines<L extends Line<object>>(
   refresh();
   return importWords(words, counts);
 }
-
-// What is wrong with the lines beyond how they are written: with a department that is not here, for one.
-const wrongLines = <L extends { line: number }>(lines: L[], wrong: (line: L) => string | null): LineError[] =>
-  lines.flatMap((line) => {
-    const message = wrong(line);
-    return message ? [{ line: line.line, message }] : [];
-  });
 
 const byCode = <T extends { code?: string | null }>(records: T[]) => new Map(records.map((r) => [r.code, r]));
 const upsert = <F, S>(filter: F, $set: S) => ({ updateOne: { filter, update: { $set }, upsert: true } });

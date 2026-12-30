@@ -16,6 +16,7 @@ import * as bank from '@/lib/data/bank';
 import * as checkout from '@/lib/data/checkout';
 import * as bounces from '@/lib/data/bounces';
 import * as brand from '@/lib/data/brand';
+import * as classes from '@/lib/data/classes';
 import * as classroom from '@/lib/data/classroom';
 import * as code from '@/lib/data/code';
 import * as completion from '@/lib/data/completion';
@@ -105,6 +106,7 @@ import { Review } from '@/lib/models/review';
 import { Role } from '@/lib/models/role';
 import { School } from '@/lib/models/school';
 import { Submission } from '@/lib/models/submission';
+import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
 import { SeriesResult } from '@/lib/models/series-result';
 import { TestLink } from '@/lib/models/test-link';
@@ -204,6 +206,21 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       title: 'CS101 · Programming · A',
     });
     const enrolment = await enroll(offering._id, student._id);
+    // M24: a class nobody teaches yet, the run that made it, with one it could not make, and a student who kept a class.
+    const place = { programId: program._id, intakeId: intake._id, departmentId: department._id };
+    const draft = await makeOffering({
+      ...{ ...place, courseId: course._id, termId: term._id, section: 'B', title: 'CS101 · Programming · B' },
+      ...{ facultyIds: [], status: 'draft' },
+    });
+    const partly = { status: 'partial', startedAt: new Date() } as const;
+    await SyncRun.create({
+      ...{ ...partly, kind: 'classes_make', termId: term._id, actorId: teacher._id },
+      failures: [{ key: 'CS101 · Programming · C', message: 'A class holds at most 1,000 students.' }],
+    });
+    const seatRun = await SyncRun.create({
+      ...{ ...partly, kind: 'classes_seat', actorId: owner._id },
+      failures: [{ key: student.name, message: 'stays in CS101 · Programming · A.' }],
+    });
     if (sharedAs === 'student') await enroll(offering._id, shared._id);
     const lesson = await Lesson.create({
       offeringId: offering._id,
@@ -417,6 +434,8 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       term,
       course,
       offering,
+      draft,
+      seatRun,
       enrolment,
       lesson,
       upload,
@@ -862,6 +881,34 @@ const TABLE: Record<string, Entry> = {
   'offerings.getOfferingStats': { a: () => offerings.getOfferingStats() },
   'offerings.listOfferings': { a: () => offerings.listOfferings(1, {}) },
   'offerings.assertUnlocked': { b: (c) => offerings.assertUnlocked(id(c.B.offering)) },
+  'offerings.getTermPlan': {
+    a: (c) => offerings.getTermPlan(id(c.A.term)),
+    b: (c) => offerings.getTermPlan(id(c.B.term)),
+  },
+  'offerings.getClassRun': {
+    a: (c) => offerings.getClassRun(id(c.A.term)),
+    b: (c) => offerings.getClassRun(id(c.B.term)),
+  },
+  'offerings.getSeatRun': {
+    a: (c) => offerings.getSeatRun(id(c.A.seatRun)),
+    b: (c) => offerings.getSeatRun(id(c.B.seatRun)),
+  },
+  'offerings.listUnstaffed': {
+    a: (c) => offerings.listUnstaffed(id(c.A.term)),
+    // Its lines are codes, which both workspaces have: any at all are B's.
+    b: async (c) => (await offerings.listUnstaffed(id(c.B.term))).total > 0 && id(c.B.draft),
+  },
+  'classes.termBatches': {
+    a: (c) => classes.termBatches(id(c.A.term), null),
+    b: (c) => classes.termBatches(id(c.B.term), [id(c.B.department)], [id(c.B.intake)]),
+  },
+  'classes.studentsOf': {
+    a: (c) => classes.studentsOf(c.A.intake._id, null),
+    b: (c) => classes.studentsOf(c.B.intake._id, null),
+  },
+  'classes.policyNow': { a: () => classes.policyNow() },
+  'classes.makeClass': { skip: 'writes a class of records its caller has read in scope (classes.test.ts)' },
+  'classes.removeClass': { b: (c) => classes.removeClass(id(c.B.draft), id(c.shared)) },
   'checkout.pageOnSale': { a: () => checkout.pageOnSale('same-page') },
   'checkout.getPayPage': {
     skip: 'the payment page’s: by a sealed link that names one order of one workspace, and shows that order alone (store-orders.test.ts)',
@@ -1412,6 +1459,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   bounces,
   brand,
   checkout,
+  classes,
   classroom,
   code,
   completion,

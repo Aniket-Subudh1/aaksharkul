@@ -2,7 +2,9 @@ import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 
 // One import or export run (M07, M08). M08's `marks_lock` (locking several offerings) and `grade_sheets` (a batch's
-// grade sheets) are runs of the same shape, kept per batch and term.
+// grade sheets) are runs of the same shape, kept per batch and term. So are M24's: a term's classes made
+// (`classes_make`) or taken away (`classes_remove`), and the students who could not change classes with their section
+// (`classes_seat`, kept only when there are some).
 const syncRunSchema = new Schema(
   {
     workspaceId: workspaceKey,
@@ -16,6 +18,9 @@ const syncRunSchema = new Schema(
         'github',
         'marks_lock',
         'grade_sheets',
+        'classes_make',
+        'classes_remove',
+        'classes_seat',
       ],
       required: true,
     },

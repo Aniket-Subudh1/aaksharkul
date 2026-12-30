@@ -39,6 +39,8 @@ const offeringSchema = new Schema(
     intakeId: { type: Schema.Types.ObjectId, default: null },
     // null = the whole batch; stored explicitly so the unique index treats it as one value.
     section: { type: String, trim: true, maxlength: 10, default: null },
+    // M24 (UNI-10): its students choose this course, so they are added by hand and their section puts nobody here.
+    elective: { type: Boolean, default: false },
     // denorm from the batch's programme (A-56).
     programId: { type: Schema.Types.ObjectId, default: null },
     departmentId: { type: Schema.Types.ObjectId, default: null },

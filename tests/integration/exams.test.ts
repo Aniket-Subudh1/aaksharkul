@@ -11,7 +11,7 @@ import {
   unlockOffering,
   unpublishGradeSheets,
 } from '@/app/(app)/admin/exams/actions';
-import { refreshEvaluation } from '@/app/(app)/admin/offerings/actions';
+import { refreshEvaluation } from '@/app/(app)/classes/actions';
 import { GET as exportInternalMarks } from '@/app/api/exports/internal-marks/route';
 import { getExamIntake, getMyResults } from '@/lib/data/exams';
 import { db } from '@/lib/db';

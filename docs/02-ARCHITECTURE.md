@@ -93,7 +93,7 @@ Paths are exact. A milestone that adds a folder adds it here in the same commit.
 ├── worker/
 │   ├── index.ts                 starts the processors and registers the schedulers
 │   ├── pdf.ts                   what every PDF the worker draws is made of (M21)
-│   └── jobs/                    one file per queue: mail, compute, sync, media; test-files and store (M21) beside compute
+│   └── jobs/                    one file per queue: mail, compute, sync, media; test-files, store (M21) and classes (M24) beside compute
 ├── edge/                        a test while it is taken, on Cloudflare: index (the Worker) · sitting · room · wrangler.jsonc,
 │                                with a tsconfig of its own (M20c)
 ├── scripts/                     seed · seed-load · create-admin · create-superadmin · sync-indexes · migrate-m24 · s3-setup · check-bundle
@@ -480,7 +480,7 @@ Built in M20 (SMP-01). Research: `multi-tenant-architecture-and-roles.md` §5.
 | Queue | Jobs | Concurrency per process | Producers |
 |---|---|---|---|
 | `mail` | `send`, `fanout`, `push`, `pushSend` | 10 | sign-in and sign-up codes, invitations, notices, announcements (M20), receipts (M21) |
-| `compute` | `finalizeLiveSession`, `liveSweep`, `liveControl`, `assessmentSweep`, `proctorRetention`, `gradeCode`, `testStats`, `moveRecords`, `makeTestFile`, `draftQuestions`, `internalMarks`, `internalMarksNightly`, `lockOffering`, `gradeSheets`, `attainment`, `engagementSnapshot`, `engagementNightly`, `activityDay` (a sweep, every 30 minutes), `platformDay` (at :10 and :40), `remark`, `seriesSummary` (M20b), `packageSweep`, `expireTags` (M22), `uploadSweep` (M22b), `releaseFiles`, `runInvite`, `reminderCheck`, `reminderDigest` (M23), `packPaper`, `takenOut`, `ingestSittings` (M20c), `storeFulfil`, `storeSweep`, `storeInvoice`, `storeRefund`, `storePayouts` (M21; the platform's own, in no workspace), `courseCertificate` (M21; only where the workspace has `store`) | 4 | actions, schedulers, webhooks |
+| `compute` | `finalizeLiveSession`, `liveSweep`, `liveControl`, `assessmentSweep`, `proctorRetention`, `gradeCode`, `testStats`, `moveRecords`, `makeTestFile`, `draftQuestions`, `internalMarks`, `internalMarksNightly`, `lockOffering`, `gradeSheets`, `attainment`, `engagementSnapshot`, `engagementNightly`, `activityDay` (a sweep, every 30 minutes), `platformDay` (at :10 and :40), `remark`, `seriesSummary` (M20b), `packageSweep`, `expireTags` (M22), `uploadSweep` (M22b), `releaseFiles`, `runInvite`, `reminderCheck`, `reminderDigest` (M23), `packPaper`, `takenOut`, `ingestSittings` (M20c), `storeFulfil`, `storeSweep`, `storeInvoice`, `storeRefund`, `storePayouts` (M21; the platform's own, in no workspace), `courseCertificate` (M21; only where the workspace has `store`), `termClasses`, `seatStudents` (M24) | 4 | actions, schedulers, webhooks |
 | `sync` | `githubProject`, `githubNightly` | 2, and at most one new job a second | actions, scheduler |
 | `media` | `packageLesson`, `deletePackage` (M22) | 1, CPU-bound; a machine other than the site's serves it (`WORKER_QUEUES`), and more machines serve it faster | lesson upload, `packageSweep` |
 

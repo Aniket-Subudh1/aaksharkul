@@ -87,7 +87,14 @@ export const csvFile = z
 // --- M24 (UNI-01): a university's own lists, pasted a line a record (`lib/domain/setup.ts`) ---
 
 // How many lines a step takes at a time.
-export const SETUP_LINES = { departments: 200, programmes: 200, intakes: 500, terms: 20, courses: 1_000 } as const;
+export const SETUP_LINES = {
+  departments: 200,
+  programmes: 200,
+  intakes: 500,
+  terms: 20,
+  courses: 1_000,
+  teachers: 1_000,
+} as const;
 
 // The lines as typed: a blank one at the top still counts in "Line 3".
 export const PasteLines = z.object({
@@ -393,6 +400,8 @@ export const CreateOfferings = z
     ),
     ...facultyPicks,
     projectMode: z.preprocess(blankToUndefined, z.enum(PROJECT_MODES).optional()),
+    // M24: its students choose this course, so nobody is added with the section.
+    elective: z.stringbool().default(false),
   })
   .refine(oneToFive, facultyMessage)
   .refine((o) => !o['sections[]'].includes('*') || o['sections[]'].length === 1, {
@@ -404,6 +413,26 @@ export const UpdateOfferingFaculty = z
   .object({ offeringId: objectId, ...facultyPicks })
   .refine(oneToFive, facultyMessage);
 export const SetOfferingStatus = z.object({ offeringId: objectId, status: z.enum(['active', 'completed']) });
+
+// M24 (UNI-10): a term's classes, all at once. Making them takes the semester each batch is in, one `<batch>:<semester>`
+// a batch; one that sits the term out sends nothing.
+export const MAX_TERM_BATCHES = 500;
+export const TermRef = z.object({ termId: objectId });
+export const MakeTermClasses = z.object({
+  termId: objectId,
+  'batches[]': z.preprocess(
+    (raw) => (Array.isArray(raw) ? raw.filter((pick) => pick !== '') : noneChecked(raw)),
+    z
+      .array(z.string().regex(/^[a-f\d]{24}:([1-9]|1[0-2])$/, 'Choose the semester again.'))
+      .min(1, 'Choose the semester of at least one batch.')
+      .max(MAX_TERM_BATCHES, `Make the classes of up to ${MAX_TERM_BATCHES} batches at a time.`)
+      .transform((picks) => picks.map((pick) => ({ intakeId: pick.slice(0, 24), semester: Number(pick.slice(25)) })))
+      .refine((picks) => unique(picks.map((pick) => pick.intakeId)), 'Each batch can appear once.'),
+  ),
+});
+export const SetTermStatus = z.object({ termId: objectId, status: z.enum(['active', 'completed']) });
+export const SetTeachers = PasteLines.extend({ termId: objectId });
+
 export const ChangeEnrollments = z.object({ offeringId: objectId, file: csvFile });
 // A-83 (M03b): one offering holds at most this many enrolments, active and dropped together, so a roster search reads a
 // bounded set of students.

@@ -35,7 +35,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M22b Uploads that go on | In progress: T0 to T4 built and live | Started 29 Dec 2026 on a plan the owner approved that day (D37), and built by the next: a lesson's video in parts, a record of every video file and the sweep of what no lesson took, a phone's HDR film in ordinary colours, and what the videos take and cost on the superadmin's screens. Live on both servers since 30 Dec 2026 (`aa9c038`). Open: the owner's walk of M22b §10 with a real iPhone and a real Android phone |
 | M23 Institutes | In progress: T0 to T14 built and live | Started 28 Dec 2026; the plan approved that day (D34). The server side is complete (T1 to T9); the mock-ups (T10) were approved on 29 Dec 2026; the batch screens (T11), the test and language screens (T12), Profile's reminder setting and the stop page (T13) and the checks with a batch of 20,000 (T14) are done, and every suite passed on this laptop. Live since 29 Dec 2026 (`b8ef579`), with the edge service. Open: the owner's walk of M23 §17 |
 | M23b Large live classes | Not started | Begun when a school wants to pay for live classes (D34) |
-| M24 University pack | In progress | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). T0 to T3 done |
+| M24 University pack | In progress | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). T0 to T4 done |
 | M25 Own domain and site builder | Not started | |
 | M26 Hardening and launch | In progress: part 1 | Split in two by the owner on 29 Dec 2026 (D35). Part 1, ready to sell (M26 §3.4), comes before M24: P0, P2 and P4 to P8 done and live that day (`ac177ce`). P1 and P3 (copies) wait for the first real customer, on the owner's word; P9 (mail from our domain) and the monitor for his consoles; P10 (the load night) for his word and a larger database plan; P11 is the walk of Gate A |
 
@@ -5683,3 +5683,35 @@ Found while M24/T3's browser tests ran side by side: one that opens the same pop
 - On this laptop with a local database: 2,400 new people without an e-mail 279 ms, the same file again 30 ms, all of them into another section 141 ms, 200 slips 583 ms. So both stay in the request.
 - Browser, on a local build and database: `members`, `people`, `batches`, `home`, `admin-structure` and the settings and e-mail journeys of `simple-course` → pass. `ux` was not run again: no screen it walks has changed but one section of Settings.
 - Put right on the way: someone a test's link had let in stayed a guest when added by e-mail, from a file or to a batch; they become a member now.
+
+### 2026-12-30 · M24/T4, a term's classes · Claude Code
+
+**Created** — `lib/domain/classes.ts` and its test (the classes a batch has yet to get in a term, and which of them a student joins or leaves), `lib/data/classes.ts` (a class made and taken away, for the window and the worker alike), `worker/jobs/classes.ts`, `tests/integration/classes.test.ts`.
+
+**Changed**
+
+- **A term in one go** (`app/(app)/classes/actions.ts`, moved from `app/(app)/admin/offerings/`): someone says which semester each batch is in, and the worker makes a class for each section and course, with its students. Teachers come from one pasted list, or a part of it at a time. The term's classes are opened together, closed together, or taken away while nobody has opened them. One run a term at a time; one that stopped goes on where it was, and what could not be done is kept with the reason.
+- **Who comes later sits down by themselves** (`app/(app)/people/actions.ts`): a people file, a person's details or lifting a suspension puts a student into the classes of their batch and section, and takes them out of those of the one before. A class that has attendance, an answer, a mark or a project of theirs keeps them, and whoever changed the section is told. Nobody a person added by hand is moved, and nobody dropped is put back.
+- **A class is named with its batch**, "CSE2101 · Data Structures · 2026-ODD · BTCSE 2026–30 A", as two batches may take one course in one term. The classes there are keep their names.
+- **A course that students choose** has one class for the batch, with nobody in it (`offerings.elective`).
+- **A Dean reads the list of classes** of their school; until now only who runs classes could.
+- Each class made is in the activity log by its name and number of students (`offering.created`); until now only the enrolments were.
+- `scripts/migrate-m24.ts` marks who came in with their section, so that they move with it.
+- Also: `lib/data/offerings.ts` (the plan of a term, how a run stands, the classes without a teacher), `lib/domain/setup.ts` (the teachers' list), `lib/queue.ts`, `lib/schemas/{jobs,modules,store,structure}.ts`, `lib/models/{notification,offering,sync-run}.ts`, `worker/jobs/compute.ts`, `components/notification-list.tsx`, and the tests that make classes.
+- Documents: M24 (§5.8, §6, §8.2, §8.3, §10.5, §10.8, §12 to §16, §18), `docs/02-ARCHITECTURE.md` (§3, §11), `docs/03-ENGINEERING.md` (§4.5, §4.6, §5.5), this file (§2).
+
+**Not done** — The screens: the term's window with its progress, the teachers' list, opening and closing, and the list of who could not change classes: T5, after the mock-ups. Until then the notice that a term's classes are ready leads to the old list. Refusing classes while no marking policy covers their batch: T6.
+
+**Assumptions**
+
+- Projects in a class the term run makes are kept in the Tracker. A class whose projects are on GitHub is made by hand first, where that is asked, and the run leaves it as it is.
+- Having opened a lesson does not keep a student in a class; attendance, an answer, a mark, a project or a finished course does.
+- Someone taken out of the workspace and added again is not put back into the classes they were dropped from: a teacher adds them.
+
+**Open questions** — None.
+
+**Verification**
+
+- `npm test` → 1,989 pass. The whole integration suite, in six parts → 1,345 pass (`classes` 21). Types and lint clean.
+- On this laptop with a local database, a college of 2,400 students in 16 batches: the plan of a term 11 ms, the request 6 ms, the job 1.5 s for 336 classes and 16,800 enrolments; 336 teachers from a list 29 ms; opening them all 12 ms; 500 students seated again, a third of them in another section, 199 ms; taking the 336 away 1.1 s.
+- Browser, on a local build and database: `admin-structure` → 4 pass.

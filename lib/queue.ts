@@ -9,6 +9,7 @@ import { fileUuid } from '@/lib/domain/uploads';
 import { env } from '@/lib/env';
 import { hasEdge } from '@/lib/integrations/edge';
 import { Workspace } from '@/lib/models/workspace';
+import { SEATS_AT_ONCE } from '@/lib/schemas/jobs';
 import { scopeOrNull, withWorkspace, workspaceInScope } from '@/lib/tenancy';
 import type {
   AssessmentSweepJob,
@@ -45,6 +46,7 @@ import type {
   RemarkJob,
   ReminderJob,
   RunInviteJob,
+  SeatStudentsJob,
   SeriesSummaryJob,
   StoreFulfilJob,
   StoreInvoiceJob,
@@ -53,6 +55,7 @@ import type {
   StoreRefundJob,
   StoreSweepJob,
   TakenOutJob,
+  TermClassesJob,
   TestStatsJob,
   JOB_NAMES,
   JobName,
@@ -128,6 +131,8 @@ type ComputeData =
   | ReleaseFilesJob
   | UploadSweepJob
   | RunInviteJob
+  | TermClassesJob
+  | SeatStudentsJob
   | StoreFulfilJob
   | StoreSweepJob
   | StoreInvoiceJob
@@ -273,6 +278,21 @@ export async function queueRunInvite(job: RunInviteJob): Promise<void> {
     removeOnComplete: true,
     removeOnFail: true,
   });
+}
+
+// M24 (UNI-10): a term's classes made or taken away.
+export async function queueTermClasses(job: TermClassesJob): Promise<void> {
+  await computeQueue().add('termClasses', job, { jobId: `classes-${job.runId}` });
+}
+
+// M24 (UNI-10): students whose batch or section `actorId` just gave or changed take their seats in its classes.
+export async function queueSeats(studentIds: readonly string[], actorId: string): Promise<void> {
+  const jobs = [];
+  for (let start = 0; start < studentIds.length; start += SEATS_AT_ONCE) {
+    const data = { studentIds: studentIds.slice(start, start + SEATS_AT_ONCE), actorId };
+    jobs.push({ name: 'seatStudents' as const, data });
+  }
+  if (jobs.length > 0) await computeQueue().addBulk(jobs);
 }
 
 // Finalize a class once it has ended. A failed job keeps its id and BullMQ ignores a new job with that id, so a

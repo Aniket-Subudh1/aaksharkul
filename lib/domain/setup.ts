@@ -130,12 +130,17 @@ export function readProgrammes(text: string): Lines<ProgrammeLine> {
 
 export type IntakeLine = { programme: string; startYear: number; sections: string[] };
 
+// The year a batch starts: "2026", or "2026-30" as batches are often written.
+function starts(value: string | undefined, say: Say): number {
+  const year = Number(/^(\d{4})(\s*[-–]\s*(\d{2}|\d{4}))?$/.exec(value ?? '')?.[1] ?? 0);
+  if (year < 1990 || year > 2100) say('Write the year the batch starts, like 2026.');
+  return year;
+}
+
 export function readIntakes(text: string): Lines<IntakeLine> {
   return once(
     readLines(text, SETUP_LINES.intakes, [2, 22], ([programme, year, ...rest], say) => {
-      // "2026", or "2026-30" as batches are often written.
-      const startYear = Number(/^(\d{4})(\s*[-–]\s*(\d{2}|\d{4}))?$/.exec(year ?? '')?.[1] ?? 0);
-      if (startYear < 1990 || startYear > 2100) say('Write the year it starts, like 2026.');
+      const startYear = starts(year, say);
       const sections = SectionNames.safeParse(rest.join(' '));
       if (!sections.success) say(sections.error.issues[0].message);
       return { programme: code(programme, "programme's code", 20, say), startYear, sections: sections.data ?? [] };
@@ -271,7 +276,50 @@ export function readCourses(text: string): Lines<CourseLine> {
   );
 }
 
+// --- Who teaches a term's classes: programme, the year its batch starts, section, course, and the teacher ---
+
+// `teacher` is an e-mail address or an employee id, written as we keep them. No section is the whole batch's class.
+export type TeacherLine = {
+  programme: string;
+  startYear: number;
+  section: string | null;
+  course: string;
+  teacher: string;
+};
+
+// A class with two teachers is on two lines. A line without a teacher asks for nothing, so the list of classes that have
+// none can be filled in a part at a time and pasted back whole.
+export function readTeachers(text: string): Lines<TeacherLine> {
+  const { rows, errors } = readLines(
+    text,
+    SETUP_LINES.teachers,
+    [4, 5],
+    ([programme, year, section, course, teacher = ''], say) => {
+      if (section.length > 10 || /\s/.test(section)) say('Write one section, like A, or none for the whole batch.');
+      return {
+        programme: code(programme, "programme's code", 20, say),
+        startYear: starts(year, say),
+        section: section.toUpperCase() || null,
+        course: normalizeCode(name(course, "course's code", 20, say)),
+        teacher: teacher.includes('@') ? teacher.toLowerCase() : teacher.toUpperCase(),
+      };
+    },
+  );
+  return once(
+    { rows: rows.filter((row) => row.teacher), errors },
+    ({ programme, startYear, section, course, teacher }) =>
+      `${teacher} for ${course} of ${programme} ${startYear}${section ? ` ${section}` : ''}`,
+  );
+}
+
 // --- What the person is told ---
+
+// What is wrong with the lines beyond how they are written: with a department that is not here, for one.
+export const wrongLines = <L extends { line: number }>(lines: readonly L[], wrong: (line: L) => string | null) =>
+  lines.flatMap((line): LineError[] => {
+    const message = wrong(line);
+    return message ? [{ line: line.line, message }] : [];
+  });
 
 // The first of the wrong lines in order, "Line 3: …", and how many more there are.
 export function lineErrors(errors: readonly LineError[], max = 10): string[] {

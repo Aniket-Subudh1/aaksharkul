@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { objectId } from '@/lib/schemas/common';
 import { InviteRow, RUN_INVITE } from '@/lib/schemas/runs';
 import { INVOICE_KINDS } from '@/lib/schemas/store';
+import { MAX_TERM_BATCHES } from '@/lib/schemas/structure';
 import { VIDEO_LADDERS } from '@/lib/schemas/video';
 
 // M20 (SMP-01): every job by its queue. The queues' name types come from here (`lib/queue.ts`), and the module
@@ -41,6 +42,8 @@ export const JOB_NAMES = {
     'releaseFiles',
     'uploadSweep',
     'runInvite',
+    'termClasses',
+    'seatStudents',
     'storeFulfil',
     'storeSweep',
     'storeInvoice',
@@ -167,6 +170,23 @@ export const RunInviteJob = z.object({
   rows: z.array(InviteRow).min(1).max(RUN_INVITE.rows),
 });
 export type RunInviteJob = z.infer<typeof RunInviteJob>;
+
+// `compute/termClasses` (M24, UNI-10): a term's classes made, or those that were never opened taken away, as its run says
+// (`SyncRun`). `departments` is the part of the university that whoever asked looks after; null for all of it.
+export const TermClassesJob = z.object({
+  runId: objectId,
+  departments: z.array(objectId).nullable(),
+  batches: z.array(z.object({ intakeId: objectId, semester: z.int().min(1).max(12) })).max(MAX_TERM_BATCHES),
+});
+export type TermClassesJob = z.infer<typeof TermClassesJob>;
+// `compute/seatStudents` (M24, UNI-10): students whose batch or section `actorId` gave or changed, put into its classes
+// and taken out of those that are no longer theirs.
+export const SEATS_AT_ONCE = 500;
+export const SeatStudentsJob = z.object({
+  studentIds: z.array(objectId).min(1).max(SEATS_AT_ONCE),
+  actorId: objectId,
+});
+export type SeatStudentsJob = z.infer<typeof SeatStudentsJob>;
 
 // `compute/finalizeLiveSession` and the hourly `compute/liveSweep` (M03): derived attendance for a class.
 export const FinalizeLiveJob = z.object({ sessionId: objectId });

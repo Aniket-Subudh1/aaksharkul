@@ -101,10 +101,11 @@ test('admin offers a course to two sections at once and a student of one sees it
   await said(dialog, 'Offerings created and students enrolled.');
   await expect(dialog).toBeHidden();
 
-  const title = `DEMO1014 · Gender, Human Rights and Ethics · ${term} · A`;
+  const title = `DEMO1014 · Gender, Human Rights and Ethics · ${term} · BTECH-CSE 2025–29 A`;
+  const other = new RegExp(`${term} · BTECH-CSE 2025–29 B`);
   await page.goto('/admin/offerings');
   const row = page.getByRole('row', { name: new RegExp(title) });
-  await expect(page.getByRole('row', { name: new RegExp(`${term} · B`) })).toBeVisible();
+  await expect(page.getByRole('row', { name: other })).toBeVisible();
   await row.getByRole('button', { name: 'Activate' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Activate' }).click();
   await expect(row.getByText('Active', { exact: true })).toBeVisible();
@@ -113,7 +114,7 @@ test('admin offers a course to two sections at once and a student of one sees it
   await signIn(page, 'student01@seed.example.test');
   await page.goto(`${SCHOOL}/courses`);
   await expect(page.getByRole('link', { name: title })).toBeVisible();
-  await expect(page.getByRole('link', { name: new RegExp(`${term} · B`) })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: other })).toHaveCount(0);
 });
 
 // The CSV path; dropping and adding one student from a row is people.spec.ts.

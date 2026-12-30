@@ -5,12 +5,16 @@ import { scopeDepartments, scopeFilter } from '@/lib/auth/access';
 import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
+import { termBatches } from '@/lib/data/classes';
+import { STALE_RUN_MS } from '@/lib/data/exams';
 import { rolesGranting } from '@/lib/data/members';
 import { termChoices } from '@/lib/data/terms';
 import { db } from '@/lib/db';
 import { AppError } from '@/lib/errors';
 import { formatCredits } from '@/lib/domain/catalog';
 import { activeOn } from '@/lib/domain/membership';
+import { semesterAt } from '@/lib/domain/setup';
+import { istDayKey } from '@/lib/domain/time';
 import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
@@ -18,10 +22,11 @@ import { Enrollment } from '@/lib/models/enrollment';
 import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
+import { SyncRun, type SyncRunDoc } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
 import { User } from '@/lib/models/user';
 import { pageSize } from '@/lib/schemas/common';
-import { OFFERING_NEEDS, type OFFERING_STATUSES, type OfferingNeed } from '@/lib/schemas/structure';
+import { OFFERING_NEEDS, SETUP_LINES, type OFFERING_STATUSES, type OfferingNeed } from '@/lib/schemas/structure';
 import { isValidObjectId, Types, type PipelineStage } from 'mongoose';
 import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
 
@@ -63,6 +68,16 @@ async function managed() {
   ]);
   if (!filter) notFound();
   return { viewer, filter, departments };
+}
+
+// M24 (§6): the classes someone may look at: those they run, or those they oversee and change nothing of, as a dean.
+async function overseen() {
+  const { permissions } = await requireViewer('member');
+  const permission = permissions.has('courses.manage') ? 'courses.manage' : 'courses.view';
+  const viewer = await requireViewer(permission);
+  const filter = await scopeFilter(viewer, permission);
+  if (!filter) notFound();
+  return { viewer, filter };
 }
 
 export async function listCurriculumForSelect(programId: string): Promise<CourseOption[]> {
@@ -258,7 +273,7 @@ export type OfferingStats = { total: number; active: number; draft: number; comp
 
 // The tiles above the admin offering list, each a count on the { status, _id } index.
 export async function getOfferingStats(): Promise<OfferingStats> {
-  const { filter: own } = await managed();
+  const { filter: own } = await overseen();
   await requireModule('structure');
   await db();
   const [total, active, draft, completed] = await Promise.all([
@@ -274,7 +289,7 @@ export async function listOfferings(
   page: number,
   filters: OfferingFilter,
 ): Promise<{ rows: OfferingRow[]; total: number }> {
-  const { viewer, filter: own } = await managed();
+  const { viewer, filter: own } = await overseen();
   await requireModule('structure');
   await db();
   const q = filters.q?.trim();
@@ -354,6 +369,132 @@ export async function listOfferings(
     })),
     total,
   };
+}
+
+// --- M24 (UNI-10): a term's classes, all at once ---
+
+export type TermPlan = {
+  term: { id: string; label: string };
+  batches: {
+    id: string;
+    name: string;
+    // The one it is in that term, by its year and the term's first day; null when it has not started or is over.
+    semester: number | null;
+    // For each semester of its programme, the first one first: how many classes it has yet to get.
+    classes: number[];
+    students: number;
+    // Those of them who are in none of its sections, and so join no class of a section.
+    unplaced: number;
+  }[];
+  // Courses of these programmes nobody has said the semester of: they get no class here.
+  noSemester: number;
+};
+
+// What making a term's classes would make, for whoever runs them, before anything is made.
+export async function getTermPlan(termId: string): Promise<TermPlan> {
+  const { departments } = await managed();
+  await requireModule('structure');
+  await db();
+  const term = isValidObjectId(termId) ? await Term.findById(termId, { code: 1, name: 1, startsOn: 1 }).lean() : null;
+  if (!term) notFound();
+  const { batches, noSemester } = await termBatches(termId, departments);
+  const counts = await Membership.aggregate<{ _id: { intakeId: Types.ObjectId; section?: string | null }; n: number }>([
+    { $match: { ...activeOn(new Date()), intakeId: { $in: batches.map(({ intake }) => intake._id) } } },
+    { $group: { _id: { intakeId: '$intakeId', section: '$section' }, n: { $sum: 1 } } },
+  ]);
+  const studentsOf = Map.groupBy(counts, (row) => String(row._id.intakeId));
+  const sum = (rows: typeof counts) => rows.reduce((total, row) => total + row.n, 0);
+  return {
+    term: { id: termId, label: `${term.code} · ${term.name}` },
+    batches: batches.map(({ intake, semesters, missing }) => {
+      const semester = semesterAt(intake.startYear, istDayKey(term.startsOn));
+      const students = studentsOf.get(String(intake._id)) ?? [];
+      return {
+        id: String(intake._id),
+        name: intake.name,
+        semester: semester >= 1 && semester <= semesters ? semester : null,
+        classes: Array.from({ length: semesters }, (_, i) => missing(i + 1).length),
+        students: sum(students),
+        unplaced: intake.sections.length === 0 ? 0 : sum(students.filter((row) => !row._id.section)),
+      };
+    }),
+    noSemester,
+  };
+}
+
+const FAILURES_SHOWN = 100;
+
+export type ClassRun = {
+  id: string;
+  kind: SyncRunDoc['kind'];
+  status: SyncRunDoc['status'] | 'stopped';
+  at: Date;
+  // How many classes it goes through (null: not counted yet), and how many of them are done.
+  rows: number | null;
+  applied: number;
+  failed: number;
+  // The first of what could not be done; `failed` counts them all.
+  failures: { what: string | null; why: string }[];
+};
+
+const runView = (run: SyncRunDoc & { _id: Types.ObjectId }): ClassRun => ({
+  ...{ id: String(run._id), kind: run.kind, at: run.startedAt },
+  status: run.status === 'running' && Date.now() - run.updatedAt.getTime() > STALE_RUN_MS ? 'stopped' : run.status,
+  ...{ rows: run.stats.rows ?? null, applied: run.stats.applied, failed: run.stats.failed },
+  failures: run.failures.slice(0, FAILURES_SHOWN).map(({ key, message }) => ({ what: key ?? null, why: message })),
+});
+
+// How the last run that made or took away a term's classes stands. Someone who looks after a part of the university sees
+// their own.
+export async function getClassRun(termId: string): Promise<ClassRun | null> {
+  const { viewer, departments } = await managed();
+  await requireModule('structure');
+  await db();
+  if (!isValidObjectId(termId)) return null;
+  const run = await SyncRun.findOne({
+    ...{ kind: { $in: ['classes_make', 'classes_remove'] }, termId, intakeId: null },
+    ...(departments && { actorId: viewer.id }),
+  })
+    .sort({ startedAt: -1 })
+    .lean();
+  return run && runView(run);
+}
+
+// The students who could not change classes with a section the viewer gave them, as their notice says.
+export async function getSeatRun(id: string): Promise<ClassRun | null> {
+  const viewer = await requireViewer('members.manage');
+  await requireModule('structure');
+  await db();
+  if (!isValidObjectId(id)) return null;
+  const run = await SyncRun.findOne({ _id: id, kind: 'classes_seat', actorId: viewer.id }).lean();
+  return run && runView(run);
+}
+
+// A term's classes that nobody teaches yet, as lines to add a teacher to: the ones `readTeachers` takes back.
+export async function listUnstaffed(termId: string): Promise<{ lines: string; total: number }> {
+  const { filter: own } = await managed();
+  await requireModule('structure');
+  await db();
+  if (!isValidObjectId(termId)) return { lines: '', total: 0 };
+  const filter = { ...own, termId, status: { $ne: 'completed' as const }, facultyIds: [] };
+  const [classes, total] = await Promise.all([
+    Offering.find(filter, { courseId: 1, intakeId: 1, section: 1 }).sort({ _id: 1 }).limit(SETUP_LINES.teachers).lean(),
+    Offering.countDocuments(filter),
+  ]);
+  const [courses, intakes] = await Promise.all([
+    Course.find({ _id: { $in: classes.map((one) => one.courseId) } }, { code: 1 }).lean(),
+    Intake.find({ _id: { $in: classes.flatMap((one) => one.intakeId ?? []) } }, { programId: 1, startYear: 1 }).lean(),
+  ]);
+  const programs = await Program.find({ _id: { $in: intakes.map((intake) => intake.programId) } }, { code: 1 }).lean();
+  const codeOf = new Map([...courses, ...programs].map((one) => [String(one._id), one.code ?? '']));
+  const intakeOf = new Map(intakes.map((intake) => [String(intake._id), intake]));
+  const lines = classes.flatMap(({ courseId, intakeId, section }) => {
+    const intake = intakeOf.get(String(intakeId));
+    if (!intake) return [];
+    const programme = codeOf.get(String(intake.programId));
+    return [[programme, intake.startYear, section ?? '', codeOf.get(String(courseId)), ''].join('\t')];
+  });
+  return { lines: lines.toSorted((a, b) => a.localeCompare(b)).join('\n'), total };
 }
 
 // While an offering's marks are locked, nothing may change a score, the state of results, an enrolment, the

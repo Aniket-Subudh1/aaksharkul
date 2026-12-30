@@ -48,8 +48,9 @@ export type ComplaintKind = (typeof COMPLAINT_KINDS)[number];
 export const COMPLAINT_STATUSES = ['open', 'resolved'] as const;
 export const REPORT_OUTCOMES = ['hidden', 'nothing'] as const;
 
-// STO-19: how a student came into a course; only `checkout` is a sale.
-export const ENROLMENT_SOURCES = ['checkout', 'invite', 'link', 'csv', 'copy', 'single'] as const;
+// STO-19: how a student came into a course; only `checkout` is a sale. M24 (UNI-10): `section`, with their batch and
+// section, which also takes them out again when it changes; whoever came in any other way stays.
+export const ENROLMENT_SOURCES = ['checkout', 'invite', 'link', 'csv', 'copy', 'single', 'section'] as const;
 
 export const STORE_LIMITS = {
   // Paise. The gateway charges nothing under Rs 1; Rs 50,000 keeps a sale's taxable value under the amount from which

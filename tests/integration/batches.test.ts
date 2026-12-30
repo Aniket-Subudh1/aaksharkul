@@ -1,7 +1,7 @@
 import type { Types } from 'mongoose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createRun, updateRun } from '@/app/(app)/batches/actions';
-import { updateOfferingFaculty } from '@/app/(app)/admin/offerings/actions';
+import { updateOfferingFaculty } from '@/app/(app)/classes/actions';
 import { createCourse, renameCourse } from '@/app/(app)/courses/actions';
 import {
   publishListing,

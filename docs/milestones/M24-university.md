@@ -282,7 +282,9 @@ Rules: at most one `attendance` part per component; `reviews` only in `project`.
 - `internalMarks.parts`: [{ `component` theory·practice·project, `key` String ≤ 24, `marks`, `max`, `count` }] (was keyed by `THEORY_PARTS`, `lib/models/internal-mark.ts:12-21`).
 - `rubricMarks.component`: theory · practice · project (was practice · project, `lib/models/rubric-mark.ts:10`); `criteria` keyed by part key. Collection name stays.
 - `assessments.countsToward`: String ≤ 24 or null (was the enum, `lib/models/assessment.ts:150`); must be the key of an `assessments` part of a component the class has.
-- `syncRuns`: `intakeId`; index `{ workspaceId, intakeId, termId, startedAt: -1 }`.
+- `offerings.elective` (boolean, false; T4): the course is of a basket its students choose from (`scope: 'choice'`). It has one class for the batch, whose students are added by hand.
+- `enrollments.source` gains `section` (T4): put there by their batch and section, which also take them out again. Whoever came in any other way was added by a person, and stays.
+- `syncRuns`: `intakeId`; index `{ workspaceId, intakeId, termId, startedAt: -1 }`. New kinds (T4): `classes_make` and `classes_remove`, a term's (`intakeId: null`), and `classes_seat`, kept only when some student could not change classes with their section.
 - `curriculumentries`: `semester` 1–12 or null, the semester a batch takes the course in. (`stream` and `courseType` went with M19.)
 - `terms`: a term's state follows from its days (`termStatus`), and its academic year from its first (`academicYearOf`). `status` is read by nothing; it stays until Part 2 for the release before. Index `{ workspaceId, startsOn: -1 }` in place of the one by state.
 
@@ -292,8 +294,9 @@ Rules: at most one `attendance` part per component; `reviews` only in `project`.
 |---|---|---|---|
 | Structure page, setup steps, programmes, batches, curriculum | `structure` | `structure.manage` | Unscoped: all. Department-scoped: their departments' programmes, batches and curriculum, one by one or from pasted lines; no departments, schools or terms. School-scoped: the same for the departments of their schools, and those departments themselves, one by one. A programme outside the scope is not found (404); pasted, it is a wrong line. The checklist is for the unscoped |
 | Courses step | `structure` | `structure.manage`; to make a course the catalogue does not have, also `courses.create` | as above, by the programme's department. Who does not run every course coordinates those they make, as in the catalogue |
-| Classes page: list | `structure` | `courses.view` or `courses.manage` | by the class's department |
-| Classes: create, staff, delete | `structure` | `courses.manage` | by the class's department |
+| Classes page: list | `structure` | `courses.view` or `courses.manage` | by the class's department; `courses.view` alone (a Dean) reads and changes nothing |
+| Classes: make, staff, open, close, take away, one by one or a term's at once | `structure` | `courses.manage` | by the class's department: of a term, the classes that are theirs. How the last run went: their own runs |
+| Who could not change classes with their section | `structure` | `members.manage` | whoever changed the section |
 | Marking policy and grades: see | `evaluation` | `evaluation.view` or `evaluation.manage` | workspace-wide setting |
 | Marking policy and grades: edit; "Use the current policy" on a class | `evaluation` | `evaluation.manage` | unscoped only for the setting; by department for a class |
 | Exams: see batches, marks, sheets | `evaluation` | `evaluation.view` | by the batch's programme department |
@@ -368,9 +371,26 @@ Every function below starts with the session and the permission (02 §9.1), runs
 
 Each paste action reads every line with the pure functions of §10.5, looks up the codes they name in one query per kind, refuses with every wrong line at once, then writes in one transaction (`bulkWrite` upserts by code) with one audit entry. Lines are capped: departments 200, programmes 200, batches 500, terms 20, courses 1,000. A changed code or length of a programme renames its batches in the same transaction.
 
-### 8.2 Classes — `lib/data/offerings.ts`, `app/(app)/classes/actions.ts`
+### 8.2 Classes — `lib/data/{offerings,classes}.ts`, `app/(app)/classes/actions.ts`, `worker/jobs/classes.ts`
 
-`listClasses({ termId, departmentId }, page)` (DAL; `courses.view` or `courses.manage` in scope). `createClasses` (was `createOfferings`, `app/(app)/admin/offerings/actions.ts:62-133`): input `{ intakeId, termId, courseIds[] ≤ 50, sections[] ≤ 20 }`; refuses with CONFLICT "The marking policy is not confirmed yet. Check it in Settings › Marking policy first." when `evaluation` is on and `confirmed` is false; copies the policy for credit courses; enrols the batch's students by section from memberships (`{ workspaceId, intakeId, section }` index, M19). Audit and tags as today. `setClassTeachers`, `deleteClass`: as today with `courses.manage` in scope.
+| Name | Input (Zod, `lib/schemas/structure.ts`) | Output · errors | Audit · tags · jobs |
+|---|---|---|---|
+| `listOfferings(filters)`, `getOfferingStats()` (DAL) | term, department, state, batch, what is missing, words | 10 a page; `courses.manage`, else `courses.view`, in scope | — |
+| `getTermPlan(termId)` (DAL) | — | what making the term's classes would make: each active batch with the semester it is in then (null when it has not started or is over), for each semester how many classes it has yet to get, its students and how many are in no section; and how many courses nobody has said the semester of | — |
+| `getClassRun(termId)` (DAL) | — | the last run that made or took away the term's classes: how many it goes through, how many are done, the first 100 that could not be and why; `stopped` when nothing was heard of it for two hours | — |
+| `listUnstaffed(termId)` (DAL) | — | the classes without a teacher as lines for `setTeachers`, 1,000 at most, and how many there are | — |
+| `getSeatRun(id)` (DAL) | — | the students who could not change classes with the section the viewer gave them | — |
+| `makeTermClasses` | `{ termId, 'batches[]': '<batch>:<semester>' }`, 500 batches at most, each once | "Making 336 classes. You can leave this page: it goes on by itself." · CONFLICT when there is nothing to make, when a run of the term is going, when the batches changed meanwhile | `SyncRun` `classes_make`; job `termClasses` |
+| `removeTermClasses` | `{ termId }` | the classes nobody opened · CONFLICT when there is none, or a run is going | `SyncRun` `classes_remove`; job `termClasses` |
+| `setTermStatus` | `{ termId, status: active or completed }` | "3 classes opened. 1 class without a teacher was not." · CONFLICT when there is none to open or close | `classes.opened` or `classes.closed` on the term, with how many; one `plan.requested` a teacher of a class without a plan |
+| `setTeachers` | `{ termId, text }` (§10.5) | "1 class has its teachers. 2 classes of 2026-ODD still have none." · VALIDATION with `fieldErrors.text`: every wrong line; a class has 5 teachers at most | one `offering.faculty_changed` a class that changed |
+| `createOfferings` | one course and term, a batch, its sections or all of it; teachers; `projectMode` for a course with project credits; `elective`: nobody is added with the section | as before, in one transaction | `offering.created`: the title and how many students |
+| `updateOfferingFaculty`, `setOfferingStatus`, `deleteOffering` | as before | as before | as before |
+
+Two jobs do what takes long (03 §4.5):
+
+- **`termClasses`** makes or takes away one class a transaction, each with its place in the run's count, so a run that stopped goes on where it was, and a class made twice is refused by the unique index on course, term, batch and section. A class gets its section's students (the whole batch's where it has no sections, nobody's where students choose the course), the course's modules and its own copy of the marking policy. What refuses one class (1,000 students at most; lessons, tests, projects, marks or a plan in one to take away) is kept on the run, and the next is still tried. No class is made for an archived course, or for a programme in no department. Projects are kept in the Tracker: a class whose projects are on GitHub is made by hand, where that is asked, and is then there already. At the end whoever asked is told (`classes.done`), and whoever got a section of these batches meanwhile is seated.
+- **`seatStudents`**, 500 students a job, queued when a people file, a person's details or lifting a suspension changes who belongs where. In every term that is not over it takes them out of the classes their section put them in and no longer does, and puts them into those it does now, by `toLeave` and `toJoin` (§10.8). A class that is locked, or that has attendance, an answer, a mark or a project of theirs, or that they completed, keeps them: whoever changed the section is told who and where (`classes.done`), and they take no second class of that course. A class that is locked or full takes nobody new, and is named the same way; a closed one is left as it is.
 
 ### 8.3 Marking policy and internal marks
 
@@ -378,7 +398,7 @@ Each paste action reads every line with the pure functions of §10.5, looks up t
 |---|---|---|---|---|
 | `getMarkingPolicy()` | `lib/data/settings.ts` | — | `{ policy, olderCopies: number }` | — |
 | `saveMarkingPolicy` | `app/(app)/settings/actions.ts` | `SaveMarkingPolicy` = `{ policy: Policy }` (posted as JSON from the editor) | VALIDATION per field path; `evaluation.manage` unscoped | `settings.updated` for `evaluation` in a transaction (as `saveSettings` beside it); its settings tag |
-| `useCurrentPolicy` | `app/(app)/courses/[offeringId]/marks/actions.ts` | `{ offeringId }` | LOCKED when locked; CONFLICT "An assessment counts toward Mid-term I, which the current policy does not have. Change it first." | `offering.evaluation_refreshed` (as `app/(app)/admin/offerings/actions.ts:301-313`); `queueInternalMarks` |
+| `useCurrentPolicy` | `app/(app)/courses/[offeringId]/marks/actions.ts` | `{ offeringId }` | LOCKED when locked; CONFLICT "An assessment counts toward Mid-term I, which the current policy does not have. Change it first." | `offering.evaluation_refreshed` (as `refreshEvaluation` in `app/(app)/classes/actions.ts`); `queueInternalMarks` |
 | `saveEnteredMarks` (was `SaveRubricMarks`) | same | `{ offeringId, component, 'student[]' ≤ 100, 'mark[]' ≤ 800 }` | VALIDATION "At most 10 marks for Lab work."; LOCKED | `marks.rubric_saved`; `queueInternalMarks` |
 | `getMarksSheet`, `getMyMarks`, `getCeReport` | `lib/data/marks.ts` | as today | parts from the class's copy (no `PART_LABEL`, `CRITERION_LABEL`, `lib/format.ts:200-219`) | — |
 | `recomputeInternalMarks` | `lib/data/internal-marks.ts` | `offeringId` | as today on the new domain | job `internalMarks` `ce-<workspaceId>-<offeringId>` |
@@ -539,6 +559,8 @@ Existing vectors in `lib/domain/attainment.test.ts` stay as they are.
 - `intakeName(programme, startYear, semesters)`: years = ⌈semesters ÷ 2⌉. (BTCSE, 2026, 8) → "BTCSE 2026–30"; (MCA, 2025, 3) → "MCA 2025–27"; (BTCSE, 2099, 8) → "BTCSE 2099–03".
 - Sections: "a B C", "A, B; C" → A, B, C, in capitals; "A A" → error "Each section can appear once."
 - `readCredits(text)`: "3-1-0", "3+1+0" → theory 3, practical 1, project 0; halves allowed, 30 at most in all; a date that a spreadsheet made of 3-1-0 ("03-01-2000") is read back.
+- `readTeachers(text)`: programme code, year the batch starts, section (empty: the whole batch's class), course code, and the teacher's e-mail or employee id; a class with two teachers is on two lines. "BTCSE, 2026, A, CSE2101, asha@example.edu" → that class and that teacher; the year may be written "2026-30"; an employee id is read in capitals. A line without a teacher asks for nothing, so `listUnstaffed`'s lines can be filled in a part at a time. The same teacher twice for one class is an error on the later line.
+- `wrongLines(lines, wrong)`: what is wrong beyond how a line is written, such as a programme that is not here.
 - `importWords`, `lineErrors`: what the person is told (§4 J1).
 
 ### 10.6 APAAR — `ApaarId` in `lib/schemas/workspace.ts`, `maskApaar` in `lib/domain/student-id.ts`
@@ -548,6 +570,13 @@ Existing vectors in `lib/domain/attainment.test.ts` stay as they are.
 ### 10.7 Export rows — `lib/domain/exports.ts`
 
 Row builders per kind, pure, numbers as numbers (marks 2 dp, percentages 2 dp), booleans as "yes"/"no", empty for unknown. Vectors: attendance row (held 40, attended 29, minimum 75) → 72.5, "yes"; minimum null → "". `fileName(kind, labels, format)`: ("internalMarks", ["BTCSE 2026–30", "2026-ODD"], "xlsx") → "Internal marks - BTCSE 2026-30 - 2026-ODD.xlsx" (dash for the en dash, `sanitizeFileName`).
+
+### 10.8 A term's classes — `lib/domain/classes.ts`
+
+- `classTitle(course, term, batch, section)`: (CSE2101 "Data Structures", 2026-ODD, "BTCSE 2026–30", A) → "CSE2101 · Data Structures · 2026-ODD · BTCSE 2026–30 A"; without a section the batch's name ends it.
+- `classesToMake(sections, courses, there)`: a class for each section and course; one for the whole batch where it has no sections or its students choose the course; never one that is there. Sections A and B with DS and OS → 4; no sections, DS → 1, whole batch; A and B with an elective → 1, whole batch; A, B and C where B has DS → A and C; A and B where DS has one class for the whole batch → none.
+- `toJoin(place, classes, seats)`: the classes of someone's batch and section, and those of the whole batch, but not an elective, nor one they were dropped from, nor a second class of a course they take that term. Section A of 2026, with DS A, DS B, OS for the whole batch and an elective → DS A and OS; in no section → OS; already in 2025's DS → OS alone; a course with a class for A and one for the whole batch → A's.
+- `toLeave(place, classes, seats)`: the classes their section put them in and no longer does. From A to B → DS A; to the batch of 2025, or to none → DS A and OS; one a person put them in → never.
 
 ## 11. Security, privacy and abuse
 
@@ -563,8 +592,8 @@ Row builders per kind, pure, numbers as numbers (marks 2 dp, percentages 2 dp), 
 
 - **Query budgets.** Structure lists: one `find` (25) and one `countDocuments`, each on a `workspaceId`-led index. Programme page: one `findOne` plus the tab's list. Setup state: 8 `countDocuments` on indexed fields, cached under the structure tag. Survey card for a student: one `findOne` on `surveys {workspaceId, offeringId}` and one `exists` on `surveyResponses {workspaceId, surveyId, studentId}`. Attainment job: one aggregation over a class's answers (≤ `MAX_ENROLLMENTS` 1,000, `lib/schemas/structure.ts:413-415`).
 - **In the worker.** Exports, the exam file, survey closing, attainment and internal marks. A request never builds a file (fixes `app/api/exports/internal-marks/route.ts`).
-- **Excel memory.** `write-excel-file` builds the workbook in memory. The 100,000-row cap is an assumption; T10 measures the worker's peak memory at 100,000 rows × 12 columns and lowers `EXPORT_LIMITS.rows` if it passes 1 GB, recording the figure in `PROGRESS.md`.
-- **Load.** The student course Overview gains two indexed reads. T17 reruns `tests/load/pages.js` at 300 requests a second, p95 under 800 ms (02 §15.2).
+- **Excel memory.** `write-excel-file` builds the workbook in memory. The 100,000-row cap is an assumption; T12 measures the worker's peak memory at 100,000 rows × 12 columns and lowers `EXPORT_LIMITS.rows` if it passes 1 GB, recording the figure in `PROGRESS.md`.
+- **Load.** The student course Overview gains two indexed reads. T13 reruns `tests/load/pages.js` at 300 requests a second, p95 under 800 ms (02 §15.2).
 - **Cost.** No new service. Survey answers: about 200 bytes each; 30,000 students × 6 classes = 180,000 a term ≈ 36 MB. Exports: say 100 files a day × 5 MB kept 7 days = 3.5 GB × $0.015 a GB-month (02 §15.1) ≈ $0.05 a month. Both are rounding errors against the database line of $189 a month at 100,000 learners (`video-live-and-hosting-cost.md` §6). Cost per learner stays $0.020 at 100,000.
 
 ## 13. Moving what exists
@@ -572,9 +601,10 @@ Row builders per kind, pure, numbers as numbers (marks 2 dp, percentages 2 dp), 
 Every deploy runs `scripts/sync-indexes.ts` before the new release is switched on (`infra/deploy.sh`), while the release before still serves. That script first calls `scripts/migrate-m24.ts`; a failure there stops the deploy, with the site as it was. Each part writes the new names beside the old ones and removes the old names of the part before, so the release before can come back. No dump is taken: the live data is a demonstration (the owner, 29 Dec 2026).
 
 1. **Part 1, batches are intakes** (T1, `moveIntakes`). `batches` are copied to `intakes` with the same ids, and `batchId` to `intakeId` on `offerings`, `memberships`, `gradeSheets`, `attainments` and `syncRuns`. It runs while the old unique index on classes stands, which the same step drops right after: left in place it would see every new class as one of no batch. From then on nothing is copied again, so a batch someone has taken off a person stays off. Each is named after its programme and its years (`intakeName`) where the programme says how long it takes.
-2. **Part 1, the minimum attendance** (T3, `keepLeastAttendance`, in the same one-time step). `attendanceMinPct` → `attendanceRule.minPct` with the value in effect (75 if never saved) for each workspace that has `structure`, so its flags stay; one made later starts with none. A class's own copy of the policy no longer holds a minimum: the workspace's counts for every class.
-3. **Part 2, marking policies** (T7). The stored `evaluation` and `grading` settings → one policy for every batch and programme, without least marks (E9); every class's copy → `policy`, beside `evaluation`; `internalMarks.parts` gain their component. Before anything is written, every credit class's internal marks are worked out with the new code and compared with the stored ones (parts, components, internal %, complete). One difference stops the deploy, and the log names the class.
-4. **Part 3, outcomes** (T10). `outcomeTitles` → `outcomes`: every old code that has a title or is mapped by a course of the programme, in code order, name = title (or the code), statement empty; no renumbering, so a programme that used PO12 keeps it (§3 Out).
+2. **Part 1, who came in with a section** (T4, `markSeats`, in the same one-time step). An enrolment that names no other way in, of a student of the class's own batch and section, gets the source `section`, so a change of section takes them along from then on. Everyone else in the class counts as added by a person.
+3. **Part 1, the minimum attendance** (T3, `keepLeastAttendance`, in the same one-time step). `attendanceMinPct` → `attendanceRule.minPct` with the value in effect (75 if never saved) for each workspace that has `structure`, so its flags stay; one made later starts with none. A class's own copy of the policy no longer holds a minimum: the workspace's counts for every class.
+4. **Part 2, marking policies** (T7). The stored `evaluation` and `grading` settings → one policy for every batch and programme, without least marks (E9); every class's copy → `policy`, beside `evaluation`; `internalMarks.parts` gain their component. Before anything is written, every credit class's internal marks are worked out with the new code and compared with the stored ones (parts, components, internal %, complete). One difference stops the deploy, and the log names the class.
+5. **Part 3, outcomes** (T10). `outcomeTitles` → `outcomes`: every old code that has a title or is mapped by a course of the programme, in code order, name = title (or the code), statement empty; no renumbering, so a programme that used PO12 keeps it (§3 Out).
 
 No redirects from `/admin/*`: those pages served only the staff of workspaces made since M19.
 
@@ -587,7 +617,7 @@ No redirects from `/admin/*`: those pages served only the staff of workspaces ma
 | T1 | The intake model `Batch` → `Intake`, and what exists moved | `lib/models/batch.ts` → `intake.ts`; every `batchId` that means the intake (models, schemas, jobs, DAL, actions, worker, tests); `scripts/migrate-m24.ts`, called by `scripts/sync-indexes.ts` | `batchId` is left only where it means a run (`scope.batchIds`, `can(…, { batchId })`, `givenTo.batchIds`); an old-shape workspace moves over, twice without harm | M24(rename) |
 | T2 | Structure from pasted lines | `lib/domain/setup.ts` (+ test), `lib/schemas/structure.ts`, `lib/data/structure.ts`, `app/(app)/structure/actions.ts`, `lib/models/{curriculum-entry,term}.ts` | §10.5; each paste is all or nothing, names every wrong line and is audited; two-department tests pass | M24(setup) |
 | T3 | People: the file, APAAR, slips by section, the minimum attendance | `lib/domain/{csv,people-file,student-id,attendance}.ts`, `app/(app)/people/actions.ts`, `lib/data/{people,members,student-ids,classroom,users}.ts`, `lib/schemas/{workspace,settings}.ts` | §10.2 and §10.6; the file updates who is here; duplicates refused; the audit masked; flags follow the setting | M24(people) |
-| T4 | The term's classes | `worker/jobs/classes.ts`, `lib/data/offerings.ts`, `app/(app)/classes/actions.ts`, `lib/queue.ts`, `lib/schemas/jobs.ts` | a job stopped halfway and run again seats nobody twice; a late student, a change of section, a class that keeps its student | M24(classes) |
+| T4 | The term's classes, their teachers, opening, closing and taking away, and who comes later | `lib/domain/{classes,setup}.ts` (+ tests), `lib/data/{classes,offerings}.ts`, `worker/jobs/classes.ts`, `app/(app)/classes/actions.ts` (moved from `app/(app)/admin/offerings/`), `app/(app)/people/actions.ts`, `lib/queue.ts`, `lib/schemas/{jobs,structure,store}.ts`, `scripts/migrate-m24.ts` | §10.8; a job stopped halfway and run again seats nobody twice; a late student, a change of section, a class that keeps its student | M24(classes) |
 | T5 | Mock-ups for the owner, then S1 to S6, S12, S18, S19 | `app/(app)/structure/**`, `app/(app)/classes/**`, `app/(app)/people/**`, Settings, Home; `app/(app)/admin/{page.tsx,departments,programs,terms,offerings}` deleted | built as drawn; UX check passes; journeys J1 and J8 | M24(ui-setup) |
 | **Part 2** | **Marks by its own rules** (UNI-02, UNI-09) | | | |
 | T6 | Marking policies and their arithmetic | `lib/models/marking-policy.ts`, `lib/domain/{evaluation,grades}.ts` (+ tests), `lib/schemas/marking.ts`, `lib/data/marking-policies.ts` | §10.1 with the five rule books as vectors; two policies in one term | M24(policy) |
@@ -621,13 +651,13 @@ No redirects from `/admin/*`: those pages served only the staff of workspaces ma
 **Integration (`tests/integration/`), each with the access cases of 03 §7.3:**
 
 - `structure-setup.test.ts`: each paste step creates, updates and leaves unchanged; a bad line saves nothing and returns every line error; a department-scoped `structure.manage` holder reads and changes their own programmes, finds none of another department's (404; a wrong line in a paste) and gets FORBIDDEN on schools, departments and terms; a school-scoped one keeps its departments; audit `structure.imported` and one entry a save.
-- `classes.test.ts`: refused until the policy is confirmed (with `evaluation` on), allowed without `evaluation`; a Head of department creates classes only in their department; students enrolled by section from memberships.
+- `classes.test.ts`: what a term would get, by semester; one class a section, one for the whole batch, an elective without students; a class made by hand meanwhile, two workers at once, a run stopped halfway, a class too full, one run a term at a time, a queue that refuses; a Head of department makes, staffs and opens only their department's, a Dean reads; a late student, a change of section, a class that keeps its student, one dropped, one added by hand, one suspended and back; the teachers' list with every wrong line; opening, closing and taking away. From Part 2 (T6): refused while no policy covers a batch, allowed without `evaluation`.
 - `marking-policy.test.ts`: save is `evaluation.manage` only, audited in one transaction; a new class copies it; an old class keeps its copy until **Use the current policy**; entered marks above a part's max fail; locked → LOCKED; `countsToward` must be a part key.
 - `outcomes.test.ts`: add up to 15 POs and 5 PSOs, remove only the last; course map columns are the union of codes; attainment ignores missing codes with a warning; AI suggestion and plan e-mail read programme outcomes.
 - `survey.test.ts`: only teachers open; only enrolled learners answer, once; CLOSED after the date; means hidden below 5; delayed close queues attainment; a changed date leaves the old job harmless.
 - `exports.test.ts`: each kind with each format; permission rechecked by the job and by `/api/files`; a Dean's export of another school's batch is FORBIDDEN; the APAAR column only for unscoped `members.manage`; > 100,000 rows fails with the message; the exam file writes `SyncRun`, `lastPushedAt`, `ce.exported`; the sweep deletes objects and records after 7 days.
 - `people-file.test.ts`: a file adds students with and without an e-mail and teachers, puts right who is here, saves nothing while a row is wrong and names them all, and changes nobody whom the person importing it could not change by hand; a section's slips open the workspace and are printed once; the APAAR id typed with spaces, refused when it is someone else's, in full for an Admin and the student, masked for Support and in the audit; People by batch and section.
-- `migrate-m24.test.ts`: T3.
+- `migrate-m24.test.ts`: §13, on a database the release before wrote, by the script a deploy runs; run twice.
 - **Two workspaces:** for every new DAL function and the export route, a member of workspace A gets nothing of workspace B with the same codes (02 §7.7).
 
 **End to end (`tests/e2e/university.spec.ts`, Playwright):** J1 setup from pasted lines to classes; J2 policy edit and a teacher's marks grid; J3 lock, exam file, bring back, publish, sheet in the side panel; J4 add a PSO and map it; J5 open survey, three students answer, close, Overall shows; J6 a Dean sees and cannot change; J7 an Excel export downloads; J8 APAAR masked for Support. `tests/e2e/ux.spec.ts` lists S1–S19's routes for the automated UX checks (04-UX §5.3).
@@ -641,7 +671,7 @@ No redirects from `/admin/*`: those pages served only the staff of workspaces ma
 - **AC-M24-03** `git grep -nE "OUTCOME_CODES|DEFAULT_OUTCOME_TITLES|COURSE_TYPES|PART_LABEL|CRITERION_LABEL|Examination Policy"` finds nothing in `lib`, `app`, `components`, `worker`, `scripts`.
 - **AC-M24-04** A new programme with `outcomes` on has PO1–PO11 with the §10.4 statements; one with "No outcomes" has none; a sixteenth PO and a sixth PSO are refused.
 - **AC-M24-05** Vectors E1–E9 and A1–A7 pass (`npm run check`).
-- **AC-M24-06** The migration of a workspace in the old shape leaves every internal mark, internal %, grade sheet and attainment value equal (T3 test); a doctored difference stops it.
+- **AC-M24-06** The migration of a workspace in the old shape leaves every internal mark, internal %, grade sheet and attainment value equal (T7 test); a doctored difference stops it.
 - **AC-M24-07** A changed marking policy affects new classes only, until **Use the current policy** on a class; that change is audited.
 - **AC-M24-08** Locked marks cannot be entered or recomputed; unlocking needs a reason of 10 characters or more and writes `marks.unlocked`.
 - **AC-M24-09** Reports › Attainment shows Direct, Indirect and Overall per outcome; Overall = 80 % × Direct + 20 % × Indirect by default and follows the setting; without answers it shows "Direct only".
@@ -676,18 +706,18 @@ No redirects from `/admin/*`: those pages served only the staff of workspaces ma
 
 | Risk | Mitigation |
 |---|---|
-| The migration changes a mark | Equality check before writing (T3); a dump before release; idempotent script |
+| The migration changes a mark | Every class's marks compared before anything is written (T7); one difference stops the deploy (§13) |
 | The Batch → Intake rename breaks a query or an index | One commit of names only (T1); integration suite; `npm run db:indexes` in the release steps |
-| The NBA wording in §10.4 differs from NBA's own file | T5's first step compares with the primary source; outcomes are editable per programme |
+| The NBA wording in §10.4 differs from NBA's own file | Compared word for word with a college's copy (§14, T10), as NBA's own site refuses our requests; outcomes are editable per programme |
 | The 80/20 rule describes the pre-2025 format | It is a setting; §19 Q5 |
-| Excel export runs the worker out of memory | Row cap, measured in T10; CSV for larger files |
+| Excel export runs the worker out of memory | Row cap, measured in T12; CSV for larger files |
 | A scope mistake shows another department's marks | Scope in every query; two-department integration cases; isolation suite |
 | Survey means reveal a person in a small class | Means hidden below 5 answers |
 | "Batch" means two things on a University screen with M23's `batches` module on | §19 Q1 |
 | The default marking policy is used without a look | Classes are refused until it is confirmed (with `evaluation` on) |
 | The editor or map modal does not fit a laptop | 20-column cap (§5.2); a part per row; the UX check fails the build if a modal scrolls |
 | APAAR format changes or gains a check digit | Validation in one pure function; §19 Q8 |
-| The student app reads `rubrics` from the marks route and breaks | Fields kept where possible; the change recorded for the app (T4, §19 Q21) |
+| The student app reads `rubrics` from the marks route and breaks | Fields kept where possible; the change recorded for the app (T8, §19 Q21) |
 
 ## 19. Open questions
 

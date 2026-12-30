@@ -1,6 +1,7 @@
 import { intakeName } from '@/lib/domain/setup';
 import { log } from '@/lib/log';
 import { Attainment } from '@/lib/models/attainment';
+import { Enrollment } from '@/lib/models/enrollment';
 import { GradeSheet } from '@/lib/models/grade-sheet';
 import { Intake } from '@/lib/models/intake';
 import { Membership } from '@/lib/models/membership';
@@ -26,6 +27,7 @@ export async function moveToM24(): Promise<void> {
   const indexes = await Offering.collection.indexes();
   if (!indexes.some(({ name }) => name && OLD_CLASS_INDEXES.includes(name))) return;
   await moveIntakes();
+  await markSeats();
   await keepLeastAttendance();
 }
 
@@ -55,6 +57,25 @@ async function moveIntakes(): Promise<void> {
     );
     log.info('batchId copied to intakeId', { collection: collection.collectionName, records: modifiedCount });
   }
+}
+
+// Whoever is in a class of their own batch and section came in with it, as far as the release before can say: from now on
+// a change of section takes them along (UNI-10). Anyone else there was added by a person, and stays.
+async function markSeats(): Promise<void> {
+  const classes = await Offering.collection
+    .find({ intakeId: { $type: 'objectId' } }, { projection: { workspaceId: 1, intakeId: 1, section: 1 } })
+    .toArray();
+  let seats = 0;
+  for (const { _id, workspaceId, intakeId, section } of classes) {
+    const place = { workspaceId, intakeId, ...(section && { section }) };
+    const students = await Membership.collection.distinct('userId', place);
+    const { modifiedCount } = await Enrollment.collection.updateMany(
+      { offeringId: _id, studentId: { $in: students }, source: { $in: ['copy', null] } },
+      { $set: { source: 'section' } },
+    );
+    seats += modifiedCount;
+  }
+  log.info('enrolments of a section marked', { classes: classes.length, enrolments: seats });
 }
 
 // The least attendance was a part of the marking policy, 75 % unless changed; it is a setting of its own, and none unless
