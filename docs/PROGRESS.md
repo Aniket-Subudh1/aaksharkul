@@ -5886,3 +5886,21 @@ The mock-ups of Part 1 (93 boards at laptop, tablet and phone size) were shown t
 
 - Browser, on a local build and database: `ux`, every screen of 16 people, with its four exceptions gone → 17 pass; `assessments`, `bank`, `content`, `projects`, `home`, `store` → 20 pass.
 - `npm test` → 2,043 pass. Types and lint clean.
+
+### 2026-12-31 · M20b(tests), seven checks that held nothing · Claude Code
+
+In Vitest 5.0.4 a bare regular expression inside `toMatchObject` passes whatever the value is. Seven checks of what a student or a teacher is told were written so; they are `expect.stringMatching(…)` now, and each held.
+
+**Created** — nothing.
+
+**Changed** — `tests/integration/sittings.test.ts` (5), `tests/integration/tests.test.ts` (2).
+
+**Not done** — nothing left out: no other bare regular expression is left in a `toMatchObject` or `toEqual` of the tests.
+
+**Assumptions** — none.
+
+**Open questions** — none.
+
+**Verification**
+
+- The two files → 57 pass.

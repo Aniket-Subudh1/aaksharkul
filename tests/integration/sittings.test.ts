@@ -528,7 +528,10 @@ describe('the ticket to a sitting', () => {
     await signInAs(student);
     const closed = { givenTo: { everyone: true, groupIds: [] }, closesAt: soon(-1) };
     await Assessment.updateOne({ _id: aid }, { $set: closed });
-    expect(await sittingTicket({ assessmentId: aid })).toMatchObject({ code: 'CLOSED', message: /^This closed on/ });
+    expect(await sittingTicket({ assessmentId: aid })).toMatchObject({
+      code: 'CLOSED',
+      message: expect.stringMatching(/^This closed on/),
+    });
     // Someone with extra minutes may still be writing then, and may have to go on with another device.
     const extraTime = [{ userId: student._id, minutes: 20 }];
     await Assessment.updateOne({ _id: aid }, { $set: { extraTime } });
@@ -1050,7 +1053,7 @@ describe('a test whose hand-ins are awaited', () => {
     await signInAs(teacher);
     expect(await publishResults({ assessmentId: aid })).toMatchObject({
       code: 'CONFLICT',
-      message: /^1 student is still taking it, or their answers are on their way/,
+      message: expect.stringMatching(/^1 student is still taking it, or their answers are on their way/),
     });
     const statusOf = async (id: string) => (await Assessment.findById(id).lean())?.status;
     const worker = startComputeWorker(env().REDIS_URL);
@@ -1087,7 +1090,7 @@ describe('a test someone has begun at the edge', () => {
     await signInAs(teacher);
     const turned = () => reorderItems({ assessmentId: aid, 'ids[]': ids.toReversed() });
     const fix = { assessmentId: aid, itemId: ids[0], kind: 'full', reason: 'Two answers were right' } as const;
-    expect(await correctItem(fix)).toMatchObject({ message: /^Nobody has taken this test yet/ });
+    expect(await correctItem(fix)).toMatchObject({ message: expect.stringMatching(/^Nobody has taken this test yet/) });
 
     counts.set(aid, { started: 1, answering: 1, handedIn: 0 });
     expect(await turned()).toMatchObject({
@@ -1286,7 +1289,9 @@ describe('a teacher, while a test runs at the edge', () => {
     const early = await standalone([choice('One')], { opensAt: soon(10), closesAt: soon(60) });
     await packPaper({ assessmentId: early.aid });
     await signInAs(early.teacher);
-    expect(await endTest({ assessmentId: early.aid })).toMatchObject({ message: /has not opened yet/ });
+    expect(await endTest({ assessmentId: early.aid })).toMatchObject({
+      message: expect.stringMatching(/has not opened yet/),
+    });
 
     const course = await makeCourse();
     const faculty = await makeUser({ presets: ['teacher'] });
@@ -1302,7 +1307,9 @@ describe('a teacher, while a test runs at the edge', () => {
     });
     await packPaper({ assessmentId: String(quiz._id) });
     await signInAs(faculty);
-    expect(await endTest({ assessmentId: String(quiz._id) })).toMatchObject({ message: /stays open/ });
+    expect(await endTest({ assessmentId: String(quiz._id) })).toMatchObject({
+      message: expect.stringMatching(/stays open/),
+    });
     expect((await read(String(quiz._id))).endedAt ?? null).toBeNull();
     expect((await getMonitor(String(quiz._id), 1)).edge).toMatchObject({ canEnd: false });
   });

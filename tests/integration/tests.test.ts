@@ -267,7 +267,10 @@ describe('share links (TP-01)', () => {
       data: undefined,
     });
     await signInAs(second);
-    expect(await openLink({ token: open.token })).toMatchObject({ code: 'CLOSED', message: /turned off/ });
+    expect(await openLink({ token: open.token })).toMatchObject({
+      code: 'CLOSED',
+      message: expect.stringMatching(/turned off/),
+    });
     expect(await getLinkLanding(open.token, undefined)).toMatchObject({ state: 'off' });
 
     await signInAs(owner);
@@ -317,7 +320,7 @@ describe('share links (TP-01)', () => {
     await signInAs(owner);
     expect(
       await inviteToTest({ assessmentId: aid, linkId: String(shared._id), emails: `${to[0]}, riya@gmail.com` }),
-    ).toMatchObject({ code: 'VALIDATION', message: /riya@gmail.com/ });
+    ).toMatchObject({ code: 'VALIDATION', message: expect.stringMatching(/riya@gmail.com/) });
     expect(await inviteToTest({ assessmentId: aid, linkId: String(shared._id), emails: to.join('\n') })).toEqual({
       ok: true,
       data: { sent: 2 },
