@@ -43,7 +43,7 @@ export function page<T>(items: T[], pageNo: number, pageSize: number, total: num
 
 // M20c: where a test at the edge is taken by someone whose app cannot yet.
 export const inBrowser = ({ workspace }: Viewer, path: string) =>
-  `Take this test in your browser${workspace ? `: ${workspaceUrl(workspace.slug, path)}` : '.'}`;
+  `Take this test in your browser${workspace ? `: ${workspaceUrl(workspace, path)}` : '.'}`;
 
 // A class's or meeting's row as the app's `SessionRow`.
 export const sessionRowOf = (row: LiveSessionRow) => ({

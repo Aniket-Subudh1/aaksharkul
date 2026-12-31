@@ -121,7 +121,7 @@ export async function askMove(
       session,
     );
   });
-  const link = workspaceUrl(school.slug, `/move?token=${encodeURIComponent(token)}`);
+  const link = workspaceUrl(school, `/move?token=${encodeURIComponent(token)}`);
   await mailQueue().add('send', moveEmail({ to: email, name: member.name, school, link }), {
     jobId: `mail-move-${String(member._id)}-${Date.now()}`,
     ...CODE_FIRST,
@@ -233,7 +233,7 @@ export async function confirmMove(school: School, token: string): Promise<{ late
       throw refuse('This e-mail was used meanwhile. Open the link again.');
     }
     if (simple && member.email) {
-      const link = workspaceUrl(school.slug, '/login');
+      const link = workspaceUrl(school, '/login');
       await mailQueue().add(
         'send',
         emailChangedEmail({ to: member.email, name: member.name, newEmail: email, school, link }),

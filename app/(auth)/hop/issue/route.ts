@@ -42,5 +42,6 @@ export async function GET(request: Request): Promise<Response> {
     state: state.data,
     next: next.success ? next.data : '/home',
   });
-  return Response.redirect(workspaceUrl(to, `/hop/finish?token=${encodeURIComponent(token)}`), 303);
+  const there = (await schoolOf(to)) ?? { slug: to };
+  return Response.redirect(workspaceUrl(there, `/hop/finish?token=${encodeURIComponent(token)}`), 303);
 }

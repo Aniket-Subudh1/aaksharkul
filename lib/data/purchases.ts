@@ -158,7 +158,7 @@ export async function getMyPurchase(
   return withWorkspace(found.workspaceId, async () => {
     const [order, workspace] = await Promise.all([
       Order.findById(found.id).lean(),
-      Workspace.findById(found.workspaceId, { name: 1, slug: 1 }).lean(),
+      Workspace.findById(found.workspaceId, { name: 1, slug: 1, domain: 1 }).lean(),
     ]);
     const status = order && SHOWN[order.status];
     if (!order || !workspace || !status) return null;
@@ -182,7 +182,7 @@ export async function getMyPurchase(
       status,
       item: order.item,
       opens: workspaceUrl(
-        workspace.slug,
+        workspace,
         opensAt({
           item: order.item,
           itemId: String(order.itemId),

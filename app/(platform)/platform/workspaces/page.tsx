@@ -199,7 +199,7 @@ function Aside({ w, at }: { w: WorkspaceDetail; at: ((step: Step) => string) | n
         <DialogTitle className="text-[1.875rem] leading-[1.08] font-semibold tracking-[-0.04em] text-balance">
           {w.name}
         </DialogTitle>
-        <p className="text-welcome-ink text-sm">{new URL(workspaceUrl(w.slug, '/')).host}</p>
+        <p className="text-welcome-ink text-sm">{new URL(workspaceUrl(w, '/')).host}</p>
         <p className="text-welcome-ink text-sm">
           {KIND_NAME[w.kind]} · since {formatDate(w.createdAt)}
         </p>

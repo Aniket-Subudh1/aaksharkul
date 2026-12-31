@@ -12,5 +12,5 @@ export async function GET(_request: Request, context: RouteContext<'/explore/go/
   if (!to) return Response.redirect(new URL('/explore', env().APP_URL), 302);
   const page = `/c/${to.page}?m=${encodeURIComponent(await sealArrival(to.workspaceId, Date.now()))}`;
   const path = (await getViewer()) ? `/hop?next=${encodeURIComponent(page)}` : page;
-  return Response.redirect(workspaceUrl(to.workspace, path), 302);
+  return Response.redirect(workspaceUrl({ slug: to.workspace, domain: to.domain }, path), 302);
 }

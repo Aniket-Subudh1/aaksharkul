@@ -106,7 +106,7 @@ export async function getSellingTab(ref: { item: SaleItem; id: string }): Promis
           .limit(50)
           .lean()
       : [],
-    Workspace.findById(await workspaceInScope(), { slug: 1, name: 1, teacherTerms: 1 }).lean(),
+    Workspace.findById(await workspaceInScope(), { slug: 1, name: 1, teacherTerms: 1, domain: 1 }).lean(),
     getStoreState(),
     getPlatformSetting('policies'),
     getPlatformSetting('fees'),
@@ -138,7 +138,7 @@ export async function getSellingTab(ref: { item: SaleItem; id: string }): Promis
         }
       : null,
     slug,
-    link: workspaceUrl(workspace.slug, `/c/${slug}`),
+    link: workspaceUrl(workspace, `/c/${slug}`),
     previews: previews.map((lesson) => ({
       id: String(lesson._id),
       title: lesson.title,

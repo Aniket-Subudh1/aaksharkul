@@ -119,8 +119,8 @@ describe('changing the address', () => {
     expect(await changeAddress(form({ slug: fresh }))).toEqual({ ok: true, data: undefined });
     const now = new Date();
     expect((await Workspace.findById(TEST_WORKSPACE_ID).lean())?.slug).toBe(fresh);
-    expect(await movedTo(slug, now)).toBe(fresh);
-    expect(await movedTo(slug, new Date(now.getTime() + 89 * DAY))).toBe(fresh);
+    expect(await movedTo(slug, now)).toEqual({ slug: fresh, domain: null });
+    expect(await movedTo(slug, new Date(now.getTime() + 89 * DAY))).toEqual({ slug: fresh, domain: null });
     expect(await movedTo(slug, new Date(now.getTime() + 91 * DAY))).toBeNull();
     expect(await addressTaken(slug, now)).toBe(true);
     expect(await addressTaken(slug, new Date(now.getTime() + 91 * DAY))).toBe(false);

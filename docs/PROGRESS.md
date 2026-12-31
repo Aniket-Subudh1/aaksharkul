@@ -6556,3 +6556,37 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 
 - `npm test` → 2,294 pass (with T7 to T9), the vectors of the milestone's §10.1 to §10.4 and §10.7 among them.
 - The three questions the look asks of a resolver, tried by hand on well-known names: a name with a CNAME, a domain's main name, a name nobody has.
+
+### 2027-01-01 · M25/T7 and T9, a workspace opens on its own domain, under its own name · Claude Code
+
+**Created** — nothing.
+
+**Changed**
+
+- **The host.** `lib/domain/hosts.ts`: a name of somebody else's is `own`. `lib/auth/host.ts`: `ownHost` (kept), `requestHost` turns a served own domain into the address it is, `slugAt`, `hereUrl`, `leadsToAddress`, `domainKnown`. `proxy.ts` treats such a name as an address, still without a database. `app/api/address/known`: a certificate may be fetched from the moment a domain's record was seen right.
+- **Links.** `workspaceUrl` takes the workspace as a link names it, `{ slug, domain }`, in place of its address's name. About sixty places follow, and every read that feeds one carries `domain`: the viewer's workspace, `schoolOf`, a job's school, a join link's and a test link's landing, the marketplace's link, the checkout, My learning.
+- **The leads.** At the address of a workspace with a connected domain, the public pages, the checkout, the sign-in and the start of a hop lead to the same page on the domain; a domain that is not served leads to the address.
+- **The public pages** are found by a domain as by an address (`getWorkspaceStore`, `getCoursePage`, `getSitemap`, `getCheckout`).
+- `app/api/beacon`: refused when it says where it comes from and that is not this very host.
+- **T9, with it, as the two share their files:** a workspace with the add-on shows under its own name alone (`ownName`). No "Powered by Aaksharkul" at the foot of its menu, its sign-in, its join page and its public pages, and none in its e-mails, which end with its name. Its own page says "Welcome to" where it said "On Aaksharkul". The seller's line and the legal links stay.
+- `lib/tenancy.test.ts`, `tests/integration/workspace-brand.test.ts`.
+
+**Not done**
+
+- Someone already signed in at the address stays there until they sign in again: no page of the app knows its own path, and `proxy.ts` reads no database.
+- A lead from a page is the kind a page can give once its answer has begun. Whether a browser gets a 308 on the wire or is sent on by the page was not looked at on a build yet (T11).
+- Other words of ours on a student's pages ("from Aaksharkul" on Meetings, "Issued by Aaksharkul" on a certificate's check): T11 walks every screen a student of such a workspace reaches, and fails on our name.
+- A domain's main name, as before.
+
+**Assumptions**
+
+- A page a search engine or a browser asks at the address leads to the domain by the page's own redirect, as an address changed within 90 days does since M20.
+- Reporting a page still names us: whoever reports writes to the platform, as the law asks.
+
+**Open questions** — none.
+
+**Verification**
+
+- `npm test` → 2,294 pass. Types clean; lint without an error.
+- `npm run test:integration`, whole, in six parts → 1,573 pass (with T8).
+- Not run: a browser. A build and the browser suites of the sign-in, the store and the hop come with T11.

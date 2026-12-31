@@ -135,8 +135,8 @@ export async function listMySchools(): Promise<{ schools: SchoolCard[]; onlyStud
         slug: w.slug,
         name: w.name,
         kind: w.kind,
-        host: new URL(workspaceUrl(w.slug, '/')).host,
-        href: workspaceUrl(w.slug, '/hop'),
+        host: new URL(workspaceUrl(w, '/')).host,
+        href: workspaceUrl(w, '/hop'),
         courses: w.courses ? (courses?.titles ?? []) : null,
         more: Math.max(0, (courses?.count ?? 0) - 3),
       };

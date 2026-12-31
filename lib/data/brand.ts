@@ -18,7 +18,8 @@ export type BrandSection = Brand & {
   previous: { address: string; until: Date } | null;
 };
 
-const hostOf = (slug: string) => new URL(workspaceUrl(slug, '/')).host;
+// The free address, whatever else the workspace is reached by.
+const hostOf = (slug: string) => new URL(workspaceUrl({ slug }, '/')).host;
 
 export async function getBrand(): Promise<BrandSection> {
   await requireViewer('workspace.settings');
@@ -52,7 +53,7 @@ export async function logoUrlHere(): Promise<string> {
   const workspace = place?.kind.at === 'address' ? await activeWorkspaceAt(place.kind.slug) : null;
   if (!workspace) return String(new URL('/icon.png', env().APP_URL));
   if (workspace.brand?.logoKey) return presignDownload(workspace.brand.logoKey, 'logo');
-  return workspaceUrl(workspace.slug, `/art/tile-${workspace.kind}.webp`);
+  return workspaceUrl(workspace, `/art/tile-${workspace.kind}.webp`);
 }
 
 // M20 (§4.8): where a member of the workspace asks for help: its e-mail for questions, else the Owner's, and its

@@ -20,7 +20,7 @@ const GRID = 'bg-card grid min-h-dvh max-lg:grid-rows-[auto_1fr] lg:grid-cols-[5
 // Signing up, signing in and choosing a password (design of 17 Dec 2026): the school on the left, the form on the right.
 // On a phone the school is a strip above the form, short enough to keep the form's button in view. It fills the screen:
 // the auth layout gives way to `data-wide`. T7b: at a workspace's address (`school`), its building with its name on the
-// board, its name in place of ours, and "Powered by Aaksharkul" at the foot.
+// board, its name in place of ours, and "Powered by Aaksharkul" at the foot, unless it shows under its own name alone.
 export function AuthScreen({
   school = null,
   art = <SchoolArt scene={school?.kind ?? 'individual'} name={school?.name ?? BRAND.product} {...AUTH_ART} />,
@@ -30,7 +30,7 @@ export function AuthScreen({
   credit,
   children,
 }: {
-  school?: { name: string; kind: WorkspaceKind; logo?: string | null } | null;
+  school?: { name: string; kind: WorkspaceKind; logo?: string | null; ownName?: boolean } | null;
   art?: ReactNode;
   words: [string, string];
   strip?: string;
@@ -67,9 +67,11 @@ export function AuthScreen({
           <div className="grid flex-1 content-start gap-6 pt-6 lg:content-center lg:gap-7 lg:pt-0">{children}</div>
         </div>
         {school ? (
-          <p className="mt-6 text-center">
-            <PoweredBy />
-          </p>
+          !school.ownName && (
+            <p className="mt-6 text-center">
+              <PoweredBy />
+            </p>
+          )
         ) : (
           <p className="text-muted-foreground mt-6 text-center text-xs">
             © {BRAND.legal}

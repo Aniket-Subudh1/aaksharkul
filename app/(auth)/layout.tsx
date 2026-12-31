@@ -52,7 +52,9 @@ async function Whose() {
 
 async function Foot() {
   await connection();
-  if (await hostSchool()) return <PoweredBy />;
+  const place = await hostSchool();
+  // M25 (SIT-06): a workspace with the add-on shows under its own name alone.
+  if (place) return place.school.ownName ? null : <PoweredBy />;
   return (
     <>
       © {BRAND.legal} · Page icons adapted from{' '}

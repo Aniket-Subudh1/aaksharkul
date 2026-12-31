@@ -1,7 +1,6 @@
 import { cookies } from 'next/headers';
-import { workspaceUrl } from '@/lib/auth/address';
 import { hopCookie, openHop, spendHop } from '@/lib/auth/hop';
-import { requestHost, schoolOf } from '@/lib/auth/host';
+import { hereUrl, requestHost, schoolOf } from '@/lib/auth/host';
 import { joinForSale } from '@/lib/auth/learner-sign-in';
 import { sameSecret } from '@/lib/auth/otp';
 import { loadViewer, signInAt } from '@/lib/auth/session';
@@ -24,7 +23,7 @@ export async function GET(request: Request): Promise<Response> {
   const school = mine ? await schoolOf(slug) : null;
   if (mine && school) await joinForSale(school.id, hop.uid, hop.next);
   const ok = mine && (await loadViewer(hop.uid, hop.sv, { slug })) !== null && (await spendHop(hop.jti));
-  if (!ok) return Response.redirect(workspaceUrl(slug, '/login'), 303);
+  if (!ok) return Response.redirect(hereUrl(place, '/login'), 303);
   await signInAt({ id: hop.uid, sessionVersion: hop.sv }, { host: place.host, shared: false });
-  return Response.redirect(workspaceUrl(slug, hop.next), 303);
+  return Response.redirect(hereUrl(place, hop.next), 303);
 }

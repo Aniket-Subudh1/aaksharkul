@@ -107,8 +107,8 @@ export const deleteLink = action({ input: LinkRef, can: 'member' }, async (input
 export const inviteToTest = action({ input: InviteToTest, can: 'member' }, async (input, viewer) => {
   await requireManage(viewer, input.assessmentId);
   await limit('test-invite', viewer.id, 20, DAY);
-  const slug = viewer.workspace?.slug;
-  if (!slug) throw new AppError('NOT_FOUND', 'Link not found.');
+  const place = viewer.workspace;
+  if (!place) throw new AppError('NOT_FOUND', 'Link not found.');
   await db();
   const [link, test] = await Promise.all([
     TestLink.findOne({ _id: input.linkId, assessmentId: input.assessmentId }).lean(),
@@ -135,7 +135,7 @@ export const inviteToTest = action({ input: InviteToTest, can: 'member' }, async
         from: viewer.name,
         opensAt: test.opensAt,
         closesAt: test.closesAt,
-        link: linkUrl(slug, link.token),
+        link: linkUrl(place, link.token),
       }),
       opts: { jobId: `mail-test-invite-${String(link._id)}-${Buffer.from(to).toString('base64url')}-${day}` },
     })),

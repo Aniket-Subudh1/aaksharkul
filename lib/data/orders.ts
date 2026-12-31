@@ -291,7 +291,7 @@ export async function fulfilOrder(orderId: string, now: Date): Promise<Fulfilmen
     const path = opensAt({ item: order.item, itemId: String(order.itemId), offeringId });
     const title = `${order.buyer.name} gave you ${order.title}`;
     await notify([learnerId], { kind: order.item === 'course' ? 'course.enrolled' : 'test.given', title, href: path });
-    const workspace = await Workspace.findById(await workspaceInScope(), { name: 1, slug: 1 }).lean();
+    const workspace = await Workspace.findById(await workspaceInScope(), { name: 1, slug: 1, domain: 1 }).lean();
     if (learner.email && workspace) {
       await mailQueue().add(
         'send',
@@ -301,7 +301,7 @@ export async function fulfilOrder(orderId: string, now: Date): Promise<Fulfilmen
           giver: order.buyer.name,
           title: order.title,
           school: workspace.name,
-          link: workspaceUrl(workspace.slug, path),
+          link: workspaceUrl(workspace, path),
         }),
         { jobId: `mail-gift-${orderId}` },
       );

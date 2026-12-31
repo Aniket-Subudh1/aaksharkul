@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { requestHost } from '@/lib/auth/host';
 import { viewerHas } from '@/lib/auth/modules';
 import { getViewer, inViewerWorkspace, type Viewer } from '@/lib/auth/session';
 import { addEngagement } from '@/lib/data/engagement';
@@ -6,6 +7,7 @@ import { settleCompletion } from '@/lib/data/completion';
 import { getSettings } from '@/lib/data/settings';
 import { db, isDuplicateKey } from '@/lib/db';
 import { videoDone } from '@/lib/domain/completion';
+import { normalizeHost } from '@/lib/domain/hosts';
 import { openOn } from '@/lib/domain/membership';
 import { acceptFocusBeacon, acceptVideoBeacon, mergeRanges, type Range } from '@/lib/domain/ranges';
 import { AppError } from '@/lib/errors';
@@ -155,6 +157,14 @@ async function live(viewer: Viewer, beacon: Extract<Parsed, { kind: 'live' }>): 
 }
 
 export async function POST(request: Request): Promise<Response> {
+  // M25 (SIT-03): on a workspace's own domain a browser sends the session's cookie from any page under that domain, a
+  // sister site of the school's too. So a beacon that says where it comes from must come from this very host; the
+  // student app says nothing of it.
+  const origin = request.headers.get('origin');
+  if (origin !== null) {
+    const from = URL.canParse(origin) ? normalizeHost(new URL(origin).host) : null;
+    if (from === null || from !== (await requestHost())?.host) return new Response(null, { status: 403 });
+  }
   const viewer = await getViewer();
   if (!viewer) return new Response(null, { status: 401 });
   // M19: a beacon counts towards a course of the viewer's workspace; without one there is nothing to count.

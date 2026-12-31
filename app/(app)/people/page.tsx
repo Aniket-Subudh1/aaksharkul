@@ -145,7 +145,7 @@ export default async function PeoplePage({ searchParams }: PageProps<'/people'>)
         {setup && <SetupLine done={setup} />}
         {viewer.workspace && (
           <SignInLine
-            address={workspaceUrl(viewer.workspace.slug, '/')}
+            address={workspaceUrl(viewer.workspace, '/')}
             joining={joining}
             canEdit={viewer.permissions.has('workspace.settings')}
           />

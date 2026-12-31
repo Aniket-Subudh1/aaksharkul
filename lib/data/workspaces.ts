@@ -144,6 +144,8 @@ export async function getWorkspaceName(slug: string): Promise<string | null> {
 export type MyWorkspace = {
   id: string;
   slug: string;
+  // M25: its own domain while one is connected.
+  domain: string | null;
   name: string;
   kind: WorkspaceKind;
   roles: string[];
@@ -172,7 +174,7 @@ export const workspacesOf = cache(async (userId: string): Promise<MyWorkspace[]>
     const [spaces, roles] = await Promise.all([
       Workspace.find(
         { _id: { $in: memberships.map((m) => m.workspaceId) }, status: 'active' },
-        { slug: 1, name: 1, kind: 1, modules: 1 },
+        { slug: 1, name: 1, kind: 1, modules: 1, domain: 1 },
       ).lean(),
       Role.find({ _id: { $in: memberships.flatMap((m) => m.roleIds) } }, { preset: 1, name: 1 }).lean(),
     ]);
@@ -185,6 +187,7 @@ export const workspacesOf = cache(async (userId: string): Promise<MyWorkspace[]>
       return {
         id: String(space._id),
         slug: space.slug,
+        domain: space.domain ?? null,
         name: space.name,
         kind: space.kind,
         roles: roleIds.flatMap((id) => roleOf.get(id)?.name ?? []),

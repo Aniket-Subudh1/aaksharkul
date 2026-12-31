@@ -25,13 +25,21 @@ const SIGN_OFF = `\n\n—\n${BRAND.product} · ${BRAND.legal}\n`;
 
 // The workspace an e-mail to its students comes from (M19 T7b): its name and its kind's building at the top. M20
 // (SMP-11): its own logo in place of the building, and where to ask at the foot, once it has set them.
-export type School = { name: string; kind: WorkspaceKind; logo?: string | null; contact?: string | null };
+// M25 (SIT-06): `ownName` is a workspace with the own-domain add-on: nothing it sends names us.
+export type School = {
+  name: string;
+  kind: WorkspaceKind;
+  logo?: string | null;
+  contact?: string | null;
+  ownName?: boolean;
+};
 
 // `logoHref` is the logo's lasting address (the workspace's own address leads to the picture), used only when it has one.
 export function schoolLook(
   workspace: {
     name: string;
     kind: WorkspaceKind;
+    modules?: readonly string[];
     brand?: { logoKey?: string | null; email?: string | null; whatsapp?: string | null } | null;
   },
   logoHref: string,
@@ -43,6 +51,7 @@ export function schoolLook(
     kind: workspace.kind,
     logo: brand?.logoKey ? logoHref : null,
     contact: ways.length > 0 ? ways.join(' · ') : null,
+    ownName: workspace.modules?.includes('site') ?? false,
   };
 }
 
@@ -87,13 +96,19 @@ function layout(mail: {
       ? `<a href="${escapeHtml(stop)}" style="color:#606060;text-decoration:underline">${escapeHtml(stopLabel(school))}</a><br>`
       : '') +
     (school?.contact ? `Questions? ${escapeHtml(school.contact)}<br>` : '') +
-    (school ? `Powered by ${BRAND.product} · ${BRAND.legal}` : `${BRAND.legal}<br>Sent by ${BRAND.product}`) +
+    (school
+      ? school.ownName
+        ? ''
+        : `Powered by ${BRAND.product} · ${BRAND.legal}`
+      : `${BRAND.legal}<br>Sent by ${BRAND.product}`) +
     '</td></tr>' +
     '</table></td></tr></table></body></html>'
   );
 }
 
 const stopLabel = (school: School) => `Stop reminder e-mails from ${school.name}`;
+// How a plain-text e-mail of a workspace ends.
+const signedBy = (school: School) => `\n\n—\n${school.name}${school.ownName ? '' : ` · Powered by ${BRAND.product}`}\n`;
 const origin = (href: string) => new URL(href).origin;
 const paragraph = (text: string, style = '') => `<p style="margin:0 0 14px;${style}">${escapeHtml(text)}</p>`;
 const note = (text: string) => paragraph(text, `font-size:13px;${MUTED}`);
@@ -343,7 +358,7 @@ export function moveEmail(mail: Recipient & { school: School }): MailSend {
     to: mail.to,
     fromName: name,
     subject: subjectOf(`Use this e-mail at ${name}?`),
-    text: `Hello ${mail.name},\n\n${asks}\n\nUse this e-mail: ${mail.link}\n\nThe link works for 7 days. ${unasked}\n\n—\n${name} · Powered by ${BRAND.product}\n`,
+    text: `Hello ${mail.name},\n\n${asks}\n\nUse this e-mail: ${mail.link}\n\nThe link works for 7 days. ${unasked}${signedBy(mail.school)}`,
     html: layout({
       origin: origin(mail.link),
       preview: 'Confirm that this is your e-mail. The link works for 7 days.',
@@ -372,7 +387,7 @@ export function recordsMovedEmail(mail: Recipient & { school: School; movedTo: s
     subject: subjectOf(
       mail.movedTo ? `You were moved to another e-mail at ${name}` : `Your records at ${name} are here`,
     ),
-    text: `Hello ${mail.name},\n\n${said}\n\nSign in: ${mail.link}\n\n${unasked}\n\n—\n${name} · Powered by ${BRAND.product}\n`,
+    text: `Hello ${mail.name},\n\n${said}\n\nSign in: ${mail.link}\n\n${unasked}${signedBy(mail.school)}`,
     html: layout({
       origin: origin(mail.link),
       preview: said,
@@ -470,7 +485,7 @@ export function learnerCodeEmail(mail: { to: string; code: string; school: Schoo
     text:
       `Hello,\n\nYour code to sign in to ${name} is:\n\n    ${mail.code}\n\n` +
       `Type it on the sign-in page. It works for 10 minutes.\n\nBack to sign-in: ${mail.link}\n\n` +
-      `If you didn't ask for it, ignore this e-mail: nobody can sign in without the code.\n\n—\n${name} · Powered by ${BRAND.product}\n`,
+      `If you didn't ask for it, ignore this e-mail: nobody can sign in without the code.${signedBy(mail.school)}`,
     html: layout({
       origin: origin(mail.link),
       preview: `Your code is ${mail.code}. It works for 10 minutes.`,
@@ -498,7 +513,7 @@ export function studentInvitationEmail(mail: Recipient & { school: School; invit
     to: mail.to,
     fromName: name,
     subject: subjectOf(`You were added to ${name}`),
-    text: `Hello ${mail.name},\n\n${added}. ${how}\n\nSign in: ${mail.link}\n\n—\n${name} · Powered by ${BRAND.product}\n`,
+    text: `Hello ${mail.name},\n\n${added}. ${how}\n\nSign in: ${mail.link}${signedBy(mail.school)}`,
     html: layout({
       origin: origin(mail.link),
       preview: 'Sign in with a code sent to this e-mail.',
@@ -529,7 +544,7 @@ export function announcementEmail(
     subject: subjectOf(`${mail.course ?? mail.school.name}: ${mail.title}`),
     text:
       `Hello ${mail.name},\n\n${posted}\n\n${mail.title}\n${plainText(mail.body)}\n\n${open}: ${mail.link}` +
-      `\n\n—\n${mail.school.name} · Powered by ${BRAND.product}\n`,
+      `${signedBy(mail.school)}`,
     html: layout({
       origin: origin(mail.link),
       preview: plainText(mail.body).slice(0, 140),
@@ -554,9 +569,7 @@ export function testGivenEmail(mail: Recipient & { school: School; test: string;
     to: mail.to,
     fromName: mail.school.name,
     subject: subjectOf(`${mail.school.name}: ${mail.test}`),
-    text:
-      `Hello ${mail.name},\n\n${line}\n\nOpen the test: ${mail.link}` +
-      `\n\n—\n${mail.school.name} · Powered by ${BRAND.product}\n`,
+    text: `Hello ${mail.name},\n\n${line}\n\nOpen the test: ${mail.link}` + `${signedBy(mail.school)}`,
     html: layout({
       origin: origin(mail.link),
       preview: line,
@@ -587,7 +600,7 @@ export function testTomorrowEmail(mail: Reminder & { test: string; at: string })
     text:
       `Hello ${mail.name},\n\n${line}\n\n${advice}\n\nOpen the test: ${mail.link}` +
       `\n\n${stopLabel(mail.school)}: ${mail.stop}` +
-      `\n\n—\n${mail.school.name} · Powered by ${BRAND.product}\n`,
+      `${signedBy(mail.school)}`,
     html: layout({
       origin: origin(mail.link),
       preview: `${line} ${advice}`,
@@ -626,7 +639,7 @@ export function dayEmail(
       `Hello ${mail.name},\n\n${heading}:\n\n` +
       mail.items.map(({ when, what, title, href }) => `${when} · ${title} (${what})\n${href}`).join('\n\n') +
       `\n\n${stopLabel(mail.school)}: ${mail.stop}` +
-      `\n\n—\n${mail.school.name} · Powered by ${BRAND.product}\n`,
+      `${signedBy(mail.school)}`,
     html: layout({
       origin: origin(mail.link),
       preview: mail.items.map(({ when, title }) => `${when} · ${title}`).join(', '),
@@ -1247,6 +1260,30 @@ export function complaintReplyEmail(mail: Recipient & { number: string; reply: s
         ]) +
         paragraph(after) +
         button('How to reach us', mail.link),
+    }),
+  };
+}
+
+// M25 (SIT-01, SIT-02): a note about a workspace's own domain or the add-on it comes with, to its Owner or to the
+// platform's own people: what happened, what follows from it, and where to look.
+export function siteEmail(
+  mail: Recipient & { subject: string; heading: string; said: string; then?: string; button: string },
+): MailSend {
+  const { said, then } = mail;
+  return {
+    to: mail.to,
+    subject: subjectOf(mail.subject),
+    text: `Hello ${mail.name},\n\n${said}${then ? `\n\n${then}` : ''}\n\n${mail.button}: ${mail.link}${SIGN_OFF}`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: said,
+      label: 'Own domain',
+      heading: mail.heading,
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        paragraph(said) +
+        (then ? paragraph(then) : '') +
+        button(mail.button, mail.link),
     }),
   };
 }

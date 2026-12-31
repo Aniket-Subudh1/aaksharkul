@@ -1,7 +1,6 @@
 import type { MetadataRoute } from 'next';
 import { connection } from 'next/server';
-import { workspaceUrl } from '@/lib/auth/address';
-import { requestHost } from '@/lib/auth/host';
+import { hereUrl, requestHost } from '@/lib/auth/host';
 import { getStoreState } from '@/lib/data/platform-settings';
 import { getSitemap } from '@/lib/data/store-public';
 import { env } from '@/lib/env';
@@ -23,7 +22,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const pages = await getSitemap(slug);
   if (!pages?.length) return [];
   return [
-    { url: workspaceUrl(slug, '/') },
-    ...pages.map((page) => ({ url: workspaceUrl(slug, `/c/${page.slug}`), lastModified: page.changedAt })),
+    { url: hereUrl(place, '/') },
+    ...pages.map((page) => ({ url: hereUrl(place, `/c/${page.slug}`), lastModified: page.changedAt })),
   ];
 }

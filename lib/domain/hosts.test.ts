@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addressUrl, classifyHost, normalizeHost, sessionCookie } from './hosts';
+import { addressUrl, classifyHost, normalizeHost, ownUrl, sessionCookie } from './hosts';
 
 // M19 §10.4.
 describe('normalizeHost', () => {
@@ -27,10 +27,15 @@ describe('classifyHost', () => {
     ['localhost', 'localhost', 'localhost', { at: 'main' }],
     ['lms.example.in', 'lms.example.in', 'schools.example.in', { at: 'main' }],
     ['asha.schools.example.in', 'lms.example.in', 'schools.example.in', { at: 'address', slug: 'asha' }],
-    ['asha.lms.example.in', 'lms.example.in', 'schools.example.in', null],
     ['schools.example.in', 'lms.example.in', 'schools.example.in', null],
-    ['evil.example', 'aaksharkul.com', 'aaksharkul.com', null],
-    ['notaaksharkul.com', 'aaksharkul.com', 'aaksharkul.com', null],
+    // M25: a name of somebody else's may be a workspace's own domain.
+    ['learn.school.example', 'aaksharkul.com', 'aaksharkul.com', { at: 'own', host: 'learn.school.example' }],
+    ['notaaksharkul.com', 'aaksharkul.com', 'aaksharkul.com', { at: 'own', host: 'notaaksharkul.com' }],
+    ['asha.lms.example.in', 'lms.example.in', 'schools.example.in', { at: 'own', host: 'asha.lms.example.in' }],
+    ['learn.school.test', 'localhost', 'localhost', { at: 'own', host: 'learn.school.test' }],
+    // What is no domain: an IP address, a machine's bare name.
+    ['127.0.0.1', 'aaksharkul.com', 'aaksharkul.com', null],
+    ['localhost', 'aaksharkul.com', 'aaksharkul.com', null],
   ])('%s with main %s and site %s', (host, main, site, kind) => {
     expect(classifyHost(host, main, site)).toEqual(kind);
   });
@@ -44,6 +49,15 @@ describe('addressUrl', () => {
     expect(addressUrl('asha', '/t/x?otp=1', 'http://localhost:3100', 'localhost')).toBe(
       'http://asha.localhost:3100/t/x?otp=1',
     );
+  });
+});
+
+describe('ownUrl', () => {
+  it('keeps the main site scheme and port', () => {
+    expect(ownUrl('learn.school.example', '/login', 'https://aaksharkul.com')).toBe(
+      'https://learn.school.example/login',
+    );
+    expect(ownUrl('learn.school.test', '/c/x', 'http://localhost:3100')).toBe('http://learn.school.test:3100/c/x');
   });
 });
 

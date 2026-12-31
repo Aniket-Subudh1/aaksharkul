@@ -2,7 +2,7 @@ import 'server-only';
 import { notFound } from 'next/navigation';
 import { Types } from 'mongoose';
 import { requireManage } from '@/lib/auth/access';
-import { workspaceUrl } from '@/lib/auth/address';
+import { workspaceUrl, type Place } from '@/lib/auth/address';
 import { getViewer, requireViewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
 import { windowState } from '@/lib/domain/attempts';
@@ -23,8 +23,8 @@ import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
 
 // The address people open (TP-01); the token is the link's only secret. T7b: on the address of the test's workspace,
 // where its students and its guests sign in.
-export function linkUrl(slug: string, token: string): string {
-  return workspaceUrl(slug, `/t/${token}`);
+export function linkUrl(place: Place, token: string): string {
+  return workspaceUrl(place, `/t/${token}`);
 }
 
 export type ShareLink = {
@@ -44,8 +44,8 @@ export type ShareLink = {
 export async function listLinks(assessmentId: string): Promise<ShareLink[]> {
   const viewer = await requireViewer('member');
   await requireManage(viewer, assessmentId);
-  const slug = viewer.workspace?.slug;
-  if (!slug) notFound();
+  const place = viewer.workspace;
+  if (!place) notFound();
   await db();
   const links = await TestLink.find({ assessmentId }).sort({ createdAt: -1 }).limit(TEST_LIMITS.linksPerTest).lean();
   const now = new Date();
@@ -53,7 +53,7 @@ export async function listLinks(assessmentId: string): Promise<ShareLink[]> {
     id: String(link._id),
     label: link.label,
     audience: link.audience,
-    url: linkUrl(slug, link.token),
+    url: linkUrl(place, link.token),
     accessCode: link.accessCode ?? null,
     expiresAt: link.expiresAt ?? null,
     maxUses: link.maxUses ?? null,
@@ -68,7 +68,7 @@ export type LandingState = LinkState | 'draft' | 'closed';
 export type LinkLanding = {
   token: string;
   // T7b: the workspace whose address the link belongs to; the page is opened there.
-  school: { slug: string; name: string };
+  school: { slug: string; name: string; domain: string | null };
   audience: LinkAudience;
   state: LandingState;
   needsCode: boolean;
@@ -99,10 +99,10 @@ export async function getLinkLanding(token: string, otpId: string | undefined): 
   if (!found) notFound();
   const workspace = await Workspace.findOne(
     { _id: found.workspaceId, status: 'active' },
-    { slug: 1, name: 1, modules: 1 },
+    { slug: 1, name: 1, modules: 1, domain: 1 },
   ).lean();
   if (!workspace) notFound();
-  const school = { slug: workspace.slug, name: workspace.name };
+  const school = { slug: workspace.slug, name: workspace.name, domain: workspace.domain ?? null };
   const modules = effectiveModules(workspace.modules);
   return withWorkspace(String(found.workspaceId), () => landing(token, otpId, school, modules));
 }

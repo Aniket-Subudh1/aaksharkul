@@ -41,8 +41,12 @@ const taken = (viewer: Viewer) =>
 const mailLook = (viewer: Viewer, path: string): { link: string; school?: School } =>
   viewer.learner && viewer.workspace
     ? {
-        school: { name: viewer.workspace.name, kind: viewer.workspace.kind },
-        link: workspaceUrl(viewer.workspace.slug, path),
+        school: {
+          name: viewer.workspace.name,
+          kind: viewer.workspace.kind,
+          ownName: viewer.workspace.modules.includes('site'),
+        },
+        link: workspaceUrl(viewer.workspace, path),
       }
     : { link: new URL(path, env().APP_URL).href };
 

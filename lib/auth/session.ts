@@ -63,6 +63,8 @@ export type Viewer = {
     kind: WorkspaceKind;
     modules: ModuleKey[];
     logoKey: string | null;
+    // M25: its own domain while one is connected; links to it are built from this (`workspaceUrl`).
+    domain: string | null;
   } | null;
   membership: {
     id: string;
@@ -243,7 +245,16 @@ async function readViewer(): Promise<Viewer | null> {
 export const getViewer = cache(readViewer);
 
 const MEMBER_FIELDS = { workspaceId: 1, roleIds: 1, candidate: 1, scope: 1, loginId: 1, groupIds: 1 } as const;
-const WORKSPACE_FIELDS = { slug: 1, name: 1, kind: 1, modules: 1, status: 1, brand: 1, studentsKeep: 1 } as const;
+const WORKSPACE_FIELDS = {
+  slug: 1,
+  name: 1,
+  kind: 1,
+  modules: 1,
+  status: 1,
+  brand: 1,
+  studentsKeep: 1,
+  domain: 1,
+} as const;
 
 const rolesOf = (workspaceId: string, roleIds: readonly Types.ObjectId[]) =>
   withWorkspace(workspaceId, () => Role.find({ _id: { $in: roleIds } }, { preset: 1, name: 1, permissions: 1 }).lean());
@@ -400,7 +411,7 @@ export async function loadViewer(uid: string, sv: number, where: ViewerPlace = {
 }
 
 const workspaceOf = (
-  w: Pick<WorkspaceDoc, 'slug' | 'name' | 'kind' | 'modules' | 'brand'> & { _id: Types.ObjectId },
+  w: Pick<WorkspaceDoc, 'slug' | 'name' | 'kind' | 'modules' | 'brand' | 'domain'> & { _id: Types.ObjectId },
 ) => ({
   id: String(w._id),
   slug: w.slug,
@@ -409,6 +420,7 @@ const workspaceOf = (
   // M20 (§6.2): only the modules that have effect; the stored list keeps the rest.
   modules: effectiveModules(w.modules),
   logoKey: w.brand?.logoKey ?? null,
+  domain: w.domain ?? null,
 });
 
 // M19 T4 (02 §7.3): a request runs in the viewer's workspace. Registered with lib/tenancy, so a page's queries stay

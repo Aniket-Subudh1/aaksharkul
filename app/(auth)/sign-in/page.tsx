@@ -11,7 +11,7 @@ import { AUTH_INPUT, AuthHeading, AuthScreen, AuthSkeleton } from '@/components/
 import { PageIcon } from '@/components/page-icon';
 import { Input } from '@/components/ui/input';
 import { workspaceUrl } from '@/lib/auth/address';
-import { addressClosed, hostSchool, movedTo, requestHost } from '@/lib/auth/host';
+import { addressClosed, hostSchool, leadsToAddress, movedTo, requestHost } from '@/lib/auth/host';
 import { codesBusy, pendingCode } from '@/lib/auth/learner-sign-in';
 import { getViewer, lostAccess } from '@/lib/auth/session';
 import { env } from '@/lib/env';
@@ -50,9 +50,17 @@ async function SignIn({ searchParams }: { searchParams: PageProps<'/sign-in'>['s
     const typed = await requestHost();
     const moved = typed?.kind.at === 'address' ? await movedTo(typed.kind.slug, new Date()) : null;
     if (moved) permanentRedirect(workspaceUrl(moved, Steps.parse(await searchParams).next ?? '/login'));
+    // M25 (SIT-03): a domain whose workspace no longer has the add-on leads to that workspace's address.
+    const address = await leadsToAddress();
+    if (address) permanentRedirect(workspaceUrl({ slug: address }, '/login'));
     return <NotInUse />;
   }
   const { school } = place;
+  // M25 (SIT-03): the address leads to the workspace's own domain while one is connected, with the page asked for.
+  if (school.domain && school.domain !== place.host) {
+    const { next } = Steps.parse(await searchParams);
+    permanentRedirect(workspaceUrl(school, next ? `/login?next=${encodeURIComponent(next)}` : '/login'));
+  }
   if (await lostAccess(school)) redirect('/not-a-member');
   const { otp, id, handed, next } = Steps.parse(await searchParams);
   if (await getViewer()) redirect(next ?? '/home');

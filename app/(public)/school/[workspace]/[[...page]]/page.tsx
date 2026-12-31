@@ -1,6 +1,6 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
-import { redirect } from 'next/navigation';
+import { permanentRedirect, redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { EnvelopeSimpleIcon, WhatsappLogoIcon } from '@phosphor-icons/react/ssr';
 import { PageNav } from '@/components/data-table';
@@ -12,25 +12,26 @@ import { schoolWords, shareTags } from '@/lib/domain/sites';
 
 type Asked = Pick<PageProps<'/school/[workspace]/[[...page]]'>, 'params'>['params'];
 
-// The workspace, and which page of what it sells: none for a path that names no page.
+// Where the workspace is asked for (its address's name or its own domain), and which page of what it sells: none for
+// a path that names no page.
 async function asked(params: Asked) {
-  const { workspace: slug, page: [given, ...more] = [] } = await params;
+  const { workspace: at, page: [given, ...more] = [] } = await params;
   const page = given === undefined ? 1 : /^[1-9]\d{0,3}$/.test(given) && more.length === 0 ? Number(given) : null;
-  return { slug, page };
+  return { at, page };
 }
 
 // M25 (SIT-05): what a link to this page shows where it is shared, and what a search engine reads of it. An address
 // that sells nothing says nothing of itself.
 export async function generateMetadata({ params }: { params: Asked }): Promise<Metadata> {
-  const { slug, page } = await asked(params);
-  const found = page === null ? null : await getWorkspaceStore(slug, page);
+  const { at, page } = await asked(params);
+  const found = page === null ? null : await getWorkspaceStore(at, page);
   if (!found || page === null || found.rows.length === 0) return {};
   const { name, logo } = found.workspace.brand;
   return shareTags({
     ...schoolWords(name, found.total),
-    at: workspaceUrl(slug, page === 1 ? '/' : `/?page=${page}`),
+    at: workspaceUrl(found.workspace, page === 1 ? '/' : `/?page=${page}`),
     site: name,
-    picture: 'key' in logo ? { url: workspaceUrl(slug, '/api/address/logo'), large: false } : null,
+    picture: 'key' in logo ? { url: workspaceUrl(found.workspace, '/api/address/logo'), large: false } : null,
   });
 }
 
@@ -47,9 +48,13 @@ export default function SchoolPage({ params }: PageProps<'/school/[workspace]/[[
 
 async function OnSale({ params }: { params: Asked }) {
   await connection();
-  const { slug, page } = await asked(params);
-  const found = page === null ? null : await getWorkspaceStore(slug, page);
+  const { at, page } = await asked(params);
+  const found = page === null ? null : await getWorkspaceStore(at, page);
   if (!found || page === null || found.total === 0) redirect('/login');
+  // M25 (SIT-03): the address leads to the workspace's own domain while one is connected.
+  if (found.workspace.domain && found.workspace.domain !== at) {
+    permanentRedirect(workspaceUrl(found.workspace, page === 1 ? '/' : `/?page=${page}`));
+  }
   if (found.rows.length === 0) redirect('/');
   const { kind, brand } = found.workspace;
   return (
@@ -58,7 +63,8 @@ async function OnSale({ params }: { params: Asked }) {
         plain
         scene={kind}
         name={brand.name}
-        eyebrow="On Aaksharkul"
+        // M25 (SIT-06): a workspace with the add-on shows under its own name alone.
+        eyebrow={found.workspace.ownName ? 'Welcome to' : 'On Aaksharkul'}
         title={brand.name}
         text={`${found.total} ${found.total === 1 ? 'course or test' : 'courses and tests'} on sale. Prices include GST.`}
       >

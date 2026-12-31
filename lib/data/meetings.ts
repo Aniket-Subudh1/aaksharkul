@@ -356,11 +356,11 @@ export async function getMeeting(meetingId: string): Promise<MeetingDetail> {
               ]),
               ...doc.meeting.memberIds.map((id) => [
                 String(id),
-                meetingLinkUrl({ kind: 'member', sessionId, userId: String(id) }, viewer.workspace?.slug),
+                meetingLinkUrl({ kind: 'member', sessionId, userId: String(id) }, viewer.workspace ?? undefined),
               ]),
               ...doc.meeting.guests.map((g) => [
                 String(g._id),
-                meetingLinkUrl({ kind: 'guest', guestId: String(g._id) }, viewer.workspace?.slug),
+                meetingLinkUrl({ kind: 'guest', guestId: String(g._id) }, viewer.workspace ?? undefined),
               ]),
             ]),
           }

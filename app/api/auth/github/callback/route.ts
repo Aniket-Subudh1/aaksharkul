@@ -1,6 +1,6 @@
 import { writeAudit } from '@/lib/audit';
 import { workspaceUrl } from '@/lib/auth/address';
-import { requestHost } from '@/lib/auth/host';
+import { requestHost, schoolOf } from '@/lib/auth/host';
 import { getViewer } from '@/lib/auth/session';
 import { readToken } from '@/lib/auth/tokens';
 import { db } from '@/lib/db';
@@ -20,12 +20,14 @@ export async function GET(request: Request): Promise<Response> {
   const state = await readToken(params.get('state') ?? '', ['github', 'github-app']);
   const place = await requestHost();
   const slug = state?.purpose === 'github' ? state.slug : undefined;
-  if (slug && place?.kind.at === 'main') {
-    return Response.redirect(workspaceUrl(slug, `${asked.pathname}${asked.search}`), 302);
+  // The workspace as a link names it: on its own domain while it has one.
+  const there = slug ? ((await schoolOf(slug)) ?? { slug }) : null;
+  if (there && place?.kind.at === 'main') {
+    return Response.redirect(workspaceUrl(there, `${asked.pathname}${asked.search}`), 302);
   }
   const back = (result: 'linked' | 'taken' | 'failed') =>
     Response.redirect(
-      slug ? workspaceUrl(slug, `/profile?github=${result}`) : new URL(`/profile?github=${result}`, env().APP_URL),
+      there ? workspaceUrl(there, `/profile?github=${result}`) : new URL(`/profile?github=${result}`, env().APP_URL),
       302,
     );
   if (slug && (place?.kind.at !== 'address' || place.kind.slug !== slug)) return back('failed');

@@ -112,6 +112,7 @@ describe('email templates', () => {
       kind: 'individual',
       logo,
       contact: 'asha@example.com · WhatsApp +919812345678',
+      ownName: false,
     });
     const mail = learnerCodeEmail({ to: 'riya@example.com', code: '482913', school, link: `${logo}?x` });
     expect(mail.html).toContain(logo);
@@ -122,7 +123,38 @@ describe('email templates', () => {
       kind: 'institute',
       logo: null,
       contact: null,
+      ownName: false,
     });
+  });
+
+  it('names us nowhere in what a workspace with the own-domain add-on sends (M25, SIT-06)', () => {
+    const link = 'https://learn.acme.example/login?otp=1';
+    const school = schoolLook(
+      {
+        name: 'Acme Academy',
+        kind: 'institute',
+        modules: ['core', 'courses', 'site'],
+        brand: { email: 'hello@acme.example' },
+      },
+      'https://learn.acme.example/api/address/logo',
+    );
+    expect(school.ownName).toBe(true);
+    const code = learnerCodeEmail({ to: 'riya@example.com', code: '482913', school, link });
+    const invited = studentInvitationEmail({ to: 'riya@example.com', name: 'Riya', school, inviter: null, link });
+    for (const mail of [code, invited]) {
+      expect(`${mail.subject} ${mail.html} ${mail.text}`).not.toMatch(/Aaksharkul|Devsomeware|Powered by/);
+      expect(mail.html).toContain('Questions? hello@acme.example');
+    }
+    expect(code.text.endsWith('\n\n—\nAcme Academy\n')).toBe(true);
+    // The same e-mail of a workspace without the add-on names us at its foot.
+    const plain = learnerCodeEmail({
+      to: 'riya@example.com',
+      code: '482913',
+      school: { ...school, ownName: false },
+      link,
+    });
+    expect(plain.html).toContain('Powered by Aaksharkul');
+    expect(plain.text.endsWith('\n\n—\nAcme Academy · Powered by Aaksharkul\n')).toBe(true);
   });
 
   it('invites a student from their workspace to its address, with no password to choose (M19 T7b)', () => {

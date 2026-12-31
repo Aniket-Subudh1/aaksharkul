@@ -1,12 +1,13 @@
 import { Suspense, type ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
+import { permanentRedirect, redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { ArrowLeftIcon, CheckIcon } from '@phosphor-icons/react/ssr';
 import { logout } from '@/app/(auth)/actions';
 import { AutoRefresh } from '@/components/auto-refresh';
 import { Button } from '@/components/ui/button';
+import { workspaceUrl } from '@/lib/auth/address';
 import { getCheckout } from '@/lib/data/checkout';
 import { getPlatformSetting } from '@/lib/data/platform-settings';
 import { env } from '@/lib/env';
@@ -48,6 +49,10 @@ async function Checkout({ params, searchParams }: PageProps<'/school/[workspace]
   const [{ workspace, slug }, { paid }] = await Promise.all([params, searchParams]);
   const checkout = await getCheckout(workspace, slug);
   const { page, buyer, order } = checkout;
+  // M25 (SIT-03): the address leads to the workspace's own domain while one is connected.
+  if (checkout.workspace.domain && checkout.workspace.domain !== workspace) {
+    permanentRedirect(workspaceUrl(checkout.workspace, `/c/${page.slug}/buy`));
+  }
   if (!buyer) redirect(`/login?next=${encodeURIComponent(`/c/${page.slug}/buy`)}`);
   const word = WORD[page.item];
   const open = (label: string) => (

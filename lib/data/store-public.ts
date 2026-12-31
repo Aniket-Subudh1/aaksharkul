@@ -2,6 +2,7 @@ import 'server-only';
 import { cacheLife, cacheTag } from 'next/cache';
 import { isValidObjectId, type Types } from 'mongoose';
 import { workspaceUrl } from '@/lib/auth/address';
+import { slugAt } from '@/lib/auth/host';
 import { cacheTags } from '@/lib/cache-tags';
 import { readLessonTree } from '@/lib/data/content';
 import { roomFor } from '@/lib/data/enrolment';
@@ -129,24 +130,43 @@ export async function getMarketplace(ask: {
   return { open: true, ...(await readMarket(ask.q.trim().slice(0, 80), ask.order, ask.page)) };
 }
 
-export type StoreWorkspace = { id: string; slug: string; kind: WorkspaceKind; brand: Brand };
+// `domain` is its own domain while one is connected: every address of its pages is built from the two. `ownName` is a
+// workspace with the add-on, whose pages do not name us but as the seller (M25, SIT-06).
+export type StoreWorkspace = {
+  id: string;
+  slug: string;
+  domain: string | null;
+  ownName: boolean;
+  kind: WorkspaceKind;
+  brand: Brand;
+};
 
-// The workspace at an address, if it is active and sells. Its Owner's e-mail is no part of a public page: only what
-// the workspace itself gave for questions.
-async function readWorkspace(slug: string): Promise<StoreWorkspace | null> {
+// The workspace at an address, if it is active and sells. `at` is what `proxy.ts` put in the path: the address's name
+// or (M25) the workspace's own domain, which is served only while the workspace has the add-on. Its Owner's e-mail is no
+// part of a public page: only what the workspace itself gave for questions.
+async function readWorkspace(at: string): Promise<StoreWorkspace | null> {
   'use cache';
   cacheLife('public');
-  if (!SLUG_PATTERN.test(slug)) return null;
+  const slug = await slugAt(at);
+  if (!slug) return null;
   await db();
   const workspace = await Workspace.findOne(
     { slug, status: 'active', modules: 'store' },
-    { name: 1, kind: 1, brand: 1 },
+    { name: 1, kind: 1, brand: 1, domain: 1, modules: 1 },
   ).lean();
   if (!workspace) return null;
   const id = String(workspace._id);
   cacheTag(cacheTags.storeWorkspace(id));
   const { name, kind, brand } = workspace;
-  return { id, slug, kind, brand: brandOf({ name, kind, brand, ownerEmail: null }, workspaceUrl(slug, '')) };
+  const domain = workspace.domain ?? null;
+  return {
+    id,
+    slug,
+    domain,
+    ownName: workspace.modules.includes('site'),
+    kind,
+    brand: brandOf({ name, kind, brand, ownerEmail: null }, workspaceUrl({ slug, domain }, '')),
+  };
 }
 
 async function readStore(workspaceId: string, page: number): Promise<{ rows: StoreCard[]; total: number }> {
@@ -169,10 +189,10 @@ async function readStore(workspaceId: string, page: number): Promise<{ rows: Sto
 
 // A workspace's own page: what it sells, newest first. Null where no workspace sells at this address.
 export async function getWorkspaceStore(
-  slug: string,
+  at: string,
   page: number,
 ): Promise<{ workspace: StoreWorkspace; rows: StoreCard[]; total: number } | null> {
-  const workspace = await readWorkspace(slug);
+  const workspace = await readWorkspace(at);
   return workspace && { workspace, ...(await readStore(workspace.id, page)) };
 }
 
@@ -313,11 +333,21 @@ export async function listCourseReviews(
 // never anything the request named.
 export async function marketLink(
   listingId: string,
-): Promise<{ workspaceId: string; workspace: string; page: string } | null> {
+): Promise<{ workspaceId: string; workspace: string; domain: string | null; page: string } | null> {
   const listing = await onSale(listingId);
   if (!listing) return null;
-  const workspace = await Workspace.findOne({ _id: listing.workspaceId, status: 'active' }, { slug: 1 }).lean();
-  return workspace && { workspaceId: String(workspace._id), workspace: workspace.slug, page: listing.slug };
+  const workspace = await Workspace.findOne(
+    { _id: listing.workspaceId, status: 'active' },
+    { slug: 1, domain: 1 },
+  ).lean();
+  return (
+    workspace && {
+      workspaceId: String(workspace._id),
+      workspace: workspace.slug,
+      domain: workspace.domain ?? null,
+      page: listing.slug,
+    }
+  );
 }
 
 // The file behind a card's picture: the cover of a page on sale.

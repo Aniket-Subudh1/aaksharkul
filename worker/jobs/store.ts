@@ -526,7 +526,7 @@ export async function storeInvoice({ orderId, kind }: StoreInvoiceJob, now: Date
   if (!invoice.fileKey) await store(invoice);
   const [order, workspace] = await Promise.all([
     Order.findById(orderId, { ref: 1, title: 1, buyerId: 1 }).lean(),
-    Workspace.findById(invoice.workspaceId, { name: 1, slug: 1 }).lean(),
+    Workspace.findById(invoice.workspaceId, { name: 1, slug: 1, domain: 1 }).lean(),
   ]);
   if (!order || !workspace) return;
   const buyer = await User.findById(order.buyerId, { name: 1 }).lean();
@@ -538,7 +538,7 @@ export async function storeInvoice({ orderId, kind }: StoreInvoiceJob, now: Date
     amount: formatRupees(invoice.total),
     ref: order.ref,
     on: formatDate(invoice.issuedAt),
-    link: workspaceUrl(workspace.slug, `/purchases?order=${order.ref}`),
+    link: workspaceUrl(workspace, `/purchases?order=${order.ref}`),
   };
   await mailQueue().add(
     'send',
@@ -625,7 +625,7 @@ export async function courseCertificate({ enrollmentId }: CourseCertificateJob, 
     Offering.findById(enrolment.offeringId, { title: 1, facultyIds: 1 }).lean(),
     Membership.findOne({ userId: enrolment.studentId }, { name: 1 }).lean(),
     User.findById(enrolment.studentId, { name: 1, email: 1 }).lean(),
-    Workspace.findById(await workspaceInScope(), { name: 1, slug: 1 }).lean(),
+    Workspace.findById(await workspaceInScope(), { name: 1, slug: 1, domain: 1 }).lean(),
   ]);
   if (!course || !account || !workspace) return;
   const name = member?.name ?? account.name;
@@ -692,7 +692,7 @@ export async function courseCertificate({ enrollmentId }: CourseCertificateJob, 
         title: course.title,
         school: workspace.name,
         on,
-        link: workspaceUrl(workspace.slug, `/courses/${String(enrolment.offeringId)}`),
+        link: workspaceUrl(workspace, `/courses/${String(enrolment.offeringId)}`),
       }),
       { jobId: `mail-cert-${enrollmentId}` },
     );

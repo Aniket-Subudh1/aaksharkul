@@ -1,7 +1,6 @@
 import type { MetadataRoute } from 'next';
 import { connection } from 'next/server';
-import { workspaceUrl } from '@/lib/auth/address';
-import { requestHost } from '@/lib/auth/host';
+import { hereUrl, requestHost } from '@/lib/auth/host';
 import { getStoreState } from '@/lib/data/platform-settings';
 import { getSitemap } from '@/lib/data/store-public';
 import { env } from '@/lib/env';
@@ -41,6 +40,6 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
       allow: ['/$', '/?', '/c/', '/art/tile-', ...BESIDE_PAGES],
       disallow: ['/', '/c/*/buy'],
     },
-    sitemap: workspaceUrl(slug, '/sitemap.xml'),
+    sitemap: hereUrl(place, '/sitemap.xml'),
   };
 }

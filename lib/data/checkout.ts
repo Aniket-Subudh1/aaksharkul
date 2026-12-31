@@ -1,7 +1,7 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
 import { workspaceUrl } from '@/lib/auth/address';
-import { activeWorkspaceAt } from '@/lib/auth/host';
+import { activeWorkspaceAt, slugAt } from '@/lib/auth/host';
 import { openPayLink } from '@/lib/auth/pay-link';
 import { getViewer } from '@/lib/auth/session';
 import { roomFor } from '@/lib/data/enrolment';
@@ -110,7 +110,7 @@ export async function learnerOf(
 
 export type Checkout = {
   state: 'open' | 'closed' | Refusal;
-  workspace: { id: string; slug: string; name: string };
+  workspace: { id: string; slug: string; domain: string | null; name: string };
   page: OnSale;
   // The GST inside the price, for the summary line.
   gst: number;
@@ -129,8 +129,10 @@ export type Checkout = {
 };
 
 // The checkout of the page `pageSlug` at the address `workspaceSlug`. Not found unless the page is on sale.
-export async function getCheckout(workspaceSlug: string, pageSlug: string): Promise<Checkout> {
-  if (!SLUG_PATTERN.test(workspaceSlug) || !SLUG_PATTERN.test(pageSlug)) notFound();
+export async function getCheckout(at: string, pageSlug: string): Promise<Checkout> {
+  // `at` is the address's name or, on the workspace's own domain, the domain (`proxy.ts`).
+  const workspaceSlug = await slugAt(at);
+  if (!workspaceSlug || !SLUG_PATTERN.test(pageSlug)) notFound();
   const workspace = await activeWorkspaceAt(workspaceSlug);
   if (!workspace) notFound();
   const id = String(workspace._id);
@@ -150,7 +152,7 @@ export async function getCheckout(workspaceSlug: string, pageSlug: string): Prom
     ]);
     return {
       state: !store.open ? 'closed' : (refusal ?? 'open'),
-      workspace: { id, slug: workspace.slug, name: workspace.name },
+      workspace: { id, slug: workspace.slug, domain: workspace.domain ?? null, name: workspace.name },
       page,
       gst: splitSale({ amount: page.price, feeBps: 0 }).gst,
       buyer: here && {
@@ -208,12 +210,12 @@ export async function getPayPage(seal: string): Promise<PayPage> {
     }).lean();
     if (!order) return { state: 'ended' };
     const [workspace, listing, account] = await Promise.all([
-      Workspace.findById(link.workspaceId, { name: 1, slug: 1 }).lean(),
+      Workspace.findById(link.workspaceId, { name: 1, slug: 1, domain: 1 }).lean(),
       Listing.findById(order.listingId, { slug: 1, coverKey: 1 }).lean(),
       User.findById(order.buyerId, { phone: 1 }).lean(),
     ]);
     if (!workspace || !listing) return { state: 'ended' };
-    const back = workspaceUrl(workspace.slug, `/c/${listing.slug}/buy?paid=1`);
+    const back = workspaceUrl(workspace, `/c/${listing.slug}/buy?paid=1`);
     if (order.status !== 'created') return { state: 'done', back };
     if (!order.gateway?.orderId) return { state: 'ended' };
     return {
@@ -229,7 +231,7 @@ export async function getPayPage(seal: string): Promise<PayPage> {
         prefill: { name: order.buyer.name, email: order.buyer.email, phone: account?.phone ? `+${account.phone}` : '' },
       }),
       back,
-      home: workspaceUrl(workspace.slug, `/c/${listing.slug}`),
+      home: workspaceUrl(workspace, `/c/${listing.slug}`),
     };
   });
 }

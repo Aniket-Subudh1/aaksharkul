@@ -59,7 +59,7 @@ async function Switcher() {
     <AppSwitcher
       current={here && { slug: here.slug, name: here.name, kind: here.kind, role: roleOf(viewer.membership) }}
       others={others.map(({ slug, name, kind, roles }) => ({ slug, name, kind, role: roles.join(', ') }))}
-      address={here && workspaceUrl(here.slug, '/')}
+      address={here && workspaceUrl(here, '/')}
     />
   );
 }
@@ -73,7 +73,13 @@ async function schoolHere() {
   if (place?.kind.at !== 'address') return null;
   const workspace = (await getViewer())?.workspace;
   // M20 (SMP-11): its own logo in place of the building, at the address's lasting link to it.
-  if (workspace) return { ...workspace, logo: workspace.logoKey ? '/api/address/logo' : null };
+  if (workspace) {
+    return {
+      ...workspace,
+      logo: workspace.logoKey ? '/api/address/logo' : null,
+      ownName: workspace.modules.includes('site'),
+    };
+  }
   return (await hostSchool())?.school ?? null;
 }
 
@@ -92,10 +98,12 @@ async function Top() {
   );
 }
 
-// At the foot of the menu at a workspace's address.
+// At the foot of the menu at a workspace's address, unless it shows under its own name alone (M25, SIT-06).
 async function Powered() {
   await connection();
-  return (await schoolHere()) && <PoweredBy className="mt-auto px-2.5 pt-3 group-data-[collapsible=icon]:hidden" />;
+  const school = await schoolHere();
+  if (!school || school.ownName) return null;
+  return <PoweredBy className="mt-auto px-2.5 pt-3 group-data-[collapsible=icon]:hidden" />;
 }
 
 async function Tab() {

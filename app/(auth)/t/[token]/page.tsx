@@ -59,7 +59,7 @@ async function Landing({
   // anywhere else, an older link on the main site for one, goes there.
   const place = await requestHost();
   if (place?.kind.at !== 'address' || place.kind.slug !== landing.school.slug) {
-    redirect(workspaceUrl(landing.school.slug, `/t/${token}${otp ? `?otp=${encodeURIComponent(otp)}` : ''}`));
+    redirect(workspaceUrl(landing.school, `/t/${token}${otp ? `?otp=${encodeURIComponent(otp)}` : ''}`));
   }
   const { test } = landing;
   return (

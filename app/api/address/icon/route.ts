@@ -8,7 +8,7 @@ import { env } from '@/lib/env';
 export async function GET(): Promise<Response> {
   const place = await hostSchool();
   const Location = place
-    ? workspaceUrl(place.school.slug, `/art/tile-${place.school.kind}.webp`)
+    ? workspaceUrl(place.school, `/art/tile-${place.school.kind}.webp`)
     : new URL('/icon.png', env().APP_URL).href;
   return new Response(null, { status: 302, headers: { Location, 'Cache-Control': 'public, max-age=86400' } });
 }

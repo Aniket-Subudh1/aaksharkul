@@ -22,7 +22,7 @@ export async function GET(request: Request): Promise<Response> {
   if (!entered || !('id' in entered)) return to(`/not-a-member?w=${encodeURIComponent(slug)}`);
   const there = (await workspacesOf(viewer.id)).find((w) => w.id === entered.id);
   if (there && !there.listed) {
-    return Response.redirect(workspaceUrl(slug, `/hop?next=${encodeURIComponent(next)}`), 303);
+    return Response.redirect(workspaceUrl(there, `/hop?next=${encodeURIComponent(next)}`), 303);
   }
   await setWorkspace(entered.id);
   return to(next);

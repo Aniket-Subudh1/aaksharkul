@@ -1,7 +1,7 @@
 import { DelayedError, Worker, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import type { Types } from 'mongoose';
-import { workspaceUrl } from '@/lib/auth/address';
+import { workspaceUrl, type Place } from '@/lib/auth/address';
 import { invitationSent, invitationsWaitUntil } from '@/lib/data/bounces';
 import { presetRoles, takersOf } from '@/lib/data/members';
 import { notify } from '@/lib/data/notify';
@@ -60,7 +60,7 @@ const withEmail = <P extends { email?: string | null }>(people: P[]) =>
 
 // M23 (INS-06): of these accounts, whom the job's workspace may remind by e-mail, each with the two addresses that stop
 // it: the page the e-mail links to, and what a mailbox asks for them.
-async function toRemind(userIds: readonly (string | Types.ObjectId)[], slug: string) {
+async function toRemind(userIds: readonly (string | Types.ObjectId)[], place: Place) {
   const members = await Membership.find(
     { userId: { $in: userIds }, reminderEmails: { $ne: false }, ...activeOn(new Date()) },
     { userId: 1 },
@@ -80,8 +80,8 @@ async function toRemind(userIds: readonly (string | Types.ObjectId)[], slug: str
           _id,
           name,
           email,
-          stop: workspaceUrl(slug, `/r/${token}`),
-          unsubscribe: workspaceUrl(slug, `/api/reminders/${token}`),
+          stop: workspaceUrl(place, `/r/${token}`),
+          unsubscribe: workspaceUrl(place, `/api/reminders/${token}`),
         })),
       ];
     }),
@@ -90,9 +90,20 @@ async function toRemind(userIds: readonly (string | Types.ObjectId)[], slug: str
 
 // The job's workspace as its students' e-mails show it: its name, its kind's building and its address.
 async function schoolOfJob() {
-  const workspace = await Workspace.findById(await workspaceInScope(), { name: 1, slug: 1, kind: 1, brand: 1 }).lean();
+  const workspace = await Workspace.findById(await workspaceInScope(), {
+    name: 1,
+    slug: 1,
+    kind: 1,
+    brand: 1,
+    domain: 1,
+    modules: 1,
+  }).lean();
   return (
-    workspace && { slug: workspace.slug, ...schoolLook(workspace, workspaceUrl(workspace.slug, '/api/address/logo')) }
+    workspace && {
+      slug: workspace.slug,
+      domain: workspace.domain ?? null,
+      ...schoolLook(workspace, workspaceUrl(workspace, '/api/address/logo')),
+    }
   );
 }
 
@@ -140,7 +151,7 @@ async function invite(userIds: string[], invitedBy: string | undefined): Promise
               name: u.name,
               school: workspace,
               inviter: from.inviter,
-              link: workspaceUrl(workspace.slug, '/login'),
+              link: workspaceUrl(workspace, '/login'),
             })
           : u.status === 'invited'
             ? invitationEmail({
@@ -225,7 +236,7 @@ async function announcementPosted(announcementId: string): Promise<void> {
         data: announcementEmail({
           to: person.email,
           name: person.name,
-          link: workspaceUrl(school.slug, href),
+          link: workspaceUrl(school, href),
           school,
           course,
           author: author?.name ?? school.name,
@@ -264,7 +275,7 @@ async function coursePlanPublished(offeringId: string, version: number): Promise
   const code = new Map(course.cos.map((co) => [String(co._id), co.code]));
   const plan = {
     // T7b: students open their course, and its files, at the workspace's address.
-    courseHref: workspaceUrl(school.slug, `/courses/${offeringId}`),
+    courseHref: workspaceUrl(school, `/courses/${offeringId}`),
     courseCode: course.code ?? null,
     courseTitle: course.title,
     credits: formatCredits(offering.credits),
@@ -282,7 +293,7 @@ async function coursePlanPublished(offeringId: string, version: number): Promise
     projects: course.projects,
     textbooks: course.textbooks,
     references: course.references,
-    syllabusPdfHref: course.syllabusFileKey ? workspaceUrl(school.slug, `/api/files/${course.syllabusFileKey}`) : null,
+    syllabusPdfHref: course.syllabusFileKey ? workspaceUrl(school, `/api/files/${course.syllabusFileKey}`) : null,
     objectives: course.objectives,
     cos: course.cos.map(({ code, statement, bloomLevels }) => ({ code, statement, bloomLevels })),
     outcomes: (program?.outcomes ?? []).map(({ code, name }) => ({ code, title: name })),
@@ -321,7 +332,7 @@ async function meetingInvites(job: Extract<MailJob, { kind: 'meetingInvites' }>)
   ]);
   // T7b: a host's link is on the main site; anyone else's on the workspace's address.
   const away = (userId: unknown) =>
-    meeting.hostIds.some((id) => id.equals(String(userId))) ? undefined : school?.slug;
+    meeting.hostIds.some((id) => id.equals(String(userId))) ? undefined : (school ?? undefined);
   const hosts = meeting.hostIds.flatMap((id) => hostUsers.find((u) => u._id.equals(id))?.name ?? []);
   const { APP_URL, MAIL_FROM } = env();
   const passcode = meeting.passcode ?? null;
@@ -349,7 +360,7 @@ async function meetingInvites(job: Extract<MailJob, { kind: 'meetingInvites' }>)
         key: String(g._id),
         email: g.email,
         name: g.name ?? null,
-        link: meetingLinkUrl({ kind: 'guest', guestId: String(g._id) }, school?.slug),
+        link: meetingLinkUrl({ kind: 'guest', guestId: String(g._id) }, school ?? undefined),
         guest: true,
       })),
     ...job.cancelTo.map((c) => ({
@@ -513,7 +524,7 @@ async function testGiven(assessmentId: string): Promise<void> {
             testGivenEmail({
               to: person.email,
               name: person.name,
-              link: workspaceUrl(school.slug, href),
+              link: workspaceUrl(school, href),
               school,
               test: test.title,
               when,
@@ -574,12 +585,12 @@ async function testTomorrow(assessmentId: string): Promise<void> {
       { kind: 'test.tomorrow', title: `Tomorrow at ${at}: ${name}. ${advice}`, href },
       {
         mail: {
-          to: (fresh) => toRemind(fresh, school.slug),
+          to: (fresh) => toRemind(fresh, school),
           of: ({ email, name: to, stop, unsubscribe }) =>
             testTomorrowEmail({
               to: email,
               name: to,
-              link: workspaceUrl(school.slug, href),
+              link: workspaceUrl(school, href),
               school,
               test: test.title,
               at,
@@ -641,17 +652,17 @@ async function runDay({ offeringId, day, items, after }: Extract<MailJob, { kind
     .lean();
   const people = await toRemind(
     page.map((enrolment) => enrolment.studentId),
-    school.slug,
+    school,
   );
   const mails = people.map(({ _id, email, name, stop, unsubscribe }) => ({
     name: 'send' as const,
     data: dayEmail({
       to: email,
       name,
-      link: workspaceUrl(school.slug, `/courses/${offeringId}`),
+      link: workspaceUrl(school, `/courses/${offeringId}`),
       school,
       run: run.title,
-      items: items.map((item) => ({ ...item, href: workspaceUrl(school.slug, item.href) })),
+      items: items.map((item) => ({ ...item, href: workspaceUrl(school, item.href) })),
       stop,
       unsubscribe,
     }),

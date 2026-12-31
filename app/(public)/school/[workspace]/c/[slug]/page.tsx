@@ -1,7 +1,7 @@
 import { Suspense, type ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import { connection } from 'next/server';
 import {
   CalendarBlankIcon,
@@ -52,12 +52,12 @@ export async function generateMetadata({ params }: PageProps<'/school/[workspace
   const price = page.pricing === 'free' ? 'Free' : formatRupees(page.price);
   return shareTags({
     ...saleWords({ item: page.item, title: page.title, summary: page.summary, price, workspace: name }),
-    at: workspaceUrl(school.slug, `/c/${page.slug}`),
+    at: workspaceUrl(school, `/c/${page.slug}`),
     site: name,
     picture: page.cover
-      ? { url: workspaceUrl(school.slug, `/api/covers/${page.id}`), large: true }
+      ? { url: workspaceUrl(school, `/api/covers/${page.id}`), large: true }
       : 'key' in logo
-        ? { url: workspaceUrl(school.slug, '/api/address/logo'), large: false }
+        ? { url: workspaceUrl(school, '/api/address/logo'), large: false }
         : null,
   });
 }
@@ -79,6 +79,10 @@ async function OnSale({ params }: Pick<PageProps<'/school/[workspace]/c/[slug]'>
   const found = await getCoursePage(workspace, slug);
   if (!found) notFound();
   const { page } = found;
+  // M25 (SIT-03): the address leads to the workspace's own domain while one is connected.
+  if (found.workspace.domain && found.workspace.domain !== workspace) {
+    permanentRedirect(workspaceUrl(found.workspace, `/c/${page.slug}`));
+  }
   const [store, rules, seller] = await Promise.all([
     getStoreState(),
     getPlatformSetting('rules'),

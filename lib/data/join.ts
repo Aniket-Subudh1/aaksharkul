@@ -42,10 +42,10 @@ export async function getJoinLink(offeringId: string): Promise<JoinLink> {
   ]);
   if (!offering || !viewer.workspace) notFound();
   return {
-    url: offering.joinToken ? workspaceUrl(viewer.workspace.slug, `/j/${offering.joinToken}`) : null,
+    url: offering.joinToken ? workspaceUrl(viewer.workspace, `/j/${offering.joinToken}`) : null,
     open: offering.joinOpen,
     draft: offering.status === 'draft',
-    sold: page && workspaceUrl(viewer.workspace.slug, `/c/${page.slug}`),
+    sold: page && workspaceUrl(viewer.workspace, `/c/${page.slug}`),
   };
 }
 
@@ -67,6 +67,8 @@ export type JoinLanding = {
   offeringId: string;
   workspaceId: string;
   slug: string;
+  // M25: the workspace's own domain while one is connected: the link is answered there.
+  domain: string | null;
   // Whether someone is signed in at this workspace, and whether they learn or teach in the course already.
   signedIn: boolean;
   enrolled: boolean;
@@ -92,7 +94,7 @@ export async function getJoinLanding(token: string): Promise<JoinLanding> {
   const workspaceId = String(found.workspaceId);
   const offeringId = String(found._id);
   const [workspace, modules, viewer] = await Promise.all([
-    Workspace.findOne({ _id: workspaceId, status: 'active' }, { slug: 1 }).lean(),
+    Workspace.findOne({ _id: workspaceId, status: 'active' }, { slug: 1, domain: 1 }).lean(),
     modulesOf(workspaceId),
     getViewer(),
   ]);
@@ -138,6 +140,7 @@ export async function getJoinLanding(token: string): Promise<JoinLanding> {
       offeringId,
       workspaceId,
       slug: workspace.slug,
+      domain: workspace.domain ?? null,
       signedIn: here !== null,
       sold: page ? `/c/${page.slug}` : null,
       enrolled: Boolean(enrolment) || offering.facultyIds.some((id) => String(id) === here?.id),

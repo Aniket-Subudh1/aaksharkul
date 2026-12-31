@@ -26,6 +26,8 @@ export const cacheTags = {
   listing: (listingId: string) => `listing:${listingId}`,
   storeWorkspace: (workspaceId: string) => `store:ws:${workspaceId}`,
   market: () => 'store:market',
+  // M25: the workspace a name of somebody else's is the own domain of.
+  siteHost: (host: string) => `site-host:${host}`,
   // M20b: the questions a test asked, kept once (`papers`). A paper never changes, so nothing expires this.
   paper: (paperId: string) => `paper:${paperId}`,
   // Every Server Action expires this one (`lib/action.ts`), for the person acting: their browser drops the page regions

@@ -30,7 +30,8 @@ const OWN_W = new Set(['/switch', '/not-a-member']);
 // M19 T7b (§8.8): the host decides. The main site is as before; a workspace's address shows its own sign-in for /login
 // and sends what belongs to the main site there; any other host shows "This address is not in use" (J14) for its pages,
 // while its files and API pass (a health check may use an internal name; no session counts there). No database here:
-// whether an address's workspace exists is for the pages.
+// whether an address's workspace exists is for the pages. M25: a name of somebody else's is treated as an address, and
+// whether it is a workspace's own domain is for the pages too.
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { APP_URL, SITE_DOMAIN } = env();
   const host = normalizeHost(request.headers.get('x-forwarded-host')?.split(',')[0] ?? request.headers.get('host'));
@@ -39,7 +40,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   const file = /\.[a-z0-9]+$/i.test(pathname);
   const passes = file || pathname.startsWith('/api/');
   if (!kind) return passes ? NextResponse.next() : NextResponse.rewrite(new URL('/sign-in', request.url));
-  if (kind.at === 'address') return atAddress(request, kind.slug);
+  if (kind.at !== 'main') return atAddress(request, kind.at === 'own' ? kind.host : kind.slug);
   return passes ? NextResponse.next() : onMainSite(request);
 }
 
@@ -76,7 +77,8 @@ function onMainSite(request: NextRequest) {
   return NextResponse.next();
 }
 
-async function atAddress(request: NextRequest, slug: string) {
+// `place` names the workspace for its public pages: its address's name or, on its own domain, the domain.
+async function atAddress(request: NextRequest, place: string) {
   const { pathname, search, searchParams } = request.nextUrl;
   if (ICONS.has(pathname)) return NextResponse.rewrite(new URL('/api/address/icon', request.url));
   if (/\.[a-z0-9]+$/i.test(pathname) || pathname.startsWith('/api/')) return NextResponse.next();
@@ -108,7 +110,7 @@ async function atAddress(request: NextRequest, slug: string) {
     const page = searchParams.get('page') ?? '';
     const shown = pathname === '/' ? (/^[1-9]\d{0,3}$/.test(page) ? `/${page}` : '') : `${pathname}${search}`;
     const headers = !signedIn && ALIKE.test(pathname) ? { 'Cache-Control': FOR_A_MINUTE } : undefined;
-    return NextResponse.rewrite(new URL(`/school/${slug}${shown}`, request.url), { headers });
+    return NextResponse.rewrite(new URL(`/school/${place}${shown}`, request.url), { headers });
   }
   if (pathname === '/' || pathname === '/learning') return here('/home');
   // The address already names its workspace: `?w=` is dropped.

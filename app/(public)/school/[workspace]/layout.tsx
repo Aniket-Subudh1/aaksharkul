@@ -5,6 +5,7 @@ import { Lockup, PoweredBy } from '@/components/lockup';
 import { PublicFoot } from '@/components/public-foot';
 import { Button } from '@/components/ui/button';
 import { getWorkspaceStore } from '@/lib/data/store-public';
+import { normalizeHost } from '@/lib/domain/hosts';
 import { env } from '@/lib/env';
 import { SLUG_PATTERN } from '@/lib/schemas/workspace';
 import { ReportLink } from './report-link';
@@ -57,10 +58,12 @@ async function Whose({ params }: Pick<LayoutProps<'/school/[workspace]'>, 'param
   );
 }
 
-// The seller's name is read for a real address only, so the build's sample reads no database.
+// The seller's name is read for a real address or domain only, so the build's sample reads no database.
 async function Foot({ params }: Pick<LayoutProps<'/school/[workspace]'>, 'params'>) {
   await connection();
-  if (!SLUG_PATTERN.test((await params).workspace)) return null;
+  const at = (await params).workspace;
+  if (!SLUG_PATTERN.test(at) && normalizeHost(at) !== at) return null;
+  const found = await getWorkspaceStore(at, 1);
   return (
     <PublicFoot
       origin={env().APP_URL}
@@ -69,7 +72,7 @@ async function Foot({ params }: Pick<LayoutProps<'/school/[workspace]'>, 'params
           <Suspense>
             <ReportLink />
           </Suspense>
-          <PoweredBy />
+          {!found?.workspace.ownName && <PoweredBy />}
         </>
       }
     />

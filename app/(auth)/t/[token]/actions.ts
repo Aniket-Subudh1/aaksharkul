@@ -190,7 +190,7 @@ async function sendCode(link: LinkRead, test: string, email: string, name: strin
   const { school } = await here();
   await mailQueue().add(
     'send',
-    guestCodeEmail({ to: email, name, code, test, link: `${linkUrl(school.slug, link.token)}?otp=${String(otp._id)}` }),
+    guestCodeEmail({ to: email, name, code, test, link: `${linkUrl(school, link.token)}?otp=${String(otp._id)}` }),
     {
       jobId: `mail-otp-${String(otp._id)}-${Date.now()}`,
       ...CODE_FIRST,

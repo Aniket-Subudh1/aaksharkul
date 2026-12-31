@@ -196,12 +196,13 @@ export const addMembers = action({ input: AddMembersInput, can: 'members.manage'
 // What the sheet to print shows (J10 step 1), and where it opens. Nothing of it is kept: this answer is the only time the
 // PINs are seen.
 function sheetOf(viewer: Viewer, slips: GivenId[]) {
-  const { name, kind, slug } = here(viewer);
+  const place = here(viewer);
+  const { name, kind } = place;
   return {
     next: '/people/sheet',
     sheet: {
       school: { name, kind },
-      address: new URL(workspaceUrl(slug, '/')).host,
+      address: new URL(workspaceUrl(place, '/')).host,
       madeBy: viewer.name,
       madeAt: formatDateTime(new Date()),
       slips: slips.map(({ name, loginId, pin }) => ({ name, loginId, pin })),
