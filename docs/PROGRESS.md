@@ -35,7 +35,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M22b Uploads that go on | In progress: T0 to T4 built and live | Started 29 Dec 2026 on a plan the owner approved that day (D37), and built by the next: a lesson's video in parts, a record of every video file and the sweep of what no lesson took, a phone's HDR film in ordinary colours, and what the videos take and cost on the superadmin's screens. Live on both servers since 30 Dec 2026 (`aa9c038`). Open: the owner's walk of M22b §10 with a real iPhone and a real Android phone |
 | M23 Institutes | In progress: T0 to T14 built and live | Started 28 Dec 2026; the plan approved that day (D34). The server side is complete (T1 to T9); the mock-ups (T10) were approved on 29 Dec 2026; the batch screens (T11), the test and language screens (T12), Profile's reminder setting and the stop page (T13) and the checks with a batch of 20,000 (T14) are done, and every suite passed on this laptop. Live since 29 Dec 2026 (`b8ef579`), with the edge service. Open: the owner's walk of M23 §17 |
 | M23b Large live classes | Not started | Begun when a school wants to pay for live classes (D34) |
-| M24 University pack | In progress | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). Part 1, T0 to T5, is live since 31 Dec 2026 (`dcd9164`), its screens as the owner approved them; the walk of the milestone's §17 is his. Part 2, T6 to T9, is live since the same day (`5bc22f0`), its screens as he approved them too, and its part of that walk is his. Part 3, T10 to T13, is built, its screens as he approved them on that day (§3, M24 T13), and goes live with this push |
+| M24 University pack | In progress: T0 to T13 built and live | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). Part 1, T0 to T5, is live since 31 Dec 2026 (`dcd9164`), its screens as the owner approved them; the walk of the milestone's §17 is his. Part 2, T6 to T9, is live since the same day (`5bc22f0`), its screens as he approved them too, and its part of that walk is his. Part 3, T10 to T13, is live since that evening (`61e5cdd`), its screens as he approved them (§3, M24 T13), and its part of the walk is his |
 | M25 Own domain and site builder | Not started | |
 | M26 Hardening and launch | In progress: part 1 | Split in two by the owner on 29 Dec 2026 (D35). Part 1, ready to sell (M26 §3.4), comes before M24: P0, P2 and P4 to P8 done and live that day (`ac177ce`). P1 and P3 (copies) wait for the first real customer, on the owner's word; P9 (mail from our domain) and the monitor for his consoles; P10 (the load night) for his word and a larger database plan; P11 is the walk of Gate A |
 
@@ -111,6 +111,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M21 Q35 | A student moved to another e-mail (WSP-17) who bought something there | @owner | What they learn and their reviews go with them; the receipt and the right to a refund stay with the account that paid. Built so (M21 T4) | — |
 | M21 Q34 | An order of a court or the government has 3 hours (M21 §10.10, `05-CASES.md` G1) and is "entered by the superadmin", but no screen of §7.4 enters one | @owner | **Enter an order** on `/platform/complaints`, a small modal, shown with the mock-ups first | the 3-hour clock of an order (M21 T20c) |
 | M21 Q29–Q33 | The teacher's own payment account later; our standing under the IT Rules (counsel); no refund by request once a paid test was started (counsel); the gateway's window from a sub-domain; the hand limit for a University | @owner, @dev | Later; build as an intermediary; yes; keep `/pay` on the main site; none until its price is set | the refund policy's text; launch gate A |
+| M26 Q18 | Google's monitoring agent came with both servers and has sent nothing since 20 Dec 2026: their account in Google's console lacks the two permissions it needs. It takes about 120 MB of memory and 4 % of a processor on each, and writes about 1,500 failures an hour into the server's log. Take it off, or give it the permissions? | @owner | Take it off both: the monitor outside is the one that rings, and memory is what the main server is short of while it builds | — |
 | M26 Q15–Q16 | Consent for children a school gives IDs to; the mail service (SES with tenants) | @owner | The school's, recorded; SES | M26 B11, T18 |
 | UX Q1 | A teacher's Home on a phone was 1.9 screens with one thing waiting and about 2.3 with five (UX-22) | @owner | Settled 27 Dec 2026 ("This too complete"): built that day, see the log. On a phone **Waiting for you** shows one and folds the rest, and **Your week** lists the day's next event with the rest one tap further; a wider screen is as it was | — |
 | M21 Q39 | A buyer in the middle of a paid test at the edge could get their money back by their own request, as we learnt that they began only at the hand-in | @dev | Settled 29 Dec 2026: the test's room is asked first, and the request is refused while it does not answer (M21 §10.6). Live since 29 Dec 2026 (`a8a8538`) | — |
@@ -6319,3 +6320,25 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 - `npm run check:bundle` → 460 files, clean. AC-M24-03: the search finds nothing.
 - All of the above in a copy, so that nothing of a new look came here before the owner's yes. Here, after the files were put in and are the same as the copy's: types clean, `npm test` → 2,233 pass, lint without an error.
 - Not run: the browser tests of what this task does not touch, a real phone, Safari, Firefox.
+
+### 2026-12-31 · M24 part 3, the deploy · Claude Code
+
+**Created** — nothing.
+
+**Changed**
+
+- `61e5cdd` pushed on the owner's word ("yes build the screens as drawn, push it and deploy both"), seven commits since `5bc22f0`, which both servers deployed. No setting, package, unit or file of the servers went with it. The edge service and the code runner were not deployed again: three of the files they reach have changed (`lib/schemas/{outcomes,structure,uploads}.ts`), and they use nothing of what changed there.
+- This file (§2), `docs/00-START-HERE.md`.
+
+**Not done** — How many workspaces had saved weights of their own on the live database was not read: the deploy keeps only its warnings and errors, and no script of ours is run against that database.
+
+**Assumptions** — none.
+
+**Open questions** — M26 Q18 (Google's monitoring agent on both servers), found while looking at the one ask without an answer; it has nothing to do with it.
+
+**Verification**
+
+- The move, rehearsed before the push on a whole local database that `5bc22f0` itself had filled: its seed, the attainment of three classes, and one workspace's weights saved as 0.35 and 0.65. `scripts/sync-indexes.ts` of this release, run twice as each deploy runs it, wrote 35 % beside the two old names and changed nothing else, without a warning. The same classes worked out again by this release have the same level for every outcome.
+- `build-clean.sh`, the build of the commit without any settings → passes.
+- `deployed 61e5cdd` on the live-class server two minutes after the push, on the main server after ten and a half. The sign-in page was asked for from the laptop every three seconds, from before the push until after the switch: 193 times answered with 200, the slowest in 1.5 s, and the last time, half a minute after the switch, not within 15 s. The server had no fault in its logs then and took other connections. Asked again at once, it answered 265 times of 265: 170 from the live-class server, within 0.23 s, and 95 from the laptop, one of them after 4.2 s. So the laptop's own connection is the likely cause; it was not proven.
+- From outside: both sign-in pages and every file they name answer 200, `/api/health` is `"ok":true`, `live.` answers `OK`, the test service refuses a stranger; `/reports/attainment`, `/structure/programmes` and `/settings/outcomes` ask one to sign in, and an exported file is not there for one. Web processes, both workers and LiveKit are active, with no restart, no warning and no error since they started.
