@@ -23,7 +23,9 @@ import type {
   ExpireTagsJob,
   FinalizeLiveJob,
   GithubNightlyJob,
+  CheckDomainJob,
   GithubProjectJob,
+  SiteNightlyJob,
   GradeCodeJob,
   GradeSheetsJob,
   InternalMarksJob,
@@ -100,7 +102,7 @@ type MailQueue = TenantQueue<MailData, MailName>;
 export type MediaName = (typeof JOB_NAMES.media)[number];
 export type MediaData = PackageLessonJob | DeletePackageJob;
 type MediaQueue = TenantQueue<MediaData, MediaName>;
-type SyncData = GithubProjectJob | GithubNightlyJob;
+type SyncData = GithubProjectJob | GithubNightlyJob | CheckDomainJob | SiteNightlyJob;
 type SyncName = (typeof JOB_NAMES.sync)[number];
 type SyncQueue = TenantQueue<SyncData, SyncName>;
 type ComputeData =
@@ -497,6 +499,14 @@ export async function queueEngagementSnapshot(offeringId: string, now: Date, aga
     computeQueue(),
     jobId,
   );
+}
+
+// M25 (SIT-02): a look at a workspace's own domain, now or after a wait. One a minute at most: the same look asked
+// twice in a minute is one job.
+export async function queueCheckDomain(domainId: string, delayMs = 0): Promise<void> {
+  const data: CheckDomainJob = { domainId };
+  const minute = Math.floor((Date.now() + delayMs) / 60_000);
+  await syncQueue().add('checkDomain', data, { jobId: `dom-${domainId}-${minute}`, delay: delayMs });
 }
 
 // M07: a GitHub project's new commits, after a push, a link or "Sync now".

@@ -10,7 +10,7 @@ import { VIDEO_LADDERS } from '@/lib/schemas/video';
 export const JOB_NAMES = {
   mail: ['send', 'fanout', 'push', 'pushSend'],
   media: ['packageLesson', 'deletePackage'],
-  sync: ['githubProject', 'githubNightly'],
+  sync: ['githubProject', 'githubNightly', 'checkDomain', 'siteNightly'],
   compute: [
     'finalizeLiveSession',
     'liveSweep',
@@ -331,6 +331,14 @@ export const GithubProjectJob = z.object({ projectId: objectId });
 export type GithubProjectJob = z.infer<typeof GithubProjectJob>;
 export const GithubNightlyJob = z.object({});
 export type GithubNightlyJob = z.infer<typeof GithubNightlyJob>;
+
+// `sync/checkDomain` (M25): a look at one workspace's own domain: its record at the domain's provider and, until it is
+// connected, whether it answers. `sync/siteNightly`: each night, the connected domain of every workspace with the
+// add-on is looked at again, and an Owner whose add-on is about to end is told.
+export const CheckDomainJob = z.object({ domainId: objectId });
+export type CheckDomainJob = z.infer<typeof CheckDomainJob>;
+export const SiteNightlyJob = z.object({});
+export type SiteNightlyJob = z.infer<typeof SiteNightlyJob>;
 
 // `compute/proctorRetention` (M04b): the daily deletion of old proctoring snapshots.
 export const ProctorRetentionJob = z.object({});

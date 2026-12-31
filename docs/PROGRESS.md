@@ -6590,3 +6590,41 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 - `npm test` → 2,294 pass. Types clean; lint without an error.
 - `npm run test:integration`, whole, in six parts → 1,573 pass (with T8).
 - Not run: a browser. A build and the browser suites of the sign-in, the store and the hop come with T11.
+
+### 2027-01-01 · M25/T8, the looks at a domain, and what its Owner does about it · Claude Code
+
+**Created**
+
+- `worker/jobs/sites.ts`: `checkDomain` (a new domain waits for its record, is opened once so that our server has its certificate, and is connected; a connected one is given up after three nights without its record) and `siteNightly` (every connected domain looked at again; the Owner told 14 days and 1 day before the add-on's last paid day).
+- `lib/data/sites.ts` (`getSiteSection`, `expireOwnHost`), `app/(app)/settings/site-actions.ts` (`requestSiteAddon`, `addDomain`, `checkDomainNow`, `removeDomain`).
+- `tests/integration/sites.test.ts`: 20 cases, the DNS mocked.
+
+**Changed**
+
+- `lib/schemas/jobs.ts`, `lib/queue.ts`, `worker/jobs/sync.ts`, `worker/index.ts`: the two jobs on the `sync` queue, the nightly one at 04:20.
+- `lib/schemas/modules.ts`: the module's jobs; its name in the console is "Own site", as `01-PRODUCT.md` has it, where it said "Own address".
+- `app/(platform)/platform/actions.ts`: `setSitePaidUntil`; turning `site` on tells the Owner; a change of modules forgets what is kept of the domain. `app/(app)/settings/actions.ts`: so does a change of address.
+- `lib/domain/email-templates.ts`: `siteEmail`, the one note about a domain or the add-on.
+- `tests/integration/isolation.test.ts`; the milestone (J4, §5.1, §5.3, §8.1 to §8.3, §8.5, §9.2, §10.1 to §10.4, §10.7, §15), `docs/02-ARCHITECTURE.md` (§6.3, §7.2, §7.4, §8.5, §11), `docs/03-ENGINEERING.md` (§3's routes, §5.3, §5.5).
+
+**Not done**
+
+- The screens (T10), which come after their mock-ups. The add-on's price as a setting of the platform comes with them.
+- The server's own part (T5): until the main server lets other names in and has one certificate for every address, a domain's look stays at "getting a certificate". It needs the owner's word for a token and a restart of a second.
+- One real domain on the live server (T11).
+
+**Assumptions**
+
+- **The nightly look asks the DNS alone,** never whether the domain answers: a fault of our own server would otherwise give every customer's domain up after three nights.
+- **Check now takes up a domain that was given up,** so its Owner need not remove it and add it again.
+- The look's entries in the activity log are under whoever added the domain: the log knows no actor that is nobody.
+- A resolver that does not answer fails the job, which the queue tries again; nothing is changed for it.
+
+**Open questions** — none.
+
+**Verification**
+
+- `npm test` → 2,294 pass. Types clean; lint without an error.
+- `npm run test:integration`, whole, in six parts → 1,573 pass; `sites.test` 20 of them. Its first run found one fault of the code: the last paid day was kept as the midnight after it, so both reminders came a day late.
+- Each of the three commits (`M25(models)`, `M25(tenancy)`, `M25(worker)`) is type-checked by itself in a copy of its own.
+- Not run: a browser; nothing on a server.

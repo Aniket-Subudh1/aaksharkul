@@ -10,16 +10,19 @@ import { keepLink } from '@/lib/auth/keep';
 import { enterAsSupport, leaveAsSupport } from '@/lib/auth/session';
 import { assertRunsFit } from '@/lib/data/enrolment';
 import { setWorkspaceListings } from '@/lib/data/listings';
+import { expireOwnHost } from '@/lib/data/sites';
 import { settleReport } from '@/lib/data/takedowns';
 import { presetRoles } from '@/lib/data/members';
 import { passOwnership } from '@/lib/data/ownership';
 import { QUEUE_NAMES, queueOf } from '@/lib/data/platform';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
-import { transferAskedEmail } from '@/lib/domain/email-templates';
+import { siteEmail, transferAskedEmail } from '@/lib/domain/email-templates';
 import { activeOn } from '@/lib/domain/membership';
 import { presetsOf } from '@/lib/domain/permissions';
 import { handLimitOf } from '@/lib/domain/store';
+import { istDateToDate } from '@/lib/domain/time';
+import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 import { Membership } from '@/lib/models/membership';
 import { Role } from '@/lib/models/role';
@@ -37,6 +40,7 @@ import {
   WithReasonInput,
   WorkspaceRef,
 } from '@/lib/schemas/workspace';
+import { SetSitePaid } from '@/lib/schemas/sites';
 import { SetHandLimit } from '@/lib/schemas/store';
 import { withWorkspace } from '@/lib/tenancy';
 
@@ -141,6 +145,57 @@ export const platformSetModules = platformAction(SetModulesInput, async (input, 
     );
   });
   await setWorkspaceListings(workspaceId, { status: before.status, modules });
+  // M25 (SIT-03): its own domain is served only with the add-on, so what is kept of it is read anew. J2: an Owner
+  // whose add-on has just been turned on is told that it is there.
+  await expireOwnHost(workspaceId);
+  if (modules.includes('site') && !before.modules.includes('site')) {
+    const owner = await User.findById(before.ownerId, { name: 1, email: 1 }).lean();
+    if (owner?.email) {
+      await mailQueue().add(
+        'send',
+        siteEmail({
+          to: owner.email,
+          name: owner.name,
+          link: new URL(`/settings?section=site&w=${before.slug}`, env().APP_URL).href,
+          subject: `Your own domain and site are ready for ${before.name}`,
+          heading: 'Your own domain and site are ready',
+          said: `${before.name} now has the own domain and site. Our name no longer shows on your pages and e-mails.`,
+          then: 'Open Settings to connect your domain.',
+          button: 'Open Settings',
+        }),
+        { jobId: `mail-site-ready-${workspaceId}-${Date.now()}` },
+      );
+    }
+  }
+  refresh();
+});
+
+// M25 (SIT-01): the last day a workspace's own-domain add-on is paid for, set once the money has come. The module is
+// turned on and off as every module is; this day is what its Owner is reminded of.
+export const setSitePaidUntil = platformAction(SetSitePaid, async ({ workspaceId, paidUntil }, viewer) => {
+  const before = await workspaceBy(workspaceId);
+  // The day itself, at its start: what is told and shown of it is the day.
+  const until = paidUntil ? istDateToDate(paidUntil) : null;
+  await mongoose.connection.transaction(async (session) => {
+    await Workspace.updateOne(
+      { _id: workspaceId },
+      until ? { $set: { sitePaidUntil: until } } : { $unset: { sitePaidUntil: 1 } },
+      { session },
+    );
+    await inIt(workspaceId, () =>
+      writeAudit(
+        {
+          actorId: viewer.id,
+          action: 'site.addon_paid',
+          entity: 'workspace',
+          entityId: workspaceId,
+          before: { paidUntil: before.sitePaidUntil ?? null },
+          after: { paidUntil: until },
+        },
+        session,
+      ),
+    );
+  });
   refresh();
 });
 

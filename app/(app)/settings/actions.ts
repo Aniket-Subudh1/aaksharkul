@@ -9,6 +9,7 @@ import { writeAudit } from '@/lib/audit';
 import { checkPassword } from '@/lib/auth/sign-in';
 import { setWorkspaceListings } from '@/lib/data/listings';
 import { QUEUE_NAMES, queueOf } from '@/lib/data/integrations';
+import { expireOwnHost } from '@/lib/data/sites';
 import { addressTaken, deleteEmptyWorkspace, inTheWayOf, whatIsInside } from '@/lib/data/workspaces';
 import { db, isDuplicateKey } from '@/lib/db';
 import { settingsOn, usesOf, withUses } from '@/lib/domain/modules';
@@ -235,6 +236,8 @@ export const changeAddress = action(
       if (isDuplicateKey(error)) throw taken();
       throw error;
     }
+    // M25: what is kept of its own domain names the address too.
+    await expireOwnHost(id);
     refresh();
   },
 );

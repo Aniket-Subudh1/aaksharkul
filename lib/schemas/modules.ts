@@ -68,7 +68,7 @@ export const MODULE_NAMES: Record<ModuleKey, { name: string; line: string }> = {
   projects: { name: 'Projects', line: 'Project groups, a task board, GitHub, reviews' },
   engagement: { name: 'Engagement', line: 'An engagement score and trend for each student' },
   ai: { name: 'AI help', line: 'Drafting questions; suggesting outcomes and levels (a person always confirms)' },
-  site: { name: 'Own address', line: 'A sub-address or own domain, and the site builder (paid)' },
+  site: { name: 'Own site', line: 'Its own domain, a landing page it designs, and our name removed (paid)' },
 };
 
 // A new workspace's modules by kind; the modules marked "on request" start off, and live classes are a paid extra in
@@ -230,5 +230,5 @@ export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
     jobs: ['engagementSnapshot', 'engagementNightly'],
   },
   ai: { menu: [], tabs: [], settings: [], jobs: ['draftQuestions'] },
-  site: none,
+  site: { ...none, jobs: ['checkDomain', 'siteNightly'] },
 };

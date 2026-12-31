@@ -63,6 +63,8 @@ if (queues.includes('sync')) {
     { pattern: '30 1 * * *', tz },
     { name: 'githubNightly', data: {} },
   );
+  // M25 (SIT-02): each night, every connected domain is looked at again.
+  await syncQueue().upsertJobScheduler('siteNightly', { pattern: '20 4 * * *', tz }, { name: 'siteNightly', data: {} });
 }
 log.info('worker started', { queues: workers.map((w) => w.name) });
 

@@ -81,6 +81,7 @@ import * as studentIds from '@/lib/data/student-ids';
 import * as surveys from '@/lib/data/surveys';
 import * as terms from '@/lib/data/terms';
 import * as testHome from '@/lib/data/test-home';
+import * as sites from '@/lib/data/sites';
 import * as testLinks from '@/lib/data/test-links';
 import * as testPeople from '@/lib/data/test-people';
 import * as uploads from '@/lib/data/uploads';
@@ -1655,6 +1656,10 @@ const TABLE: Record<string, Entry> = {
   'brand.logoUrlHere': {
     skip: 'the logo of the address in the request, which names its own workspace (workspace-brand.test.ts)',
   },
+  'sites.getSiteSection': { a: () => sites.getSiteSection() },
+  'sites.expireOwnHost': {
+    skip: 'forgets what is kept of the domain of the workspace its caller names; reads nothing back (sites.test.ts)',
+  },
   'workspaces.modulesOf': {
     skip: 'a workspace’s modules by its id, for a link opened signed out and a job (modules.test.ts)',
   },
@@ -1742,6 +1747,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   uploads,
   users,
   video,
+  sites,
   workspaces,
 };
 
