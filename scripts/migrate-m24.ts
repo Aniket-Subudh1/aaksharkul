@@ -1,5 +1,6 @@
 import { nextCode } from '@/lib/domain/outcomes';
 import { log } from '@/lib/log';
+import { Attainment } from '@/lib/models/attainment';
 import { Course } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Offering } from '@/lib/models/offering';
@@ -12,6 +13,7 @@ import { OUTCOME_KINDS, OUTCOME_LIMITS, type Outcome } from '@/lib/schemas/outco
 export async function moveToM24(): Promise<void> {
   await dropOldNames();
   await moveOutcomes();
+  await moveShares();
 }
 
 // The names of the release before the last: a class carries the rules it is marked by, and the two settings they came from
@@ -60,4 +62,17 @@ function outcomesFrom(titles: readonly { code: string; title: string }[], linked
     }
     return outcomes;
   });
+}
+
+// What the internal marks and the exam count in a course outcome were two shares that had to add up to 1. Now the first is
+// given in per cent, and the exam is the rest.
+async function moveShares(): Promise<void> {
+  await Setting.collection.updateMany(
+    { key: 'attainment', 'value.cieWeight': { $type: 'number' }, 'value.internalPct': { $exists: false } },
+    [{ $set: { 'value.internalPct': { $round: [{ $multiply: [100, '$value.cieWeight'] }] } } }],
+  );
+  await Attainment.collection.updateMany(
+    { 'config.cieWeight': { $type: 'number' }, 'config.internalPct': { $exists: false } },
+    [{ $set: { 'config.internalPct': { $round: [{ $multiply: [100, '$config.cieWeight'] }] } } }],
+  );
 }

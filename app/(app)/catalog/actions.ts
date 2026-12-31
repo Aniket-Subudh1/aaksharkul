@@ -56,7 +56,7 @@ async function loadCourse<F extends string>(viewer: Viewer, courseId: string, fi
 
 function requireCredit(credits: { theory: number; practice: number; project: number }) {
   if (courseMode(credits) === 'noncredit') {
-    throw new AppError('VALIDATION', 'A non-credit course has no course outcomes or mapping.');
+    throw new AppError('VALIDATION', 'A non-credit course has no course outcomes and no map.');
   }
 }
 

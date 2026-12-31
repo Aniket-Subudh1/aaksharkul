@@ -136,10 +136,10 @@ export function computeOfferingAttainment(input: {
           withoutMarks: input.students.length - considered.length,
         };
   if (exam && !see && input.students.length > 0) {
-    warnings.push('No end-semester marks yet: each value is the internal assessments alone (CIE only).');
+    warnings.push('No exam marks yet: each level is from the tests alone.');
   } else if (see && see.withoutMarks > 0) {
     warnings.push(
-      `${see.withoutMarks} student${see.withoutMarks === 1 ? ' has' : 's have'} no end-semester marks and ${see.withoutMarks === 1 ? 'is' : 'are'} left out of the SEE.`,
+      `${see.withoutMarks} student${see.withoutMarks === 1 ? ' has' : 's have'} no exam marks and ${see.withoutMarks === 1 ? 'is' : 'are'} left out of the exam’s part.`,
     );
   }
 
@@ -154,12 +154,12 @@ export function computeOfferingAttainment(input: {
       if (reaches((100 * sum.marks) / sum.maxMarks, s.targetPct)) attained += 1;
     }
     if (assessed === 0) {
-      warnings.push(`${co.code} was not assessed in any published assessment.`);
+      warnings.push(`No published test asks ${co.code}, so it has no level.`);
       return { ...about, cie: null, value: null, met: null };
     }
     const pct = (100 * attained) / assessed;
     const cieLevel = level(pct, s);
-    const value = see ? roundHalfUp(s.cieWeight * cieLevel + s.seeWeight * see.level, 2) : cieLevel;
+    const value = see ? roundHalfUp((s.internalPct * cieLevel + (100 - s.internalPct) * see.level) / 100, 2) : cieLevel;
     return {
       ...about,
       cie: { assessed, attained, pct: roundHalfUp(pct, 2), level: cieLevel },
@@ -186,9 +186,26 @@ export type OutcomeValue = {
   directOnly: boolean;
 };
 
+// What the maps link to and the programme does not have: it counts for nothing there, and is said.
+export function strayLinks(
+  records: readonly { courseId: string; cells: readonly { coId: string; outcome: string }[] }[],
+  outcomeCodes: readonly string[],
+): string[] {
+  const links = new Set(
+    records.flatMap(({ courseId, cells }) =>
+      cells.flatMap(({ coId, outcome }) => (outcomeCodes.includes(outcome) ? [] : [`${outcome}:${courseId}:${coId}`])),
+    ),
+  );
+  return [...Map.groupBy(links, (link) => link.split(':')[0])]
+    .sort(([a], [b]) => byOutcomeCode(a, b))
+    .map(
+      ([code, { length }]) =>
+        `${length} ${length === 1 ? 'link goes' : 'links go'} to ${code}, which this programme does not have.`,
+    );
+}
+
 // A programme's attainment from its courses' records, for each of its outcomes. A course taught in several sections is
-// one course, the mean of its sections' values (A-182); the programme's is the mean of the courses', rounded once. What a
-// map links to and the programme does not have counts for nothing, and is said.
+// one course, the mean of its sections' values (A-182); the programme's is the mean of the courses', rounded once.
 export function computeProgramAttainment(
   records: readonly {
     courseId: string;
@@ -225,12 +242,6 @@ export function computeProgramAttainment(
     }),
   }));
 
-  const links = new Set(
-    records.flatMap(({ courseId, cells }) =>
-      cells.flatMap(({ coId, outcome }) => (outcomeCodes.includes(outcome) ? [] : [`${outcome}:${courseId}:${coId}`])),
-    ),
-  );
-  const missing = [...Map.groupBy(links, (link) => link.split(':')[0])].sort(([a], [b]) => byOutcomeCode(a, b));
   return {
     courses: courses.map(({ courseId, means }) => ({
       courseId,
@@ -239,9 +250,6 @@ export function computeProgramAttainment(
     outcomes: outcomeCodes.map((code, i) =>
       valueOf(code, mean(courses.map((c) => c.means[i].direct)), mean(courses.map((c) => c.means[i].indirect))),
     ),
-    warnings: missing.map(
-      ([code, { length }]) =>
-        `${length} ${length === 1 ? 'link goes' : 'links go'} to ${code}, which this programme does not have.`,
-    ),
+    warnings: strayLinks(records, outcomeCodes),
   };
 }

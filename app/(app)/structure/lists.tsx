@@ -21,12 +21,22 @@ type Adds = {
   description: string;
   action: (input: FormData) => Promise<ActionResult<unknown>>;
   trigger?: ReactNode;
+  // A row of five boxes needs the room.
+  size?: 'wide' | 'full';
 };
 
-const Adding = ({ what, icon, description, action, trigger, children }: Adds & { children: ReactNode }) => (
+const Adding = ({
+  what,
+  icon,
+  description,
+  action,
+  trigger,
+  size = 'wide',
+  children,
+}: Adds & { children: ReactNode }) => (
   <FormDialog
     {...(trigger ? { trigger } : { openParam: what })}
-    size="wide"
+    size={size}
     icon={<PageIcon name={icon} className="size-8" />}
     title={`Add ${what}`}
     description={description}
@@ -115,6 +125,7 @@ export const AddProgrammes = ({
     icon="programmes"
     description="What a student is admitted to, like a B.Tech. in one branch."
     action={addPrograms}
+    size={outcomes ? 'full' : 'wide'}
   >
     <RowsInput
       label="Your programmes"
@@ -125,7 +136,7 @@ export const AddProgrammes = ({
         {
           key: 'departmentId',
           label: 'Department',
-          width: '7rem',
+          width: outcomes ? '10rem' : '7rem',
           span: 4,
           follows: 'same',
           // The code alone, which leaves the programme's name its room.
@@ -147,10 +158,10 @@ export const AddProgrammes = ({
               {
                 key: 'start',
                 label: 'Outcomes',
-                width: '9rem',
+                width: '14rem',
                 follows: 'same' as const,
                 options: [
-                  { value: 'engineering', label: 'The 11 for engineering' },
+                  { value: 'engineering', label: 'NBA’s 11 for engineering' },
                   { value: 'none', label: 'None yet' },
                 ],
                 start: 'engineering',

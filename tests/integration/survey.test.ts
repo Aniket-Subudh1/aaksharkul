@@ -92,11 +92,12 @@ describe('opening a survey', () => {
   it('asks each student of the class once about the outcomes as they are, until the end of the day', async () => {
     const w = await world(2);
     await signInAs(w.teacher);
-    expect(await getClassSurvey(w.id)).toEqual({ canRun: true, survey: null });
+    expect(await getClassSurvey(w.id)).toEqual({ canRun: true, draft: false, survey: null });
     expect(await open(w)).toMatchObject({ ok: true });
     const closesAt = endOfDay(inDays(14));
     expect(await getClassSurvey(w.id)).toEqual({
       canRun: true,
+      draft: false,
       survey: { open: true, closesAt, answered: 0, students: 2 },
     });
     expect(await open(w)).toMatchObject({ ok: false, code: 'CONFLICT', message: 'The survey was already opened.' });
@@ -136,12 +137,13 @@ describe('opening a survey', () => {
     ]);
     const says = async (offering: { _id: Types.ObjectId }) =>
       openSurvey(form({ offeringId: String(offering._id), closesOn: inDays(3) }));
+    expect(await getClassSurvey(String(draft._id))).toEqual({ canRun: true, draft: true, survey: null });
     expect(await says(draft)).toMatchObject({ code: 'CONFLICT', message: 'Open the class to its students first.' });
     expect(await says(skill)).toMatchObject({ code: 'CONFLICT', message: 'Only credit courses have attainment.' });
     expect(await says(none)).toMatchObject({ code: 'CONFLICT', message: 'This class has no course outcomes yet.' });
     expect(await Survey.countDocuments({ offeringId: { $in: [w.id, draft._id, skill._id, none._id] } })).toBe(0);
     await signInAs(w.assistant);
-    expect(await getClassSurvey(w.id)).toEqual({ canRun: false, survey: null });
+    expect(await getClassSurvey(w.id)).toEqual({ canRun: false, draft: false, survey: null });
   });
 
   it('is not there with the module off', async () => {
@@ -218,7 +220,10 @@ describe('closing', () => {
     expect(await getClassSurvey(w.id)).toMatchObject({ survey: { open: true, closesAt: later } });
     expect(await computeQueue().getJob(`att-${w.id}-survey-${later.getTime()}`)).toBeDefined();
 
-    expect(await closeSurvey(form({ offeringId: w.id }))).toMatchObject({ ok: true });
+    expect(await closeSurvey(form({ offeringId: w.id }))).toEqual({
+      ok: true,
+      data: { message: 'The survey is closed.' },
+    });
     expect(await getClassSurvey(w.id)).toMatchObject({ survey: { open: false } });
     expect(await computeQueue().getJob(`att-${w.id}`)).toBeDefined();
     const over = { ok: false, code: 'CONFLICT', message: 'This survey is closed. Reload the page.' };
@@ -247,7 +252,9 @@ describe('what a survey adds to the attainment', () => {
     expect(during?.cos.map((co) => co.indirect)).toEqual([null, null, null]);
     expect(during?.warnings.join()).not.toContain('survey');
 
-    await closeSurvey(form({ offeringId: w.id }));
+    expect(await closeSurvey(form({ offeringId: w.id }))).toMatchObject({
+      data: { message: 'The survey is closed. What the class said shows here within a minute.' },
+    });
     // One leaves the class after answering: what the others said cannot be told from the difference.
     await Enrollment.updateOne({ offeringId: w.id, studentId: w.students[4]._id }, { $set: { status: 'dropped' } });
     const after = await said(w);

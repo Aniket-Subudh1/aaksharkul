@@ -27,12 +27,13 @@ const ticked = (fallback: boolean) =>
   z
     .preprocess((value) => (Array.isArray(value) ? value.includes('yes') : value === 'no' ? false : value), z.boolean())
     .default(fallback);
-const weight = (fallback: number) =>
+// How much one of two things counts, the other being the rest.
+const partOf = (fallback: number) =>
   z.coerce
-    .number({ error: 'Enter a weight.' })
-    .min(0, 'Use a weight from 0 to 1.')
-    .max(1, 'Use a weight from 0 to 1.')
-    .multipleOf(0.05, 'Use steps of 0.05.')
+    .number({ error: 'Enter a percentage.' })
+    .min(0, 'Use 0 to 100 %.')
+    .max(100, 'Use 0 to 100 %.')
+    .multipleOf(5, 'Use steps of 5 %.')
     .default(fallback);
 
 // M20d: the languages offered, out of the runner's six. A form posts the ticked boxes, and an empty value with them
@@ -216,8 +217,8 @@ export const SETTINGS = {
         level3Pct: levelPct(70),
         level2Pct: levelPct(60),
         level1Pct: levelPct(50),
-        cieWeight: weight(0.5),
-        seeWeight: weight(0.5),
+        // A course outcome by its tests and assignments; the rest is the exam.
+        internalPct: partOf(50),
         defaultTargetLevel: z.coerce
           .number({ error: 'Enter a level.' })
           .min(0, 'Use a level from 0 to 3.')
@@ -225,39 +226,24 @@ export const SETTINGS = {
           .multipleOf(0.1, 'Use steps of 0.1.')
           .default(2),
         // UNI-04: a programme outcome by the marks (direct); the rest is what the students say in their survey (indirect).
-        directPct: z.coerce
-          .number({ error: 'Enter a percentage.' })
-          .min(0, 'Use 0 to 100 %.')
-          .max(100, 'Use 0 to 100 %.')
-          .multipleOf(5, 'Use steps of 5 %.')
-          .default(80),
+        directPct: partOf(80),
         surveyDays: whole(14, 1, SURVEY_LIMITS.days, 'days'),
       })
       .superRefine((a, ctx) => {
         const fail = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
         if (a.level3Pct <= a.level2Pct) fail('level2Pct', `Use less than ${a.level3Pct} %, the level 3 threshold.`);
         if (a.level2Pct <= a.level1Pct) fail('level1Pct', `Use less than ${a.level2Pct} %, the level 2 threshold.`);
-        // Steps of 0.05 add up exactly in hundredths.
-        if (Math.round(100 * (a.cieWeight + a.seeWeight)) !== 100) {
-          fail(
-            'seeWeight',
-            `The weights add up to ${Math.round(100 * (a.cieWeight + a.seeWeight)) / 100}; they must add up to 1.`,
-          );
-        }
       }),
     label: 'Outcomes',
-    description: 'When a course’s outcomes, and then a programme’s, count as reached from the marks.',
+    description: 'When an outcome counts as reached, and what counts towards it.',
     fieldHelp: {
-      targetPct:
-        'A student attains a course outcome when their marks on the questions tagged with it reach this share, and attains the end-semester part when their external marks do.',
-      level3Pct: 'The share of students who attain an outcome that makes it level 3.',
-      level2Pct: 'The share that makes it level 2; below this but at least the next, level 1.',
-      level1Pct: 'The share that makes it level 1; below it, level 0.',
-      cieWeight: 'How much the internal (continuous) assessments count in an outcome’s value.',
-      seeWeight: 'How much the end-semester exam counts; the two weights add up to 1.',
-      defaultTargetLevel: 'The value every course outcome is meant to reach; a course outcome at or above it is met.',
-      directPct:
-        'The rest is what students say in the survey at the end of a course. Without answers, marks count alone.',
+      targetPct: 'On the questions that test it, and in the exam.',
+      level3Pct: 'Of the students who reach it.',
+      level2Pct: 'Of the students who reach it.',
+      level1Pct: 'Below this, the level is 0.',
+      internalPct: 'Tests and assignments. The exam counts for the rest; until its marks are in, they count alone.',
+      defaultTargetLevel: 'What each outcome is meant to reach, from 0 to 3.',
+      directPct: 'What students say in the survey counts for the rest. Without a survey, marks count alone.',
       surveyDays: 'The day a new survey closes. Whoever opens one can choose another.',
     },
   },

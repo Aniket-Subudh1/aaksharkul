@@ -119,6 +119,7 @@ export function FormDialog({
   onOpened,
   unsaved = false,
   onDiscard,
+  stays = false,
   children,
 }: {
   // Absent for a dialog its address opens (`?new=<openParam>`): one the page holds from the start and a `NewLink` opens
@@ -141,7 +142,8 @@ export function FormDialog({
   // closes it, whatever `submitLabel` says of the action there would be.
   action?: (input: FormData) => Promise<ActionResult<unknown>>;
   submitLabel: string;
-  successMessage: string;
+  // Said at the foot of the screen as it closes. One that `stays` shows what came of it instead.
+  successMessage?: string;
   submitVariant?: 'default' | 'destructive';
   // The name of the window the action's `next` opens in (ActionForm); this page then stays, read again unless `onOpened`
   // says what it does instead.
@@ -150,6 +152,8 @@ export function FormDialog({
   // What the caller holds besides the form's own boxes (people in a list, files): whether there is any, and its end.
   unsaved?: boolean;
   onDiscard?: () => void;
+  // It stays open after its action, and shows itself what came of it (a file being made). What is chosen in it is no loss.
+  stays?: boolean;
   children?: ReactNode;
 }) {
   const router = useRouter();
@@ -212,7 +216,7 @@ export function FormDialog({
     return () => cancelAnimationFrame(frame);
   }, [early]);
 
-  const isTyped = () => unsaved || (before.current !== null && filledIn(body.current) !== before.current);
+  const isTyped = () => !stays && (unsaved || (before.current !== null && filledIn(body.current) !== before.current));
   // The page's address without this dialog; null where the address does not name it. As the browser has it: an address
   // put back a moment ago (`left`) is not in `params` yet.
   function without(): string | null {
@@ -235,7 +239,7 @@ export function FormDialog({
     saved.current = null;
     const next = onOpened || newWindow ? null : nextOf(done.data);
     const address = without();
-    say(messageOf(done.data) ?? successMessage);
+    say(messageOf(done.data) ?? successMessage ?? 'Saved.');
     setOpen(false);
     // Another page takes the place of this dialog's address, so Back does not open the dialog again.
     if (next) return address ? router.replace(next) : router.push(next);
@@ -360,7 +364,9 @@ export function FormDialog({
                 onPendingChange={setPending}
                 onStep={setStep}
                 onSuccess={(data) => {
-                  saved.current = { data };
+                  // What came of it stands at the top of a window that stays.
+                  if (stays) body.current?.scrollTo({ top: 0 });
+                  else saved.current = { data };
                 }}
                 secondary={
                   step > 1 && !free ? (
@@ -370,7 +376,7 @@ export function FormDialog({
                   ) : (
                     <DialogClose asChild>
                       <Button type="button" variant="outline" disabled={pending}>
-                        Cancel
+                        {stays ? 'Close' : 'Cancel'}
                       </Button>
                     </DialogClose>
                   )

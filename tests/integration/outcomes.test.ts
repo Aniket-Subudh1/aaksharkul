@@ -1,5 +1,6 @@
 import type { Types } from 'mongoose';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { myReports } from '@/app/(app)/reports/mine';
 import { addOutcome, editOutcome, removeOutcome, startOutcomes } from '@/app/(app)/structure/actions';
 import { getAttainmentFilters, getProgramAttainment } from '@/lib/data/attainment-views';
 import { getCatalogCourse, getOutcomeColumns } from '@/lib/data/courses';
@@ -8,10 +9,12 @@ import { db } from '@/lib/db';
 import { Attainment } from '@/lib/models/attainment';
 import { AuditLog } from '@/lib/models/audit-log';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
+import { Department } from '@/lib/models/department';
 import { Intake } from '@/lib/models/intake';
 import { Membership } from '@/lib/models/membership';
 import { Program } from '@/lib/models/program';
 import { Role } from '@/lib/models/role';
+import { School } from '@/lib/models/school';
 import { Workspace } from '@/lib/models/workspace';
 import { NBA_ENGINEERING_POS } from '@/lib/schemas/outcomes';
 import type { Permission } from '@/lib/schemas/permissions';
@@ -116,7 +119,7 @@ describe('a programme’s outcomes', () => {
     await asAdmin();
     const program = await makeProgram({ outcomes: [outcome('PSO1', 'Placement', 'Find work.')] });
     const start = () => startOutcomes(form({ programId: String(program._id) }));
-    expect(await start()).toMatchObject({ ok: true });
+    expect(await start()).toEqual({ ok: true, data: { message: '11 outcomes added.' } });
     expect(await kept(program)).toEqual([...NBA_ENGINEERING_POS, outcome('PSO1', 'Placement', 'Find work.')]);
     expect(await start()).toMatchObject({ code: 'CONFLICT', message: 'This programme has outcomes already.' });
   });
@@ -148,7 +151,7 @@ describe('a programme’s outcomes', () => {
       message: 'Only the last PO or PSO can be removed.',
     });
     expect(await remove(program, 'PO2')).toMatchObject({ ok: true });
-    expect(await remove(program, 'PSO1')).toMatchObject({ ok: true });
+    expect(await remove(program, 'PSO1')).toEqual({ ok: true, data: { message: 'PSO1 removed.' } });
     expect(await remove(program, 'PSO1')).toMatchObject({ code: 'NOT_FOUND' });
     expect(await codes(program)).toEqual(['PO1']);
     expect(await AuditLog.countDocuments({ entityId: program._id })).toBe(3);
@@ -170,8 +173,9 @@ describe('a programme’s outcomes', () => {
         .map((one) => ({ id: String(one._id), code: one.code, title: one.title }))
         .sort((a, b) => String(a.code).localeCompare(String(b.code)));
     expect(await getProgramOutcomes(String(program._id))).toEqual({
-      program: { id: String(program._id), code: program.code, name: program.name },
+      program: { id: String(program._id), code: program.code, name: program.name, department: null },
       canEdit: true,
+      courses: 3,
       outcomes: [
         { ...outcome('PO1', 'One'), removable: false, courses: of(first, second) },
         { ...outcome('PO2', 'Two'), removable: true, courses: [] },
@@ -214,6 +218,58 @@ describe('who sets and sees them', () => {
       await expect(getProgramOutcomes(String((await makeProgram())._id))).rejects.toThrow(NOT_FOUND);
     },
   );
+
+  it('Reports holds what somebody may open, and nothing of a module that is off', async () => {
+    const reports = async () => (await myReports()).map((one) => one.href);
+    await signInAs(await makeUser({ presets: ['teacher'] }));
+    expect(await reports()).toEqual([]);
+    await asKeeper(newId(), ['outcomes.manage']);
+    expect(await reports()).toEqual(['/reports/attainment']);
+    await asKeeper(newId(), ['reports.view']);
+    expect(await reports()).toEqual(['/reports/ce', '/reports/attainment', '/reports/engagement']);
+    const workspaceId = await workspaceInScope();
+    await Workspace.updateOne({ _id: workspaceId }, { $pull: { modules: { $in: ['evaluation', 'engagement'] } } });
+    try {
+      expect(await reports()).toEqual(['/reports/attainment']);
+    } finally {
+      await Workspace.updateOne(
+        { _id: workspaceId },
+        { $addToSet: { modules: { $each: ['evaluation', 'engagement'] } } },
+      );
+    }
+  });
+
+  it('a Dean and a Head of department read those of their part, and nobody else’s', async () => {
+    const tag = newId().toHexString().slice(-6);
+    const [school, other] = await School.create([
+      { code: `A${tag}`, name: 'Engineering' },
+      { code: `B${tag}`, name: 'Law' },
+    ]);
+    const [own, elsewhere] = await Department.create([
+      { code: `A${tag}`, name: 'Computing', schoolId: school._id },
+      { code: `B${tag}`, name: 'Contracts', schoolId: other._id },
+    ]);
+    const program = await makeProgram({ departmentId: own._id, outcomes: [outcome('PO1', 'One', 'Does one.')] });
+    for (const who of [
+      await makeUser({ presets: ['dean'], schoolId: school._id }),
+      await makeUser({ presets: ['hod'], departmentId: own._id }),
+    ]) {
+      await signInAs(who);
+      expect(await getProgramOutcomes(String(program._id))).toMatchObject({
+        program: { name: program.name, department: 'Computing' },
+        canEdit: false,
+        outcomes: [{ code: 'PO1', statement: 'Does one.' }],
+      });
+      expect(await add(program, 'po')).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+    }
+    for (const who of [
+      await makeUser({ presets: ['dean'], schoolId: other._id }),
+      await makeUser({ presets: ['hod'], departmentId: elsewhere._id }),
+    ]) {
+      await signInAs(who);
+      await expect(getProgramOutcomes(String(program._id))).rejects.toThrow(NOT_FOUND);
+    }
+  });
 
   it('a teacher is sent home', async () => {
     const program = await makeProgram();
@@ -279,7 +335,7 @@ describe('a programme’s attainment', () => {
     const departmentId = newId();
     const program = await makeProgram({
       departmentId,
-      outcomes: [outcome('PO1', 'One'), outcome('PO2', 'Two')],
+      outcomes: [outcome('PO1', 'One', 'Does one.'), outcome('PO2', 'Two')],
     });
     const intake = await Intake.create({ programId: program._id, name: 'Batch O', startYear: 2026, sections: [] });
     const stored = async (value: number, indirect: number | null, ...links: Parameters<typeof mapped>) => {
@@ -307,15 +363,23 @@ describe('a programme’s attainment', () => {
     const input = { programId: String(program._id), intakeId: String(intake._id) };
     const expected = {
       outcomes: [
-        { code: 'PO1', name: 'One', direct: 2, indirect: 2.03, overall: 2.01, directOnly: false },
-        { code: 'PO2', name: 'Two', direct: null, indirect: null, overall: null, directOnly: false },
+        {
+          code: 'PO1',
+          name: 'One',
+          statement: 'Does one.',
+          direct: 2,
+          indirect: 2.03,
+          overall: 2.01,
+          directOnly: false,
+        },
+        { code: 'PO2', name: 'Two', statement: '', direct: null, indirect: null, overall: null, directOnly: false },
       ],
       warnings: ['2 links go to PO12, which this programme does not have.'],
     };
     // Whoever reads the reports of the department, and whoever sets its outcomes.
     for (const permission of ['reports.view', 'outcomes.manage'] as const) {
       await asKeeper(departmentId, [permission]);
-      expect(await getProgramAttainment(input)).toMatchObject(expected);
+      expect(await getProgramAttainment(input)).toMatchObject({ ...expected, opensClasses: false });
       expect((await getAttainmentFilters({})).programmes.map((one) => one.id)).toEqual([String(program._id)]);
       await asKeeper(newId(), [permission]);
       await expect(getProgramAttainment(input)).rejects.toThrow(NOT_FOUND);

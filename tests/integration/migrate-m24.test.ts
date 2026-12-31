@@ -29,9 +29,13 @@ const [college, other] = [newId(), newId()];
 const [civil, plain, elsewhere] = [newId(), newId(), newId()];
 const [algebra, optics] = [newId(), newId()];
 const [ruled, waiting, lost] = [newId(), newId(), newId()];
+const [shared, worked] = [newId(), newId()];
 
 const LONG = `Work ${'with everyone '.repeat(8)}`.trim();
 const link = (outcome: string, level = 2) => ({ coId: newId(), outcome, level });
+// What the internal marks and the exam count in a course outcome, as two shares of 1. To a computer 100 times the first
+// is a hair more than 55.
+const SHARES = { cieWeight: 0.55, seeWeight: 0.45 };
 // As the release before has them: what a class is marked by, and beside it what the one before that read.
 const policy = markedBy(RULES);
 
@@ -71,7 +75,11 @@ beforeAll(async () => {
     { workspaceId: college, key: 'evaluation', value: { theoryEndSem: 60 }, moved: true, updatedBy: newId(), ...kept },
     { workspaceId: college, key: 'grading', value: { showSgpa: true }, moved: true, updatedBy: newId(), ...kept },
     { workspaceId: college, key: 'attendanceRule', value: { minPct: 80 }, updatedBy: newId(), ...kept },
+    { _id: shared, workspaceId: college, key: 'attainment', value: { targetPct: 60, ...SHARES }, ...kept },
   ]);
+  await collection('attainments').insertOne({
+    ...{ _id: worked, workspaceId: college, offeringId: ruled, config: { targetPct: 60, ...SHARES }, ...kept },
+  });
 });
 afterAll(() => before().dropDatabase());
 
@@ -119,7 +127,10 @@ describe('the names of the release before the last', () => {
   it('are gone, but for a class that has no other', async () => {
     expect(await one('offerings', ruled)).toMatchObject({ policy });
     for (const _id of [ruled, waiting]) expect(await one('offerings', _id)).not.toHaveProperty('evaluation');
-    expect((await collection('settings').find().toArray()).map(({ key }) => key)).toEqual(['attendanceRule']);
+    expect((await collection('settings').find().toArray()).map(({ key }) => key)).toEqual([
+      'attendanceRule',
+      'attainment',
+    ]);
 
     await collection('offerings').insertOne({
       ...{ _id: lost, workspaceId: college, courseId: algebra, termId: newId(), section: 'C', category: 'ugc' },
@@ -129,5 +140,18 @@ describe('the names of the release before the last', () => {
       { level: 'warn', msg: 'classes made by the release before the last have no marking policy', classes: 1 },
     ]);
     expect(await one('offerings', lost)).toHaveProperty('evaluation');
+  });
+});
+
+describe('what the internal marks count beside the exam', () => {
+  it('is one percentage now, in the settings and in what was worked out with them', async () => {
+    expect((await one('settings', shared))?.value).toEqual({ targetPct: 60, ...SHARES, internalPct: 55 });
+    expect((await one('attainments', worked))?.config).toEqual({ targetPct: 60, ...SHARES, internalPct: 55 });
+  });
+
+  it('is moved once: what is set since stays', async () => {
+    await collection('settings').updateOne({ _id: shared }, { $set: { 'value.internalPct': 40 } });
+    await deployStep();
+    expect((await one('settings', shared))?.value).toMatchObject({ internalPct: 40 });
   });
 });

@@ -1,5 +1,5 @@
 import 'server-only';
-import { offeringAccess, leads } from '@/lib/auth/access';
+import { leads, offeringAccess, offeringFacts } from '@/lib/auth/access';
 import { requireModule, viewerHas } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -9,6 +9,8 @@ import { SurveyResponse } from '@/lib/models/survey-response';
 export type ClassSurvey = {
   // Whether the viewer opens and closes it.
   canRun: boolean;
+  // A class that is not open to its students yet has nobody to ask.
+  draft: boolean;
   survey: { open: boolean; closesAt: Date; answered: number; students: number } | null;
 };
 
@@ -20,13 +22,14 @@ export async function getClassSurvey(offeringId: string): Promise<ClassSurvey | 
   const access = await offeringAccess(viewer, offeringId);
   if (access === 'learn') return null;
   const survey = await Survey.findOne({ offeringId }, { closesAt: 1 }).lean();
-  if (!survey) return { canRun: leads(access), survey: null };
+  const of = { canRun: leads(access), draft: (await offeringFacts(offeringId))?.status === 'draft' };
+  if (!survey) return { ...of, survey: null };
   const [answered, students] = await Promise.all([
     SurveyResponse.countDocuments({ surveyId: survey._id }),
     Enrollment.countDocuments({ offeringId, status: 'active' }),
   ]);
   const { closesAt } = survey;
-  return { canRun: leads(access), survey: { open: closesAt > new Date(), closesAt, answered, students } };
+  return { ...of, survey: { open: closesAt > new Date(), closesAt, answered, students } };
 }
 
 export type MySurvey = {

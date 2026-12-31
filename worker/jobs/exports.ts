@@ -66,7 +66,6 @@ type Asked = Pick<ExportFileDoc, 'params' | 'apaar' | 'requestedBy'>;
 type Id = Types.ObjectId | null | undefined;
 type Made = {
   labels: string[];
-  programId?: Types.ObjectId;
   rows: number;
   content: Table | string;
   // What else is written as the file is given out.
@@ -86,13 +85,13 @@ function room(rows: number): void {
 
 function made<Row>(
   { apaar }: Pick<Asked, 'apaar'>,
-  { labels, programId }: Pick<Made, 'labels' | 'programId'>,
+  { labels }: Pick<Made, 'labels'>,
   columns: readonly Column<Row>[],
   rows: readonly Row[],
 ): Made {
   if (rows.length === 0) throw refuse(NOTHING);
   room(rows.length);
-  return { labels, programId, rows: rows.length, content: tableOf(columns, rows, apaar) };
+  return { labels, rows: rows.length, content: tableOf(columns, rows, apaar) };
 }
 
 const byRoll = (a: StudentCells, b: StudentCells) =>
@@ -126,7 +125,7 @@ async function batchOf({ intakeId, termId }: Asked['params']) {
     termId ? Term.findById(termId, { code: 1 }).lean() : null,
   ]);
   if (!intake || (termId && !term)) throw refuse('This batch or term is no longer here.');
-  return { intake, term, labels: [intake.name, term?.code ?? 'All terms'], programId: intake.programId };
+  return { intake, term, labels: [intake.name, term?.code ?? 'All terms'] };
 }
 
 // --- Classes ---
@@ -168,7 +167,7 @@ async function classesFor({ params }: Asked) {
     );
   const [{ cells }] = classes;
   const own = [cells.courseCode ?? cells.course, ...(cells.section ? [`Section ${cells.section}`] : []), cells.term];
-  return { classes, labels: batch?.labels ?? own, programId: batch?.programId };
+  return { classes, labels: batch?.labels ?? own };
 }
 type OneClass = Awaited<ReturnType<typeof classesFor>>['classes'][number];
 
@@ -483,17 +482,20 @@ export async function makeExport({ exportId }: MakeExportJob, lastTry: boolean):
   const { kind, format, params } = file;
   const requestedBy = String(file.requestedBy);
   const id = (value: Id) => (value ? String(value) : null);
-  const tell = (title: string, programId?: Types.ObjectId) =>
-    notify([requestedBy], {
+  const tell = async (title: string) => {
+    // The screen of a batch's attainment is asked for by its programme too.
+    const intake = params.programId ? null : await Intake.findById(params.intakeId, { programId: 1 }).lean();
+    await notify([requestedBy], {
       kind: 'export.finished',
       title,
       href: exportPage(kind, {
-        programId: id(programId ?? params.programId),
+        programId: id(params.programId ?? intake?.programId),
         intakeId: id(params.intakeId),
         termId: id(params.termId),
         offeringId: id(params.offeringId),
       }),
     });
+  };
   const mine = { _id: file._id, status: 'making' } as const;
   const fail = async (failure: string) => {
     await ExportFile.updateOne(mine, { $set: { status: 'failed', failure } });
@@ -501,7 +503,7 @@ export async function makeExport({ exportId }: MakeExportJob, lastTry: boolean):
   };
   const dir = await mkdtemp(join(tmpdir(), 'lms-export-'));
   try {
-    const { labels, programId, rows, content, record } = await MAKE[kind](file);
+    const { labels, rows, content, record } = await MAKE[kind](file);
     const path = join(dir, 'file');
     await write(path, content, format === 'xlsx');
     const contentType = format === 'xlsx' ? XLSX_TYPE : 'text/csv';
@@ -514,7 +516,7 @@ export async function makeExport({ exportId }: MakeExportJob, lastTry: boolean):
       await record?.(session);
     });
     log.info('export made', { exportId, kind, format, rows });
-    await tell(`Your file is ready: ${fileName}`, programId);
+    await tell(`Your file is ready: ${fileName}`);
   } catch (error) {
     if (error instanceof AppError && error.code === 'CONFLICT') return fail(error.message);
     if (lastTry) await fail('Something went wrong. Make the file again.');

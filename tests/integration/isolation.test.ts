@@ -832,6 +832,17 @@ const TABLE: Record<string, Entry> = {
       return (await exportFiles.mayDownload(await viewer(), file)) ? c.B.id : null;
     },
   },
+  'exports.offeredExports': {
+    a: (c) => exportFiles.offeredExports(['outcomes', 'coMap'], { programId: id(c.A.program) }),
+    b: async (c) => {
+      const offered = await Promise.all([
+        exportFiles.offeredExports(['outcomes', 'coMap'], { programId: id(c.B.program) }),
+        exportFiles.offeredExports(['gradeSheets', 'attendance'], { intakeId: id(c.B.intake), termId: id(c.B.term) }),
+        exportFiles.offeredExports(['internalMarks', 'attendance'], { offeringId: id(c.B.offering) }),
+      ]);
+      return offered.flat().length > 0 ? c.B.id : null;
+    },
+  },
   'exports.listMyExports': {
     a: () => exportFiles.listMyExports(),
     b: (c) => exportFiles.listMyExports({ intakeId: id(c.B.intake), termId: id(c.B.term) }),

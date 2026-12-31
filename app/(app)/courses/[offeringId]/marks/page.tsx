@@ -8,6 +8,7 @@ import { requestRecompute, saveEnteredMarks } from './actions';
 import { ActionForm } from '@/components/action-form';
 import { FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
+import { Export } from '@/components/export-window';
 import { FilterForm } from '@/components/filter-form';
 import { CardLabel, MarkBox, MarksForm } from '@/components/marks-form';
 import { PageIcon } from '@/components/page-icon';
@@ -211,6 +212,7 @@ function ClassMarks({
       }
       action={
         <>
+          <Export kinds={['internalMarks', 'markParts', 'attendance']} of={{ offeringId }} path={at({})} />
           {canType && (
             <ActionForm
               action={requestRecompute}

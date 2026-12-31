@@ -241,10 +241,9 @@ async function changeOutcomes(viewer: Viewer, programId: string, change: (outcom
   });
   refresh();
 }
-const SETS_OUTCOMES = { can: 'outcomes.manage', module: ['structure', 'outcomes'] } as const;
 
 export const addOutcome = action(
-  { input: AddOutcome, ...SETS_OUTCOMES },
+  { input: AddOutcome, can: 'outcomes.manage', module: ['structure', 'outcomes'] },
   async ({ programId, kind, name, statement }, viewer) => {
     await changeOutcomes(viewer, programId, (outcomes) => {
       const code = nextCode(outcomes, kind);
@@ -257,14 +256,18 @@ export const addOutcome = action(
   },
 );
 
-export const startOutcomes = action({ input: ProgramRef, ...SETS_OUTCOMES }, async ({ programId }, viewer) => {
-  await changeOutcomes(viewer, programId, (outcomes) => {
-    if (outcomes.some((one) => one.kind === 'po')) {
-      throw new AppError('CONFLICT', 'This programme has outcomes already.');
-    }
-    return [...NBA_ENGINEERING_POS, ...outcomes];
-  });
-});
+export const startOutcomes = action(
+  { input: ProgramRef, can: 'outcomes.manage', module: ['structure', 'outcomes'] },
+  async ({ programId }, viewer) => {
+    await changeOutcomes(viewer, programId, (outcomes) => {
+      if (outcomes.some((one) => one.kind === 'po')) {
+        throw new AppError('CONFLICT', 'This programme has outcomes already.');
+      }
+      return [...NBA_ENGINEERING_POS, ...outcomes];
+    });
+    return { message: `${NBA_ENGINEERING_POS.length} outcomes added.` };
+  },
+);
 
 const outcomeOf = (outcomes: readonly Outcome[], code: string) => {
   if (!outcomes.some((one) => one.code === code)) {
@@ -273,7 +276,7 @@ const outcomeOf = (outcomes: readonly Outcome[], code: string) => {
 };
 
 export const editOutcome = action(
-  { input: EditOutcome, ...SETS_OUTCOMES },
+  { input: EditOutcome, can: 'outcomes.manage', module: ['structure', 'outcomes'] },
   async ({ programId, code, name, statement }, viewer) => {
     await changeOutcomes(viewer, programId, (outcomes) => {
       outcomeOf(outcomes, code);
@@ -282,13 +285,17 @@ export const editOutcome = action(
   },
 );
 
-export const removeOutcome = action({ input: OutcomeRef, ...SETS_OUTCOMES }, async ({ programId, code }, viewer) => {
-  await changeOutcomes(viewer, programId, (outcomes) => {
-    outcomeOf(outcomes, code);
-    if (!removable(outcomes, code)) throw new AppError('CONFLICT', 'Only the last PO or PSO can be removed.');
-    return outcomes.filter((one) => one.code !== code);
-  });
-});
+export const removeOutcome = action(
+  { input: OutcomeRef, can: 'outcomes.manage', module: ['structure', 'outcomes'] },
+  async ({ programId, code }, viewer) => {
+    await changeOutcomes(viewer, programId, (outcomes) => {
+      outcomeOf(outcomes, code);
+      if (!removable(outcomes, code)) throw new AppError('CONFLICT', 'Only the last PO or PSO can be removed.');
+      return outcomes.filter((one) => one.code !== code);
+    });
+    return { message: `${code} removed.` };
+  },
+);
 
 // One change to what a programme teaches, with its line in the activity log: what `write` answers, or no line for null.
 async function changeCurriculum(

@@ -5,7 +5,7 @@ import { ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/
 
 export type BarDatum = { label: string; value: number | null; tone?: 'primary' | 'teal' };
 
-const FILL = { primary: 'var(--primary)', teal: 'var(--teal)' } as const;
+const FILL = { primary: 'var(--chart-1)', teal: 'var(--chart-2)' } as const;
 
 // One column per label, drawn with the theme's tokens. The picture is hidden from screen readers: the
 // caption says in words what it shows and a visually hidden table gives every value. Wide sets scroll sideways on a
@@ -55,9 +55,10 @@ export function BarChart({
               dataKey="value"
               maxBarSize={28}
               radius={[3, 3, 0, 0]}
-              shape={(props: BarShapeProps) => (
-                <Rectangle {...props} fill={FILL[data[props.index]?.tone ?? 'primary']} />
-              )}
+              shape={(props: BarShapeProps) => {
+                const { tone = 'primary' }: BarDatum = props.payload;
+                return <Rectangle {...props} fill={FILL[tone]} />;
+              }}
             />
           </Chart>
         </ChartContainer>

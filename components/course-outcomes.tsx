@@ -99,13 +99,13 @@ export function CourseOutcomes({
           fold
           icon={<PageIcon name="mapping" className="size-8" />}
           title="How each programme outcome is covered"
-          description="The average mapping level of each PO and PSO over the outcomes linked to it: 3 strong, 1 slight."
+          description="The average strength of the links to it: 3 strong, 2 moderate, 1 slight."
         >
           {coverage.outcomes.every((o) => o.average === null) ? (
             <p className="text-muted-foreground rounded-md border border-dashed px-4 py-10 text-center text-[0.8125rem]">
               {cos.length > 0
-                ? 'Coverage shows here once the outcomes are mapped.'
-                : 'Coverage shows here once outcomes are written and mapped.'}
+                ? 'It shows here once the map is filled in.'
+                : 'It shows here once outcomes are written and the map is filled in.'}
             </p>
           ) : (
             <BarChart
@@ -116,7 +116,7 @@ export function CourseOutcomes({
               }))}
               max={3}
               ticks={[1, 2, 3]}
-              name="Average mapping level"
+              name="Average strength"
               summary={coverageSummary(coverage.outcomes)}
             />
           )}
@@ -126,7 +126,7 @@ export function CourseOutcomes({
         <Section
           fold
           icon={<PageIcon name="mapping" className="size-8" />}
-          title="CO–PO–PSO mapping"
+          title="Map to the programme’s outcomes"
           description={[
             'How strongly each outcome supports those of the programme: 1 slight, 2 moderate, 3 strong.',
             canEdit ? '' : keptBy(course.coordinator),
@@ -158,17 +158,17 @@ function MappingDialog({
     <FormDialog
       trigger={
         <Button variant="outline" size="sm">
-          Edit mapping
+          Edit map
         </Button>
       }
       openParam="mapping"
       size="full"
       icon={<PageIcon name="mapping" className="size-7" />}
-      title="CO–PO–PSO mapping"
-      description="Press a cell to change it: none, 1 slight, 2 moderate, 3 strong. The keys 0 to 3 work too."
+      title="Edit map"
+      description="How strongly each course outcome supports those of the programme: 1 slight, 2 moderate, 3 strong. Leave a box empty where there is no link."
       action={saveCoMap}
-      submitLabel="Save mapping"
-      successMessage="Mapping saved."
+      submitLabel="Save map"
+      successMessage="Map saved."
     >
       <input type="hidden" name="courseId" value={course.id} />
       <CoPoEditor
@@ -190,7 +190,7 @@ function coverageSummary(outcomes: OutcomeCoverage[]) {
   return [
     `Strongest: ${list.format(strongest)} at ${top}.`,
     none === 0
-      ? 'Every PO and PSO is supported.'
+      ? 'Every programme outcome is supported.'
       : none <= 5
         ? `No outcome supports ${list.format(outcomes.filter((o) => o.average === null).map((o) => o.code))}.`
         : `${none} of ${outcomes.length} have no link.`,
@@ -204,12 +204,12 @@ function Gaps({ cos, unmappedCoIds, uncovered }: { cos: Co[]; unmappedCoIds: str
       {unmapped.length > 0 ? (
         <p className="text-warning flex items-start gap-2">
           <WarningIcon weight="bold" />
-          {list.format(unmapped)} {unmapped.length === 1 ? 'is' : 'are'} not mapped to any PO or PSO yet.
+          {list.format(unmapped)} {unmapped.length === 1 ? 'supports' : 'support'} no programme outcome yet.
         </p>
       ) : (
         <p className="text-muted-foreground flex items-start gap-2">
           <CheckCircleIcon weight="bold" className="text-success" />
-          Every outcome is mapped.
+          Every course outcome supports one of the programme’s.
         </p>
       )}
       {uncovered.length > 0 && (
@@ -254,7 +254,7 @@ function CoRow({ course, co, edit }: { course: EditableCourse; co: Co; edit: str
                 message: [
                   links === 0
                     ? 'Its tags on class sessions go with it.'
-                    : `Its ${links} mapping link${links === 1 ? ' goes' : 's go'} with it, and so do its tags on class sessions.`,
+                    : `Its ${links === 1 ? 'link' : `${links} links`} to the programme’s outcomes and its tags on class sessions go with it.`,
                   `The code ${co.code} is not given to another outcome.`,
                 ].join(' '),
                 confirmLabel: 'Delete',

@@ -14,6 +14,7 @@ import { renameCourse } from '../actions';
 import { BatchCard } from './batch-card';
 import { deleteAnnouncement, postAnnouncement, restoreAnnouncement } from './actions';
 import { answerQuestion } from './content/actions';
+import { answerSurvey } from './outcomes/actions';
 import { ActionForm, Field, FieldErrors } from '@/components/action-form';
 import { Sparkline, StatTile } from '@/components/charts';
 import { Checklist } from '@/components/checklist';
@@ -24,6 +25,7 @@ import { DateTile } from '@/components/date-tile';
 import { FormDialog } from '@/components/form-dialog';
 import { LessonThumb } from '@/components/lesson-thumb';
 import { LinkSpinner } from '@/components/link-spinner';
+import { NewLink } from '@/components/new-link';
 import { PageIcon } from '@/components/page-icon';
 import { ProgressRing } from '@/components/progress-ring';
 import { RichTextEditor } from '@/components/rich-text-editor';
@@ -31,6 +33,7 @@ import { RichTextView } from '@/components/rich-text-view';
 import { RowMenu } from '@/components/row-menu';
 import { Section } from '@/components/section';
 import { SidePanel } from '@/components/side-panel';
+import { SurveySteps } from '@/components/survey-steps';
 import { Badge } from '@/components/ui/badge';
 import { RateCourse } from '@/components/rate-course';
 import { Stars } from '@/components/review';
@@ -62,6 +65,7 @@ import {
 import { getJoinLink } from '@/lib/data/join';
 import { listWaitingQuestions } from '@/lib/data/lesson-questions';
 import { getRunFacts } from '@/lib/data/runs';
+import { getMySurvey, type MySurvey } from '@/lib/data/surveys';
 import type { ReadinessKey } from '@/lib/domain/catalog';
 import type { CourseChecklist } from '@/lib/domain/course-checklist';
 import { plainText } from '@/lib/domain/rich-text';
@@ -112,25 +116,41 @@ async function Overview({
   // M23: whoever fills the run, which its keeper does beside its teachers.
   const keeper = !structure && (await keeps(viewer, offeringId));
   const answers = (canTeach || access === 'assist') && !build && !draft;
-  const [course, setup, progress, nextUp, cls, checklist, numbers, content, link, posts, all, waiting, extras, run] =
-    await Promise.all([
-      structure ? getOfferingCourse(offeringId) : null,
-      structure ? getCourseSetup(offeringId) : null,
-      getMyProgress(offeringId),
-      !build && (structure || viewerHas(viewer, 'live')) ? getNextUp(offeringId) : null,
-      structure && !build ? getClassProgress(offeringId) : null,
-      !structure && draft && canTeach ? getCourseChecklist(offeringId) : null,
-      !structure && !draft && !learner && !build ? getCourseNumbers(offeringId) : null,
-      !structure && !learner ? getContent(offeringId) : null,
-      keeper ? getJoinLink(offeringId) : null,
-      build || draft ? null : listAnnouncements(offeringId, { page: 1, size: SHOWN }),
-      panel ? listAnnouncements(offeringId, { page, size: pageSize }) : null,
-      answers ? listWaitingQuestions(offeringId, questions ? page : 1) : null,
-      // M21: a learner's certificate, their rating, and whether the access they paid for has run out. The enrolment
-      // is the one the access check has read; an order is looked for only where one gave them the course.
-      learner ? getMyCourseExtras(viewer.id, offeringId) : null,
-      batches && !learner && !build ? getRunFacts(offeringId) : null,
-    ]);
+  const [
+    course,
+    setup,
+    progress,
+    nextUp,
+    cls,
+    checklist,
+    numbers,
+    content,
+    link,
+    posts,
+    all,
+    waiting,
+    extras,
+    run,
+    survey,
+  ] = await Promise.all([
+    structure ? getOfferingCourse(offeringId) : null,
+    structure ? getCourseSetup(offeringId) : null,
+    getMyProgress(offeringId),
+    !build && (structure || viewerHas(viewer, 'live')) ? getNextUp(offeringId) : null,
+    structure && !build ? getClassProgress(offeringId) : null,
+    !structure && draft && canTeach ? getCourseChecklist(offeringId) : null,
+    !structure && !draft && !learner && !build ? getCourseNumbers(offeringId) : null,
+    !structure && !learner ? getContent(offeringId) : null,
+    keeper ? getJoinLink(offeringId) : null,
+    build || draft ? null : listAnnouncements(offeringId, { page: 1, size: SHOWN }),
+    panel ? listAnnouncements(offeringId, { page, size: pageSize }) : null,
+    answers ? listWaitingQuestions(offeringId, questions ? page : 1) : null,
+    // M21: a learner's certificate, their rating, and whether the access they paid for has run out. The enrolment
+    // is the one the access check has read; an order is looked for only where one gave them the course.
+    learner ? getMyCourseExtras(viewer.id, offeringId) : null,
+    batches && !learner && !build ? getRunFacts(offeringId) : null,
+    learner && viewerHas(viewer, 'outcomes') ? getMySurvey(offeringId) : null,
+  ]);
   const base = `/courses/${offeringId}`;
   return (
     <>
@@ -139,6 +159,7 @@ async function Overview({
         <div className="grid min-w-0 gap-4">
           {extras?.ended && <AccessEnded at={extras.ended} again={extras.again} />}
           {progress?.finishedAt && <Finished at={progress.finishedAt} certificate={extras?.certificate ?? null} />}
+          {survey && <SurveyCard survey={survey} offeringId={offeringId} />}
           {learner && progress && !extras?.ended && <Resume progress={progress} base={base} />}
           {learner && progress && progress.published > 0 && <MyProgress progress={progress} structure={structure} />}
           {extras?.rating && viewerHas(viewer, 'store') && (
@@ -583,6 +604,49 @@ function Finished({ at, certificate }: { at: Date; certificate: string | null })
   );
 }
 
+// UNI-04: the survey at the end of a course, for as long as it can be answered.
+function SurveyCard({ survey: { closesAt, answeredAt, cos }, offeringId }: { survey: MySurvey; offeringId: string }) {
+  if (answeredAt) {
+    return (
+      <section className="surface flex items-center gap-3.5 px-5 py-4">
+        <PageIcon name="complete" className="size-9" />
+        <p className="text-[0.9375rem] font-semibold">
+          Thank you. You answered the course survey on {formatDate(answeredAt)}.
+        </p>
+      </section>
+    );
+  }
+  // It closes at midnight, when its last day ends.
+  const lastDay = formatDate(new Date(closesAt.getTime() - 1));
+  return (
+    <section className="bg-brand-soft flex flex-wrap items-center gap-x-3.5 gap-y-3 rounded-2xl px-5 py-4">
+      <PageIcon name="quiz" className="size-9" />
+      <div className="grid min-w-0 flex-1 basis-56 gap-0.5">
+        <h2 className="text-[0.9375rem] font-semibold">How well did this course teach you?</h2>
+        <p className="text-sm">
+          {plural(cos.length, 'question')}, about a minute. Open until {lastDay}.
+        </p>
+      </div>
+      <Button asChild className="max-sm:w-full">
+        <NewLink href={`/courses/${offeringId}?new=survey`}>Answer the survey</NewLink>
+      </Button>
+      <FormDialog
+        openParam="survey"
+        icon={<PageIcon name="quiz" className="size-8" />}
+        title="Course survey"
+        description="Your teacher sees only the class’s averages, never your answers."
+        steps={cos.length}
+        action={answerSurvey}
+        submitLabel="Send my answers"
+        successMessage="Thank you. Your answers are in."
+      >
+        <input type="hidden" name="offeringId" value={offeringId} />
+        <SurveySteps cos={cos} />
+      </FormDialog>
+    </section>
+  );
+}
+
 // M21 (STO-11, J10): whoever bought the course rates it from its own page, once, and changes it here.
 function MyRating({
   rating,
@@ -945,7 +1009,7 @@ function WhatYoullLearn({ course, learner, base }: { course: OfferingCourse; lea
       )}
       {course.cos.length > 0 && (
         <Link href={`${base}/outcomes?view=outcomes`} className="more-link">
-          All outcomes and the mapping <ArrowRightIcon />
+          All outcomes and their map <ArrowRightIcon />
         </Link>
       )}
     </Section>

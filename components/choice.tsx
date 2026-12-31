@@ -328,7 +328,13 @@ export function FilterChoice({
     );
   }
   return (
-    <NativeSelect key={defaultValue} name={name} aria-label={label} defaultValue={defaultValue} className="sm:max-w-60">
+    <NativeSelect
+      key={defaultValue}
+      name={name}
+      aria-label={label}
+      defaultValue={defaultValue}
+      className="text-ellipsis sm:max-w-60"
+    >
       {rows.map((option) => (
         <NativeSelectOption key={option.value} value={option.value}>
           {option.label}

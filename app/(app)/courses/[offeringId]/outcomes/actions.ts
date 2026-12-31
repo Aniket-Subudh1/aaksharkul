@@ -97,9 +97,9 @@ export const openSurvey = action(
   },
 );
 
-// Another day, or now: only while it is open, as nobody is asked twice.
+// Another day, or now: only while it is open, as nobody is asked twice. Answers the survey's id.
 async function endSurvey(viewerId: string, offeringId: string, to: { closesAt: Date; closedBy?: Types.ObjectId }) {
-  await mongoose.connection.transaction(async (session) => {
+  return mongoose.connection.transaction(async (session) => {
     const before = await Survey.findOneAndUpdate(
       { offeringId, closesAt: { $gt: new Date() } },
       { $set: to },
@@ -117,6 +117,7 @@ async function endSurvey(viewerId: string, offeringId: string, to: { closesAt: D
       },
       session,
     );
+    return before._id;
   });
 }
 
@@ -137,9 +138,15 @@ export const closeSurvey = action(
   async ({ offeringId }, viewer) => {
     await requireTeach(viewer, offeringId);
     await db();
-    await endSurvey(viewer.id, offeringId, { closesAt: new Date(), closedBy: new Types.ObjectId(viewer.id) });
+    const by = new Types.ObjectId(viewer.id);
+    const surveyId = await endSurvey(viewer.id, offeringId, { closesAt: new Date(), closedBy: by });
     await queueAttainment(offeringId);
+    const counts = (await SurveyResponse.countDocuments({ surveyId })) >= SURVEY_LIMITS.leastAnswers;
     refresh();
+    // The button goes with the open survey, so what it did is said by itself.
+    return {
+      message: `The survey is closed.${counts ? ' What the class said shows here within a minute.' : ''}`,
+    };
   },
 );
 

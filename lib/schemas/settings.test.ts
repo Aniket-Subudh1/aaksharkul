@@ -88,16 +88,14 @@ describe('attainment (M09)', () => {
       level3Pct: 70,
       level2Pct: 60,
       level1Pct: 50,
-      cieWeight: 0.5,
-      seeWeight: 0.5,
+      internalPct: 50,
       defaultTargetLevel: 2,
       directPct: 80,
       surveyDays: 14,
     });
     expect(attainment.parse({ directPct: '0' }).directPct).toBe(0);
-    expect(attainment.parse({ cieWeight: '0.4', seeWeight: '0.6', defaultTargetLevel: '2.5' })).toMatchObject({
-      cieWeight: 0.4,
-      seeWeight: 0.6,
+    expect(attainment.parse({ internalPct: '40', defaultTargetLevel: '2.5' })).toMatchObject({
+      internalPct: 40,
       defaultTargetLevel: 2.5,
     });
   });
@@ -105,8 +103,8 @@ describe('attainment (M09)', () => {
   it.each([
     [{ level3Pct: 60, level2Pct: 60 }, 'Use less than 60 %, the level 3 threshold.'],
     [{ level2Pct: 50, level1Pct: 55 }, 'Use less than 50 %, the level 2 threshold.'],
-    [{ cieWeight: 0.6, seeWeight: 0.5 }, 'The weights add up to 1.1; they must add up to 1.'],
-    [{ cieWeight: 0.33 }, 'Use steps of 0.05.'],
+    [{ internalPct: 33 }, 'Use steps of 5 %.'],
+    [{ internalPct: 105 }, 'Use 0 to 100 %.'],
     [{ defaultTargetLevel: 3.5 }, 'Use a level from 0 to 3.'],
     [{ directPct: 82 }, 'Use steps of 5 %.'],
     [{ directPct: 105 }, 'Use 0 to 100 %.'],

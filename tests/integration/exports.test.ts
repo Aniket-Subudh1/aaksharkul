@@ -7,7 +7,7 @@ import { readSheet } from 'read-excel-file/node';
 import { requestExport } from '@/app/(app)/exports/actions';
 import { GET as download } from '@/app/api/files/[...key]/route';
 import { getProgramAttainment } from '@/lib/data/attainment-views';
-import { listMyExports } from '@/lib/data/exports';
+import { listMyExports, offeredExports } from '@/lib/data/exports';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 import { Attainment } from '@/lib/models/attainment';
@@ -187,7 +187,7 @@ async function world() {
     termId: term._id,
     config: {
       ...{ targetPct: 60, level3Pct: 70, level2Pct: 60, level1Pct: 50 },
-      ...{ cieWeight: 0.5, seeWeight: 0.5, defaultTargetLevel: 2, directPct: 80 },
+      ...{ internalPct: 50, defaultTargetLevel: 2, directPct: 80 },
     },
     cos: [
       {
@@ -366,8 +366,8 @@ describe('each file', () => {
         'Students assessed': '3',
         'Reached the target': '2',
         'Reached %': '66.67',
-        'Internal level': '2',
-        'Exam level': '3',
+        'Level of the tests': '2',
+        'Level of the exam': '3',
         Direct: '2.5',
         'Survey answers': '5',
         Indirect: '2.2',
@@ -434,6 +434,35 @@ describe('who asks', () => {
     await without('outcomes');
     expect(await ask(w.admin, 'outcomes', programme)).toMatchObject(refused);
     await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $addToSet: { modules: 'outcomes' } });
+  });
+
+  it('is offered on each screen what they may ask for, and no more', async () => {
+    const w = await world();
+    const { programme, batch, one } = w.asks;
+    const [student] = w.students;
+    const offered = async (who: Someone, kinds: readonly ExportKind[], of: Record<string, string>) => {
+      await signInAs(who);
+      return offeredExports(kinds, of);
+    };
+    const marks = ['gradeSheets', 'internalMarks', 'markParts', 'attendance'] as const;
+    for (const who of [w.admin, w.dean, w.head]) {
+      expect(await offered(who, marks, batch)).toEqual(marks);
+      expect(await offered(who, ['outcomes', 'coMap'], programme)).toEqual(['outcomes', 'coMap']);
+    }
+    // The exam section's own file stands in its step, and is not a Dean's.
+    expect(await offered(w.dean, ['examExchange', 'gradeSheets'], batch)).toEqual(['gradeSheets']);
+    expect(await offered(w.teacher, ['internalMarks', 'attendance', 'attainmentCos'], one)).toHaveLength(3);
+    for (const who of [w.otherDean, w.otherHead, student]) {
+      expect(await offered(who, marks, batch)).toEqual([]);
+      expect(await offered(who, marks, one)).toEqual([]);
+    }
+    // Where the marks are not kept here, attendance is still to be had.
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $pull: { modules: 'evaluation' } });
+    try {
+      expect(await offered(w.head, marks, batch)).toEqual(['attendance']);
+    } finally {
+      await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $addToSet: { modules: 'evaluation' } });
+    }
   });
 
   it('gets the national ids only when they keep all the people here', async () => {
@@ -542,6 +571,14 @@ describe('making a file', () => {
         href: `/exams/${w.asks.batch.intakeId}?term=${w.asks.batch.termId}&new=export`,
       },
     ]);
+    // A batch's attainment has its programme in the address too, or it would be another batch's window.
+    limits.rows = 0;
+    await take(w.admin, 'attainmentCourses', w.asks.batch);
+    limits.rows = 100_000;
+    expect((await told(w.admin))[0]).toMatchObject({
+      title: 'Attainment by course: the file could not be made',
+      href: `/reports/attainment?program=${w.asks.programme.programId}&batch=${w.asks.batch.intakeId}&term=${w.asks.batch.termId}&new=export`,
+    });
     const empty = await makeProgram({ outcomes: [] });
     const file = await take(w.admin, 'outcomes', { programId: String(empty._id) });
     expect(file.failure).toBe('There is nothing to put in this file yet.');

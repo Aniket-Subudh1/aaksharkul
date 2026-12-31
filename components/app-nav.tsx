@@ -45,7 +45,8 @@ import {
 import { cn } from '@/lib/cn';
 import type { WorkspaceKind } from '@/lib/schemas/modules';
 
-type Item = { href: string; label: string; icon: PageIconName };
+// `also`: other pages it is the way to, for whoever has no item of their own for them.
+type Item = { href: string; label: string; icon: PageIconName; also?: string };
 type Group = { label: string; items: Item[] };
 
 // FleetYo's labelled groups (Aniket, 16 Dec 2026). Which items a viewer sees is worked out on the server from their
@@ -79,7 +80,8 @@ const NAV: Group[] = [
   {
     label: 'Insights',
     // M06 (DSH-02): internal marks across a department's courses; M09 adds attainment and M10 engagement, as tabs.
-    items: [{ href: '/reports', label: 'Reports', icon: 'reports' }],
+    // A programme's outcomes too, for whoever reads the reports and does not keep the structure.
+    items: [{ href: '/reports', label: 'Reports', icon: 'reports', also: '/structure/programmes' }],
   },
   {
     label: 'Structure',
@@ -119,10 +121,11 @@ const BUTTON =
 
 function useCurrent(groups: Group[]) {
   const pathname = usePathname();
+  const under = (href: string | undefined) => pathname === href || pathname.startsWith(`${href}/`);
   // The longest matching href wins.
   return groups
     .flatMap((group) => group.items.map((item) => ({ group, item })))
-    .filter(({ item }) => pathname === item.href || pathname.startsWith(`${item.href}/`))
+    .filter(({ item }) => under(item.href) || under(item.also))
     .sort((a, b) => b.item.href.length - a.item.href.length)[0];
 }
 

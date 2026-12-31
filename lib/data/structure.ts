@@ -453,8 +453,10 @@ export async function getProgram(id: string): Promise<ProgramDetail> {
 
 type MappedCourse = { id: string; code: string | null; title: string };
 export type ProgramOutcomes = {
-  program: { id: string; code: string; name: string };
+  program: { id: string; code: string; name: string; department: string | null };
   canEdit: boolean;
+  // How many courses the programme has.
+  courses: number;
   // Each with the courses of the programme whose map links to it.
   outcomes: (Outcome & { removable: boolean; courses: MappedCourse[] })[];
   // What courses of the programme link to and it does not have, which counts for nothing in its attainment.
@@ -470,11 +472,14 @@ export async function getProgramOutcomes(programId: string): Promise<ProgramOutc
   await db();
   const program = await Program.findOne(
     { _id: programId, ...inDepartments(await scopeDepartments(viewer, permission)) },
-    { code: 1, name: 1, outcomes: 1 },
+    { code: 1, name: 1, departmentId: 1, outcomes: 1 },
   ).lean();
   if (!program) notFound();
   // A programme lists at most 1,000 courses.
-  const taught = await CurriculumEntry.distinct('courseId', { programId });
+  const [taught, department] = await Promise.all([
+    CurriculumEntry.distinct('courseId', { programId }),
+    program.departmentId ? Department.findById(program.departmentId, { name: 1 }).lean() : null,
+  ]);
   const mapped = await Course.aggregate<{ _id: Types.ObjectId; code?: string | null; title: string; to: string[] }>([
     { $match: { _id: { $in: taught }, 'coMap.0': { $exists: true } } },
     { $sort: { code: 1 } },
@@ -488,7 +493,8 @@ export async function getProgramOutcomes(programId: string): Promise<ProgramOutc
   const missing = new Set(mapped.flatMap((course) => course.to));
   for (const { code } of outcomes) missing.delete(code);
   return {
-    program: { id: String(program._id), code: program.code, name: program.name },
+    program: { id: String(program._id), code: program.code, name: program.name, department: department?.name ?? null },
+    courses: taught.length,
     canEdit: viewer.permissions.has('outcomes.manage'),
     outcomes: outcomes.map((one) => ({
       ...one,

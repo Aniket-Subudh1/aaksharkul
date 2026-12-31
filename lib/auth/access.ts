@@ -75,15 +75,21 @@ export async function canAtRun(viewer: Viewer, permission: Permission, run: RunP
   return inScope(scope, { departmentId, batchId: run._id ? String(run._id) : null, schoolId });
 }
 
-// M24: a university's batch, which lies in its programme's department; null for one that is not there, and for one the
-// permission does not reach.
-export async function intakeInScope(viewer: Viewer, permission: Permission, intakeId: string) {
+// Read once a page: a page asks for several permissions of the same batch.
+const intakeFacts = cache(async (intakeId: string) => {
   if (!isValidObjectId(intakeId)) return null;
   await db();
   const intake = await Intake.findById(intakeId, { name: 1, sections: 1, programId: 1 }).lean();
   if (!intake) return null;
   const program = await Program.findById(intake.programId, { departmentId: 1 }).lean();
-  return (await canAtRun(viewer, permission, { departmentId: program?.departmentId })) ? intake : null;
+  return { intake, departmentId: program?.departmentId };
+});
+
+// M24: a university's batch, which lies in its programme's department; null for one that is not there, and for one the
+// permission does not reach.
+export async function intakeInScope(viewer: Viewer, permission: Permission, intakeId: string) {
+  const facts = await intakeFacts(intakeId);
+  return facts && (await canAtRun(viewer, permission, { departmentId: facts.departmentId })) ? facts.intake : null;
 }
 
 // The departments a scope reaches: its own and those of its schools (at most a few hundred, one bounded read).

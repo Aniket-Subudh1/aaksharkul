@@ -1,20 +1,29 @@
-import { PageIcon, type PageIconName } from '@/components/page-icon';
+import { connection } from 'next/server';
+import { myReports } from './mine';
+import { PageIcon } from '@/components/page-icon';
 import { TabNav } from '@/components/tab-nav';
 
-const mark = (name: PageIconName) => <PageIcon name={name} className="size-4" />;
-
-// M09: the reports as tabs under the one sidebar item; each page checks who may read it.
+// M09: the reports as tabs under the one sidebar item, for whoever may open more than one.
 export default function ReportsLayout({ children }: LayoutProps<'/reports'>) {
   return (
     <>
-      <TabNav
-        tabs={[
-          { href: '/reports/ce', label: 'Continuous evaluation', icon: mark('marks') },
-          { href: '/reports/attainment', label: 'Attainment', icon: mark('attainment') },
-          { href: '/reports/engagement', label: 'Engagement', icon: mark('engagement') },
-        ]}
-      />
+      <Tabs />
       {children}
     </>
+  );
+}
+
+async function Tabs() {
+  await connection();
+  const reports = await myReports();
+  if (reports.length < 2) return null;
+  return (
+    <TabNav
+      tabs={reports.map(({ href, label, icon }) => ({
+        href,
+        label,
+        icon: <PageIcon name={icon} className="size-4" />,
+      }))}
+    />
   );
 }

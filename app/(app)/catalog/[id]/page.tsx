@@ -126,7 +126,7 @@ async function Course({
             <Fact label="Kind">
               {credit ? 'Credit course' : 'Non-credit course'}
               <span className="text-muted-foreground block text-xs font-normal">
-                {credit ? 'Outcomes, mapping, marks and exams' : 'Videos and quizzes; attendance from lessons'}
+                {credit ? 'Outcomes and their map, marks and exams' : 'Videos and quizzes; attendance from lessons'}
               </span>
             </Fact>
             <Fact label="Status">
@@ -176,10 +176,10 @@ function Readiness({ course }: { course: CatalogCourse }) {
       action: 'Confirm levels',
     },
     mapping: {
-      title: 'CO–PO mapping',
-      done: 'Every outcome is mapped',
-      todo: `${mapped} of ${course.cos.length} outcomes mapped to PO or PSO`,
-      action: 'Map outcomes',
+      title: 'Map to the programme’s outcomes',
+      done: 'Every outcome supports one',
+      todo: `${mapped} of ${course.cos.length} outcomes support one`,
+      action: 'Fill in the map',
     },
     syllabus: {
       title: 'Syllabus',
@@ -325,7 +325,7 @@ function CoordinatorDialog({ course }: { course: CatalogCourse }) {
       trigger={<Button variant="outline">{coordinator ? 'Change coordinator' : 'Assign coordinator'}</Button>}
       icon={<PageIcon name="profile" className="size-8" />}
       title="Course coordinator"
-      description="The teacher who keeps this course's outcomes, mapping, syllabus and sessions up to date."
+      description="The teacher who keeps this course’s outcomes and their map, its syllabus and its sessions up to date."
       openParam="coordinator"
       action={setCoordinator}
       submitLabel="Save coordinator"

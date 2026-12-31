@@ -91,8 +91,8 @@ describe('the rows of a file', () => {
     expect(cells(CO_ATTAINMENT, { ...co, internal: null, direct: null })).toMatchObject({
       'Students assessed': null,
       'Reached %': null,
-      'Internal level': null,
-      'Exam level': 2,
+      'Level of the tests': null,
+      'Level of the exam': 2,
       'Survey answers': 5,
       Indirect: 1.2,
     });

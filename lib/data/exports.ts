@@ -1,4 +1,5 @@
 import 'server-only';
+import { cache } from 'react';
 import { can, canAtRun, intakeInScope, offeringFacts, offeringRole } from '@/lib/auth/access';
 import { requireAnyModule, viewerHas } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
@@ -28,6 +29,9 @@ const RULES: Record<ExportKind, { module: ModuleKey; can: readonly Permission[];
   examExchange: { module: 'evaluation', can: ['evaluation.manage'] },
 };
 
+// Read once a page: a page asks about several files of the same programme.
+const placeOf = cache(async (programId: string | null) => Program.findById(programId, { departmentId: 1 }).lean());
+
 // Asked when a file is asked for, and again each time it is downloaded. `apaar`: whether the national ids are in it.
 export async function mayExport(
   viewer: Viewer,
@@ -43,13 +47,25 @@ export async function mayExport(
       const run = await offeringFacts(offeringId);
       return run !== null && canAtRun(viewer, permission, run);
     }
-    const program = await Program.findById(programId, { departmentId: 1 }).lean();
+    const program = await placeOf(programId);
     return program !== null && canAtRun(viewer, permission, { departmentId: program.departmentId });
   };
   await db();
   const role = offeringId ? await offeringRole(viewer, offeringId) : null;
   const theirs = (role !== null && role !== 'learn') || (await Promise.all(permissions.map(reaches))).includes(true);
   return theirs ? { apaar: apaar && can(viewer, 'members.manage', {}) } : null;
+}
+
+// Which of a screen's files the viewer may ask for: it offers no other.
+export async function offeredExports(
+  kinds: readonly ExportKind[],
+  of: { [K in keyof ExportParams]?: string },
+): Promise<ExportKind[]> {
+  const viewer = await requireViewer('member');
+  const { programId = null, intakeId = null, termId = null, offeringId = null } = of;
+  const params = { programId, intakeId, termId, offeringId };
+  const may = await Promise.all(kinds.map((kind) => mayExport(viewer, kind, params)));
+  return kinds.filter((_, i) => may[i]);
 }
 
 // Whether a file somebody asked for is still theirs to download: their right may have gone since.

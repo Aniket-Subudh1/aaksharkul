@@ -152,7 +152,7 @@ describe('computeOfferingAttainment', () => {
     });
     expect(r.cos.map((co) => co.value)).toEqual([3, 2, 2]);
     expect(r.see).toBeNull();
-    expect(r.warnings).toEqual(['No end-semester marks yet: each value is the internal assessments alone (CIE only).']);
+    expect(r.warnings).toEqual(['No exam marks yet: each level is from the tests alone.']);
   });
 
   it('misses no marks of an exam that is not held', () => {
@@ -174,7 +174,7 @@ describe('computeOfferingAttainment', () => {
       cos: COS,
       cells: CELLS,
       students: STUDENTS,
-      settings: { ...settings, cieWeight: 0.4, seeWeight: 0.6 },
+      settings: { ...settings, internalPct: 40 },
     });
     expect(r.cos.map((co) => co.value)).toEqual([2.4, 2, 2]);
   });
@@ -188,7 +188,7 @@ describe('computeOfferingAttainment', () => {
     });
     expect(r.cos[3]).toMatchObject({ code: 'CO4', cie: null, value: null, met: null });
     expect(valueOf(r, 'PO4')).toBeNull();
-    expect(r.warnings).toEqual(['CO4 was not assessed in any published assessment.']);
+    expect(r.warnings).toEqual(['No published test asks CO4, so it has no level.']);
   });
 
   it('judges each student on their own drawn paper, and a missed draw at 0', () => {
@@ -220,7 +220,7 @@ describe('computeOfferingAttainment', () => {
       ['CO3', { assessed: 1, attained: 0, pct: 0, level: 0 }, 0],
       ['CO4', null, null],
     ]);
-    expect(r.warnings).toContain('CO4 was not assessed in any published assessment.');
+    expect(r.warnings).toContain('No published test asks CO4, so it has no level.');
   });
 });
 

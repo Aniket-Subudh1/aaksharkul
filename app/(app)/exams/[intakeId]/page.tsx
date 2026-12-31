@@ -20,6 +20,7 @@ import { ActionForm, Field } from '@/components/action-form';
 import { AutoRefresh } from '@/components/auto-refresh';
 import { FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
+import { Export, MyFile } from '@/components/export-window';
 import { FileDrop } from '@/components/file-drop';
 import { FilterForm } from '@/components/filter-form';
 import { FormDialog } from '@/components/form-dialog';
@@ -106,14 +107,23 @@ export default async function IntakeExamsPage({ params, searchParams }: PageProp
         title={view.intake.name}
         description={`${many(view.students, 'student')} · ${classes(view.courses.length)} with credits`}
         actions={
-          <FilterForm action={base}>
-            <FilterChoice
-              name="term"
-              label="Term"
-              options={view.terms.map((one) => ({ value: one.id, label: one.label }))}
-              defaultValue={view.term.id}
-            />
-          </FilterForm>
+          <>
+            <FilterForm action={base}>
+              <FilterChoice
+                name="term"
+                label="Term"
+                options={view.terms.map((one) => ({ value: one.id, label: one.label }))}
+                defaultValue={view.term.id}
+              />
+            </FilterForm>
+            {view.courses.length > 0 && (
+              <Export
+                kinds={['gradeSheets', 'internalMarks', 'markParts', 'attendance']}
+                of={{ intakeId: view.intake.id, termId: view.term.id }}
+                path={at(grid ? { type: grid.id } : {})}
+              />
+            )}
+          </>
         }
       >
         {view.courses.length === 0 ? (
@@ -565,35 +575,6 @@ const Reason = ({ name, label, example }: { name: string; label: string; example
 
 // --- Step 2 ---
 
-// The latest file the viewer asked for here, as far as it is.
-function LastFile({ file: { name, requestedAt, state } }: { file: MyExport }) {
-  if (state.is === 'making') {
-    return (
-      <p className="bg-brand-soft/70 flex items-center gap-2.5 rounded-2xl px-4 py-3.5 text-sm font-semibold">
-        <AutoRefresh seconds={3} />
-        <CircleNotchIcon className="text-brand-ink size-4.5 shrink-0 animate-spin" />
-        Making your file. We will tell you when it is ready.
-      </p>
-    );
-  }
-  if (state.is === 'failed') return <p className="text-destructive text-sm font-medium">{state.why}</p>;
-  return (
-    <div className="bg-success/10 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-2xl px-4 py-3">
-      <div className="grid min-w-0 gap-0.5 text-sm">
-        <p className="font-semibold wrap-anywhere">{name}</p>
-        <p className="text-muted-foreground">
-          {many(state.rows, 'line')}, made {formatDateTime(requestedAt)}. It stays here for a week.
-        </p>
-      </div>
-      <Button asChild>
-        <a href={state.href}>
-          <DownloadSimpleIcon /> Download
-        </a>
-      </Button>
-    </div>
-  );
-}
-
 function Send({ view, file }: { view: ExamIntake; file?: MyExport }) {
   const { exportRun: run, courses, canManage } = view;
   const exams = examined(view);
@@ -619,7 +600,7 @@ function Send({ view, file }: { view: ExamIntake; file?: MyExport }) {
           </ActionForm>
         )}
       </Head>
-      {file && <LastFile file={file} />}
+      {file && <MyFile file={file} />}
       <div className="grid gap-3 md:grid-cols-2">
         <Half
           title="What is in it"

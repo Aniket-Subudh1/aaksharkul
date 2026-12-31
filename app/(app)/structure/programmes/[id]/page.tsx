@@ -1,6 +1,8 @@
+import { Suspense, type ReactNode } from 'react';
 import type { Metadata } from 'next';
 import { cacheLife } from 'next/cache';
 import Link from 'next/link';
+import { connection } from 'next/server';
 import { PlusIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
 import {
@@ -20,11 +22,13 @@ import { AddBatches, AddCourses } from '../../lists';
 import { ActionForm, Field } from '@/components/action-form';
 import { Choice, FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
+import { Export } from '@/components/export-window';
 import { FilterForm } from '@/components/filter-form';
 import { FormDialog } from '@/components/form-dialog';
 import { ListEditor } from '@/components/list-editor';
 import { NewLink } from '@/components/new-link';
 import { NumberInput } from '@/components/number-input';
+import { OutcomeCode } from '@/components/outcome-values';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
 import { Preload } from '@/components/preload';
@@ -34,10 +38,10 @@ import { TabNav } from '@/components/tab-nav';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Progress } from '@/components/ui/progress';
 import { Textarea } from '@/components/ui/textarea';
 import { can } from '@/lib/auth/access';
-import { hasModule, requireModule } from '@/lib/auth/modules';
-import { requireViewer } from '@/lib/auth/session';
+import { hasModule, requireModule, requireOneOf } from '@/lib/auth/modules';
 import { cn } from '@/lib/cn';
 import {
   getProgram,
@@ -84,18 +88,62 @@ const Search = z.object({
 export default function ProgrammePage({ params, searchParams }: PageProps<'/structure/programmes/[id]'>) {
   return (
     <Preload>
-      <Programme params={params} searchParams={searchParams} />
+      <Programme
+        params={params}
+        searchParams={searchParams}
+        files={
+          <Suspense>
+            <Files params={params} />
+          </Suspense>
+        }
+      />
     </Preload>
   );
 }
 
-async function Programme({ params, searchParams }: PageProps<'/structure/programmes/[id]'>) {
+// The files somebody asked for change while the page is open, so they are never kept with it.
+async function Files({ params }: Pick<PageProps<'/structure/programmes/[id]'>, 'params'>) {
+  await connection();
+  const { id } = await params;
+  return (
+    <Export
+      kinds={['outcomes', 'coMap']}
+      of={{ programId: id }}
+      path={`/structure/programmes/${encodeURIComponent(id)}?tab=outcomes`}
+    />
+  );
+}
+
+async function Programme({
+  params,
+  searchParams,
+  files,
+}: PageProps<'/structure/programmes/[id]'> & { files: ReactNode }) {
   'use cache: private';
   await requireModule('structure');
   cacheLife('screen');
-  const viewer = await requireViewer('structure.manage');
+  const { viewer, permission } = await requireOneOf(['structure.manage', 'outcomes.manage', 'reports.view']);
   const { id } = await params;
   const search = Search.parse(await searchParams);
+  // Who does not keep the structure has the outcomes alone to see here.
+  if (permission !== 'structure.manage') {
+    const data = await getProgramOutcomes(id);
+    return (
+      <PageHeader
+        icon={<PageIcon name="outcomes" />}
+        title={data.program.name}
+        description={[data.program.code, data.program.department, 'Outcomes'].filter(Boolean).join(' · ')}
+        actions={
+          <>
+            {files}
+            {data.canEdit && <AddOne tab="outcomes" path={`/structure/programmes/${data.program.id}`} data={data} />}
+          </>
+        }
+      >
+        <OutcomesTab data={data} open={search.outcome} path={`/structure/programmes/${data.program.id}`} />
+      </PageHeader>
+    );
+  }
   const keepsOutcomes = await hasModule('outcomes');
   const tab = search.tab === 'outcomes' && !keepsOutcomes ? 'courses' : search.tab;
   const [program, departments, plans, outcomes] = await Promise.all([
@@ -128,12 +176,9 @@ async function Programme({ params, searchParams }: PageProps<'/structure/program
         actions={
           <>
             <ProgrammeWindow program={program} departments={departments} />
+            {outcomes && files}
             {(outcomes ? outcomes.canEdit : grows || tab === 'baskets') && (
-              <Button asChild>
-                <NewLink href={`${href(tab)}&new=${ONE[tab].key}`}>
-                  <PlusIcon /> {ONE[tab].label}
-                </NewLink>
-              </Button>
+              <AddOne tab={tab} path={path} data={outcomes} />
             )}
           </>
         }
@@ -185,6 +230,15 @@ const ONE = {
   baskets: { key: 'basket', label: 'New basket' },
   outcomes: { key: 'outcome', label: 'Add outcome' },
 } as const;
+
+// The one main button of a tab. While a programme has no outcomes, starting from a ready list is.
+const AddOne = ({ tab, path, data }: { tab: Tab; path: string; data: Outcomes | null }) => (
+  <Button asChild variant={data?.outcomes.length === 0 ? 'outline' : 'default'}>
+    <NewLink href={`${path}?tab=${tab}&new=${ONE[tab].key}`}>
+      <PlusIcon /> {ONE[tab].label}
+    </NewLink>
+  </Button>
+);
 
 function ProgrammeWindow({ program, departments }: { program: ProgramDetail; departments: DepartmentOption[] }) {
   const { departmentId, department } = program;
@@ -833,85 +887,131 @@ type Outcomes = Awaited<ReturnType<typeof getProgramOutcomes>>;
 type Outcome = Outcomes['outcomes'][number];
 
 function OutcomesTab({ data, open: code, path }: { data: Outcomes; open?: string; path: string }) {
-  const { program, outcomes, missing, canEdit } = data;
+  const { program, outcomes, missing, canEdit, courses } = data;
   const open = outcomes.find((one) => one.code === code);
   const back = `${path}?tab=outcomes`;
+  const share = (one: Outcome) => (courses > 0 ? (one.courses.length / courses) * 100 : 0);
   return (
     <>
-      <DataTable
-        bare
-        cards
-        current={code}
-        columns={[
-          { header: 'Code', cell: (o: Outcome) => <b className="text-sm font-semibold">{o.code}</b> },
-          {
-            header: 'Outcome',
-            cell: (o) => (
-              <Link
-                href={`${back}&outcome=${o.code}`}
-                scroll={false}
-                className="group grid min-w-0 content-center leading-snug outline-none pointer-coarse:min-h-11"
-              >
-                <span className="text-sm font-semibold group-hover:underline group-focus-visible:underline">
-                  {o.name}
-                </span>
-                <span className="text-muted-foreground line-clamp-2 text-xs">{o.statement || 'No statement yet'}</span>
-              </Link>
-            ),
-          },
-          {
-            header: 'Courses',
-            className: 'max-sm:hidden',
-            cell: (o) => <span className="tabular-nums">{o.courses.length}</span>,
-          },
-        ]}
-        rows={outcomes}
-        rowKey={(o) => o.code}
-        empty="No outcomes yet: what a student can do at the end of this programme."
-      />
-      {canEdit && !outcomes.some((one) => one.kind === 'po') && (
-        <ActionForm
-          action={startOutcomes}
-          submitLabel="Start from the 11 NBA engineering outcomes"
-          submitVariant="outline"
-          submitSize="sm"
-          successMessage="Added."
-        >
-          <input type="hidden" name="programId" value={program.id} />
-        </ActionForm>
+      {outcomes.length > 0 && missing.length > 0 && (
+        <ul className="bg-warning/10 grid gap-1 rounded-2xl px-4 py-3 text-sm">
+          {missing.map(({ code, courses: linked }) => (
+            <li key={code}>
+              <b className="font-semibold">{linked.map((c) => c.code ?? c.title).join(', ')}</b>{' '}
+              {linked.length === 1 ? 'supports' : 'support'} {code}, which this programme does not have. It counts for
+              nothing here.
+            </li>
+          ))}
+        </ul>
       )}
-      {missing.length > 0 && (
-        <div className="bg-warning/10 grid gap-1.5 rounded-2xl p-4 text-sm">
-          <p className="font-semibold">Courses link to outcomes this programme does not have</p>
-          <ul className="grid gap-1">
-            {missing.map(({ code, courses }) => (
-              <li key={code}>
-                <b className="font-semibold">{code}</b>: {courses.map((c) => c.code ?? c.title).join(', ')}
-              </li>
-            ))}
-          </ul>
+      {outcomes.length === 0 ? (
+        <div className="grid justify-items-center gap-4 py-8 text-center">
+          <div className="grid gap-1">
+            <p className="font-semibold">No outcomes yet</p>
+            <p className="text-muted-foreground max-w-md text-sm text-balance">
+              What a student can do at the end of this programme.{' '}
+              {canEdit &&
+                'An engineering programme starts from the list NBA asks for; every word of it can be changed.'}
+            </p>
+          </div>
+          {canEdit && <StartFromList programId={program.id} />}
         </div>
+      ) : (
+        <DataTable
+          bare
+          cards
+          current={code}
+          columns={[
+            {
+              header: 'Outcome',
+              className: 'max-sm:col-span-2',
+              cell: (o: Outcome) => (
+                <Link
+                  href={`${back}&outcome=${o.code}`}
+                  scroll={false}
+                  className="group flex min-w-0 items-center gap-3 leading-snug outline-none pointer-coarse:min-h-11 max-sm:pointer-coarse:-my-1.5"
+                >
+                  <OutcomeCode code={o.code} />
+                  <span className="grid min-w-0 flex-1 gap-0.5">
+                    <span className="text-sm font-semibold group-hover:underline group-focus-visible:underline">
+                      {o.name}
+                    </span>
+                    <span className="text-muted-foreground line-clamp-1 max-w-3xl text-[0.8125rem] max-sm:hidden">
+                      {o.statement || 'No statement yet'}
+                    </span>
+                    <span className="flex items-center gap-3 text-xs sm:hidden">
+                      <Progress aria-hidden="true" value={share(o)} className="h-1.5 flex-1" />
+                      <span className="text-muted-foreground w-28 text-right tabular-nums">
+                        {o.courses.length} of {courses} courses
+                      </span>
+                    </span>
+                  </span>
+                </Link>
+              ),
+            },
+            {
+              header: 'Courses that support it',
+              className: 'w-52 max-sm:hidden',
+              cell: (o) => (
+                <span className="grid gap-1.5">
+                  <span className="text-[0.8125rem] tabular-nums">
+                    {o.courses.length === 0 ? (
+                      <span className="text-muted-foreground">None yet</span>
+                    ) : (
+                      <>
+                        <b className="font-semibold">{o.courses.length}</b> of {courses}
+                      </>
+                    )}
+                  </span>
+                  <Progress aria-hidden="true" value={share(o)} className="h-1.5" />
+                </span>
+              ),
+            },
+          ]}
+          rows={outcomes}
+          rowKey={(o) => o.code}
+          empty=""
+        />
+      )}
+      {canEdit && outcomes.length > 0 && !outcomes.some((one) => one.kind === 'po') && (
+        <StartFromList programId={program.id} />
       )}
       {open && (
-        <SidePanel key={open.code} title={open.name} description={open.code} closeHref={back}>
+        <SidePanel
+          key={open.code}
+          title={open.name}
+          description={`${open.code} · ${open.kind === 'po' ? 'Programme outcome' : 'Programme-specific outcome'}`}
+          closeHref={back}
+        >
           {canEdit && (
             <div className="flex flex-wrap gap-2">
               <OutcomeWindow programId={program.id} outcome={open} />
             </div>
           )}
           <p className="text-sm leading-relaxed">{open.statement || 'No statement yet.'}</p>
-          <dl className="grid text-sm">
-            <FactRow label="Courses that link to it">
-              {open.courses.map((c) => c.code ?? c.title).join(', ') || 'None yet'}
-            </FactRow>
-          </dl>
+          <section className="grid gap-2">
+            <h3 className="text-sm font-semibold">Courses that support it</h3>
+            {open.courses.length === 0 ? (
+              <p className="text-muted-foreground text-sm">
+                None yet. A course says it on the Outcomes tab of its class.
+              </p>
+            ) : (
+              <ul className="grid divide-y text-sm">
+                {open.courses.map((course) => (
+                  <li key={course.id} className="flex gap-3 py-2 first:pt-0">
+                    {course.code && <span className="w-20 shrink-0 font-semibold tabular-nums">{course.code}</span>}
+                    <span className="min-w-0">{course.title}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
           {canEdit && open.removable && (
             <ActionForm
               action={removeOutcome}
               submitLabel={`Remove ${open.code}`}
               submitVariant="outline"
               submitSize="sm"
-              successMessage={`${open.code} removed.`}
               confirm={{
                 title: `Remove ${open.code}?`,
                 message:
@@ -932,6 +1032,12 @@ function OutcomesTab({ data, open: code, path }: { data: Outcomes; open?: string
     </>
   );
 }
+
+const StartFromList = ({ programId }: { programId: string }) => (
+  <ActionForm action={startOutcomes} submitLabel="Start from the 11 NBA engineering outcomes">
+    <input type="hidden" name="programId" value={programId} />
+  </ActionForm>
+);
 
 function OutcomeWindow({
   programId,

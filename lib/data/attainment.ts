@@ -295,9 +295,11 @@ export type BatchAttainment = {
     sections: number;
     // A class of it, for the link to its Outcomes tab.
     offeringId: string;
+    // Which of the programme's outcomes its map links to, whatever its tests have asked so far.
+    supports: string[];
     outcomes: OutcomeValue[] | null;
   }[];
-  outcomes: (OutcomeValue & { name: string })[];
+  outcomes: (OutcomeValue & { name: string; statement: string })[];
   // What its courses link to and it does not have.
   warnings: string[];
 };
@@ -322,11 +324,11 @@ export async function programmeAttainment(
       { offeringId: { $in: offerings.map((o) => o._id) } },
       { offeringId: 1, outcomes: 1, cells: 1 },
     ).lean(),
-    Course.find({ _id: { $in: offerings.map((o) => o.courseId) } }, { code: 1, title: 1 }).lean(),
+    Course.find({ _id: { $in: offerings.map((o) => o.courseId) } }, { code: 1, title: 1, 'coMap.outcome': 1 }).lean(),
     Term.find({ _id: { $in: offerings.map((o) => o.termId) } }, { code: 1 }).lean(),
   ]);
   const courseOf = new Map(offerings.map((o) => [String(o._id), String(o.courseId)]));
-  const named = new Map((program.outcomes ?? []).map(({ code, name }) => [code, name]));
+  const named = new Map((program.outcomes ?? []).map((one) => [one.code, one]));
   const merged = computeProgramAttainment(
     records.map((r) => ({
       courseId: courseOf.get(String(r.offeringId)) ?? '',
@@ -351,11 +353,15 @@ export async function programmeAttainment(
           terms: [...new Set(mine.map((o) => termCode.get(String(o.termId)) ?? ''))].sort().join(', '),
           sections: mine.length,
           offeringId: String(mine[0]._id),
+          supports: [...named.keys()].filter((code) => c.coMap.some((cell) => cell.outcome === code)),
           outcomes: merged.courses.find((m) => m.courseId === String(c._id))?.outcomes ?? null,
         };
       })
       .sort((a, b) => (a.code ?? a.title).localeCompare(b.code ?? b.title)),
-    outcomes: merged.outcomes.map((one) => ({ ...one, name: named.get(one.code) ?? '' })),
+    outcomes: merged.outcomes.map((one) => {
+      const { name = '', statement } = named.get(one.code) ?? {};
+      return { ...one, name, statement: statement ?? '' };
+    }),
     warnings: merged.warnings,
   };
 }

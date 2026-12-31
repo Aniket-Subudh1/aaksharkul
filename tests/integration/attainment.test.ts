@@ -303,12 +303,12 @@ describe('working attainment out', () => {
   it('follows the settings, and the record states the ones it used (AC-M09-05)', async () => {
     const w = await world();
     await example(w);
-    await Setting.create({ key: 'attainment', value: { cieWeight: 0.4, seeWeight: 0.6 }, updatedBy: w.admin._id });
+    await Setting.create({ key: 'attainment', value: { internalPct: 40 }, updatedBy: w.admin._id });
     try {
       await recomputeAttainment(w.id, new Date());
       const r = await record(w);
       expect(r?.cos.map((co) => co.value)).toEqual([2.4, 2, 2]);
-      expect(r?.config).toMatchObject({ cieWeight: 0.4, seeWeight: 0.6 });
+      expect(r?.config).toMatchObject({ internalPct: 40 });
     } finally {
       await Setting.deleteOne({ key: 'attainment' });
     }
@@ -320,9 +320,7 @@ describe('working attainment out', () => {
     await recomputeAttainment(w.id, new Date());
     const r = await record(w);
     expect(r?.cos.map((co) => co.value)).toEqual([3, 2, 2]);
-    expect(r?.warnings).toEqual([
-      'No end-semester marks yet: each value is the internal assessments alone (CIE only).',
-    ]);
+    expect(r?.warnings).toEqual(['No exam marks yet: each level is from the tests alone.']);
   });
 
   it('with no published assessment every CO is null with a warning, not 0 (AC-M09-03)', async () => {
@@ -331,10 +329,10 @@ describe('working attainment out', () => {
     const r = await record(w);
     expect(r?.cos.map((co) => co.value)).toEqual([null, null, null]);
     expect(r?.warnings).toEqual([
-      'No end-semester marks yet: each value is the internal assessments alone (CIE only).',
-      'CO1 was not assessed in any published assessment.',
-      'CO2 was not assessed in any published assessment.',
-      'CO3 was not assessed in any published assessment.',
+      'No exam marks yet: each level is from the tests alone.',
+      'No published test asks CO1, so it has no level.',
+      'No published test asks CO2, so it has no level.',
+      'No published test asks CO3, so it has no level.',
     ]);
     expect(values(r)).toMatchObject({ PO1: null, PSO3: null });
   });
@@ -509,6 +507,41 @@ describe('who reads it', () => {
     await expect(getOfferingAttainment(w.id)).rejects.toThrow(NOT_FOUND);
   });
 
+  it('tells a course without an exam from one whose exam marks are still to come', async () => {
+    const w = await world(1);
+    await recomputeAttainment(w.id, new Date());
+    await signInAs(w.faculty);
+    expect((await getOfferingAttainment(w.id))?.record).toMatchObject({ see: null, exam: true });
+    const parts = HALF.theory.parts.map((part, i) => (i === 0 ? { ...part, max: part.max + 50 } : part));
+    const rules = { ...HALF, theory: { ...HALF.theory, parts, externalMax: 0 } };
+    await Offering.updateOne({ _id: w.offering._id }, { $set: { policy: markedBy(rules) } });
+    await recomputeAttainment(w.id, new Date());
+    const without = (await getOfferingAttainment(w.id))?.record;
+    expect(without).toMatchObject({ see: null, exam: false });
+    expect(without?.warnings.filter((warning) => warning.includes('exam'))).toEqual([]);
+  });
+
+  it('shows the outcomes of the class’s own programme, and names the links to those of another', async () => {
+    const w = await world();
+    await example(w);
+    await recomputeAttainment(w.id, new Date());
+    await signInAs(w.faculty);
+    const shown = (await getOfferingAttainment(w.id))?.record;
+    expect(shown?.outcomes.map(({ code, name, direct }) => [code, name, direct])).toEqual([
+      ['PO1', 'Engineering knowledge', 2.21],
+      ['PO2', 'Problem analysis', 2.08],
+    ]);
+    // The map links CO2 and CO3 to PO3, CO3 to PSO1, CO1 and CO2 to PSO3: none of the three is this programme's.
+    expect(shown?.warnings).toEqual([
+      '2 links go to PO3, which this programme does not have.',
+      '1 link goes to PSO1, which this programme does not have.',
+      '2 links go to PSO3, which this programme does not have.',
+    ]);
+    // A class of no programme has nothing to compare them with.
+    await Offering.updateOne({ _id: w.offering._id }, { $set: { programId: null } });
+    expect((await getOfferingAttainment(w.id))?.record).toMatchObject({ outcomes: [], warnings: [] });
+  });
+
   it('one worked out before there were surveys is the marks alone, with the same values', async () => {
     const w = await world();
     await example(w);
@@ -538,7 +571,12 @@ describe('who reads it', () => {
 
   it('the programme report counts a course’s sections once and keeps a head to their department (A-182)', async () => {
     const w = await world(1);
-    const other = await makeCourse({ credits: { theory: 3, practice: 0, project: 0 } });
+    // Linked to an outcome that none of its marks reach yet.
+    const other = await makeCourse({
+      credits: { theory: 3, practice: 0, project: 0 },
+      cos: [{ _id: w.cos.co1, code: 'CO1', statement: 'Draw a graph.' }],
+      coMap: [{ coId: w.cos.co1, outcome: 'PO2', level: 2 }],
+    });
     const offeringFor = (courseId: Types.ObjectId, section: string) =>
       makeOffering({
         courseId,
@@ -578,14 +616,25 @@ describe('who reads it', () => {
       {
         code: 'PO1',
         name: 'Engineering knowledge',
+        statement: '',
         direct: 1.88,
         indirect: null,
         overall: 1.88,
         directOnly: true,
       },
-      { code: 'PO2', name: 'Problem analysis', direct: null, indirect: null, overall: null, directOnly: false },
+      {
+        code: 'PO2',
+        name: 'Problem analysis',
+        statement: '',
+        direct: null,
+        indirect: null,
+        overall: null,
+        directOnly: false,
+      },
     ]);
-    expect(report).toMatchObject({ target: 2, directPct: 80, tooMany: false, warnings: [] });
+    const supports = (code?: string | null) => report.courses.find((one) => one.code === code)?.supports;
+    expect([supports(w.course.code), supports(other.code)]).toEqual([['PO1', 'PO2'], ['PO2']]);
+    expect(report).toMatchObject({ target: 2, directPct: 80, tooMany: false, warnings: [], opensClasses: true });
     await signInAs(w.otherHod);
     await expect(getProgramAttainment(input)).rejects.toThrow(NOT_FOUND);
     await signInAs(w.faculty);

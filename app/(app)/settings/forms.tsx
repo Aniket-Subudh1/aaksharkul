@@ -128,22 +128,20 @@ const FORMS: { [K in SettingsKey]: Form<K> } = {
   attainment: {
     saved: 'Saved. Outcomes worked out from now on follow this; each course shows the settings it used.',
     items: [
-      { name: 'targetPct', label: 'Target', unit: '%', range: [1, 100, 'any'] },
+      { name: 'targetPct', label: 'Marks a student needs to reach an outcome', unit: '%', range: [1, 100, 'any'] },
       { name: 'level3Pct', label: 'Level 3 from', unit: '%', range: [0, 100, 'any'], line: 'Levels' },
       { name: 'level2Pct', label: 'Level 2 from', unit: '%', range: [0, 100, 'any'], line: 'Levels' },
       { name: 'level1Pct', label: 'Level 1 from', unit: '%', range: [0, 100, 'any'], line: 'Levels' },
-      { name: 'cieWeight', label: 'Weight of internal', range: [0, 1, 0.05], line: 'Weights', step: 2 },
-      { name: 'seeWeight', label: 'Weight of external', range: [0, 1, 0.05], line: 'Weights', step: 2 },
       {
         name: 'defaultTargetLevel',
-        step: 2,
-        label: 'Default target level',
+        label: 'Level to reach',
         text: (v) => v.defaultTargetLevel,
         control: (page) => (
           <TargetLevel value={page.value.defaultTargetLevel} hint={page.fieldHelp.defaultTargetLevel} />
         ),
       },
-      { name: 'directPct', label: 'Share of marks in a programme outcome', unit: '%', range: [0, 100, 5], step: 2 },
+      { name: 'internalPct', label: 'Tests in a course outcome', unit: '%', range: [0, 100, 5], step: 2 },
+      { name: 'directPct', label: 'Marks in a programme outcome', unit: '%', range: [0, 100, 5], step: 2 },
       { name: 'surveyDays', label: 'A survey is open for', unit: 'days', range: [1, SURVEY_LIMITS.days], step: 2 },
     ],
   },
@@ -322,7 +320,7 @@ function TargetLevel({ value, hint }: { value: number; hint: string }) {
   return (
     <Choice
       name="defaultTargetLevel"
-      label="Default target level"
+      label="Level to reach"
       hint={hint}
       options={levels.map((level) => ({ value: String(level), label: String(level) }))}
       defaultValue={String(value)}
