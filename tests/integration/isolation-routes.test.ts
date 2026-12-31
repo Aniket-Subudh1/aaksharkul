@@ -79,7 +79,7 @@ async function school(name: string, pupil: Id & { name: string; email: string })
     const program = await makeProgram({ code: 'BTECH' });
     const intake = await Intake.create({ programId: program._id, name: '2025', startYear: 2025, status: 'active' });
     const term = await Term.create({
-      ...{ code: '2026-ODD', name: 'Odd 2026', academicYear: '2026-27', status: 'current' },
+      ...{ code: '2026-ODD', name: 'Odd 2026', academicYear: '2026-27' },
       ...{ startsOn: new Date('2026-07-01'), endsOn: new Date('2027-06-30') },
     });
     const course = await makeCourse({ code: 'CS101', title: 'Programming' });

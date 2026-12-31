@@ -122,6 +122,13 @@ describe('computeOfferingAttainment', () => {
     expect(r.warnings).toEqual(['No end-semester marks yet: each value is the internal assessments alone (CIE only).']);
   });
 
+  it('misses no marks of an exam that is not held', () => {
+    const students = STUDENTS.map((st) => ({ ...st, see: null }));
+    const r = computeOfferingAttainment({ cos: COS, cells: CELLS, students, exam: false, settings });
+    expect(r.cos.map((co) => co.value)).toEqual([3, 2, 2]);
+    expect(r).toMatchObject({ see: null, warnings: [] });
+  });
+
   it('a student exactly at the target attains (s3 on CO1, s6 at 30/50); 29/50 does not (s7)', () => {
     const one = (i: number) => computeOfferingAttainment({ cos: COS, cells: [], students: [STUDENTS[i]], settings });
     expect(one(2).cos[0].cie?.attained).toBe(1);

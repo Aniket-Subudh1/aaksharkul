@@ -14,6 +14,7 @@ import { loadViewer, signIn, signInAt, type Viewer } from '@/lib/auth/session';
 import { giveIds } from '@/lib/data/student-ids';
 import { workspacesOf } from '@/lib/data/workspaces';
 import { buildKey } from '@/lib/domain/uploads';
+import { FIRST_RULES, type MarkingPart, type MarkingRules, type PartSource } from '@/lib/schemas/marking';
 import type { PresetKey } from '@/lib/schemas/permissions';
 import { acrossWorkspaces } from '@/lib/tenancy';
 import { MAIN_HOST, switchBrowser } from './next-request';
@@ -117,7 +118,71 @@ export async function makeProgram(over: AnyKeys<ProgramDoc> = {}) {
   });
 }
 
-// An offering with throwaway references; tests that need real structure create it themselves.
+const part = (key: string, name: string, max: number, source: PartSource): MarkingPart => ({
+  key,
+  name,
+  max,
+  source,
+  best: null,
+  bands: [],
+});
+const pass = { internal: null, exam: null, together: null };
+// Marking rules with a part of every kind: tests and attendance in theory, six marks a teacher types in a practical, and
+// six from the reviews of a project.
+export const RULES: MarkingRules = {
+  theory: {
+    parts: [
+      part('midTerm1', 'Mid-term I', 15, 'assessments'),
+      part('midTerm2', 'Mid-term II', 15, 'assessments'),
+      part('assignment', 'Assignment', 5, 'assessments'),
+      {
+        ...part('attendance', 'Attendance', 5, 'attendance'),
+        bands: [
+          { minPct: 90, marks: 5 },
+          { minPct: 85, marks: 4 },
+          { minPct: 80, marks: 3 },
+          { minPct: 75, marks: 2 },
+        ],
+      },
+    ],
+    externalMax: 60,
+    paperMax: null,
+    pass,
+  },
+  practice: {
+    parts: [
+      part('practiceConcept', 'Concept', 5, 'entered'),
+      part('practicePlanning', 'Planning and execution', 10, 'entered'),
+      part('practiceResult', 'Result and interpretation', 10, 'entered'),
+      part('practiceRecord', 'Record', 10, 'entered'),
+      part('practiceConduct', 'Conduct', 5, 'entered'),
+      part('practiceViva', 'Viva', 10, 'entered'),
+    ],
+    externalMax: 50,
+    paperMax: null,
+    pass,
+  },
+  project: {
+    parts: [
+      part('projectRelevance', 'Relevance', 5, 'reviews'),
+      part('projectLiterature', 'Literature', 5, 'reviews'),
+      part('projectMethodology', 'Methodology', 10, 'reviews'),
+      part('projectAnalysis', 'Analysis and results', 10, 'reviews'),
+      part('projectInterpretation', 'Interpretation', 10, 'reviews'),
+      part('projectReport', 'Report', 10, 'reviews'),
+    ],
+    externalMax: 50,
+    paperMax: null,
+    pass,
+  },
+  rounding: 'up',
+  grades: FIRST_RULES.grades,
+};
+// A class's own copy of marking rules.
+export const markedBy = (rules: MarkingRules) => ({ policyId: null, name: 'Rules of the class', version: 1, rules });
+
+// An offering with throwaway references; tests that need real structure create it themselves. One with credits is marked
+// by what a new university starts from.
 export async function makeOffering(over: Partial<OfferingDoc> = {}) {
   return Offering.create({
     courseId: newId(),
@@ -130,6 +195,7 @@ export async function makeOffering(over: Partial<OfferingDoc> = {}) {
     title: `Offering ${next()}`,
     facultyIds: [newId()],
     status: 'active',
+    policy: over.category === 'skill' ? null : markedBy(FIRST_RULES),
     ...over,
   });
 }

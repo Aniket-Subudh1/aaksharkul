@@ -8,7 +8,6 @@ import { requestGithubSync } from '../courses/[offeringId]/projects/actions';
 import { changeAddress, deleteWorkspace, renameWorkspace, retryJob, saveBrand, saveLogo, setUses } from './actions';
 import { BrandFields, SignInPicture, type Look } from './brand-fields';
 import { SettingsSection } from './forms';
-import { PolicySection } from './policy-section';
 import { Row, Rows } from './rows';
 import { ActionForm, Field } from '@/components/action-form';
 import { DataTable } from '@/components/data-table';
@@ -62,8 +61,6 @@ const SECTIONS: readonly SectionItem[] = [
   },
   setting('codeRunner', 'code', () => <SettingsSection name="codeRunner" icon="code" />),
   setting('proctoring', 'proctoring', () => <SettingsSection name="proctoring" icon="proctoring" />),
-  setting('evaluation', 'evaluation', () => <PolicySection />),
-  setting('grading', 'results', () => <SettingsSection name="grading" icon="results" />),
   setting('ceTrend', 'marks', () => <SettingsSection name="ceTrend" icon="marks" />),
   setting('attainment', 'outcomes', () => <SettingsSection name="attainment" icon="outcomes" />),
   setting('projects', 'projects', () => <SettingsSection name="projects" icon="projects" />),

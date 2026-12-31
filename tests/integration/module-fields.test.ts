@@ -98,6 +98,7 @@ describe('the fields of a module that is off', () => {
     const w = await world();
     expect(await getBuilder(w.aid)).toMatchObject({
       credit: true,
+      parts: [{ value: 'internal', label: 'Internal assessment' }],
       has: { outcomes: true, lab: true, proctoring: true, ai: true },
       cos: [{ code: 'CO1' }],
     });
@@ -105,7 +106,7 @@ describe('the fields of a module that is off', () => {
     const off = { outcomes: false, lab: false, ai: false };
     expect(await getBuilder(w.aid)).toMatchObject({
       credit: false,
-      theory: false,
+      parts: [],
       has: { ...off, proctoring: false },
       cos: [],
       missingCos: [],
@@ -114,7 +115,7 @@ describe('the fields of a module that is off', () => {
     expect(await getBank(w.offeringId, {}, 1)).toMatchObject({ has: off, cos: [], aiReady: false });
   });
 
-  it('are refused: outcomes, levels, programs, records, the theory part and proctoring', async () => {
+  it('are refused: outcomes, levels, programs, records, a part of the marks and proctoring', async () => {
     const w = await world();
     await simple();
     expect(await saveItem(question(w, { 'cos[]': [String(w.coId)] }))).toMatchObject(refused('cos[]'));

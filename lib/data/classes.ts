@@ -3,9 +3,11 @@ import mongoose, { type ClientSession, type Types } from 'mongoose';
 import { writeAudit } from '@/lib/audit';
 import { enrol, noRoom } from '@/lib/data/enrolment';
 import { byHand } from '@/lib/data/hand-limit';
+import { modulesOf } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { courseMode } from '@/lib/domain/catalog';
 import { classesToMake, classTitle } from '@/lib/domain/classes';
+import { policyFor } from '@/lib/domain/marking';
 import { activeOn } from '@/lib/domain/membership';
 import { AppError } from '@/lib/errors';
 import { deleteObjects } from '@/lib/integrations/storage';
@@ -18,15 +20,15 @@ import { Intake } from '@/lib/models/intake';
 import { InternalMark } from '@/lib/models/internal-mark';
 import { Lesson } from '@/lib/models/lesson';
 import { LiveSession } from '@/lib/models/live-session';
+import { MarkingPolicy } from '@/lib/models/marking-policy';
 import { Membership } from '@/lib/models/membership';
 import { Offering, type OfferingDoc } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
 import { Project } from '@/lib/models/project';
 import { RubricMark } from '@/lib/models/rubric-mark';
-import { Setting } from '@/lib/models/setting';
 import { Term } from '@/lib/models/term';
-import { SETTINGS } from '@/lib/schemas/settings';
 import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
+import { workspaceInScope } from '@/lib/tenancy';
 
 // M24 (UNI-10): a university's classes made and taken away, by one person or a whole term at a time. The worker calls
 // this too, so it imports nothing from next/* or the session: the caller has checked who asks, and names the departments
@@ -108,11 +110,26 @@ export async function studentsOf(intakeId: Id, section: string | null): Promise<
   return students.map((student) => student.userId);
 }
 
-// The marking policy a class made now keeps a copy of.
-export async function policyNow() {
-  const stored = await Setting.findOne({ key: 'evaluation' }, { value: 1 }).lean();
-  return SETTINGS.evaluation.schema.parse(stored?.value ?? {});
+// The marking policies a class made now takes its copy from, and whether marks are kept here: where they are, no class
+// with credits is made without one.
+export async function policiesNow() {
+  const [policies, modules] = await Promise.all([
+    MarkingPolicy.find({}, { name: 1, fromYear: 1, programIds: 1, courseIds: 1, rules: 1, version: 1 })
+      .sort({ _id: 1 })
+      .lean(),
+    modulesOf(await workspaceInScope()),
+  ]);
+  return {
+    marked: modules.includes('evaluation'),
+    policies: policies.map(({ programIds, courseIds, fromYear, ...policy }) => ({
+      ...policy,
+      fromYear: fromYear ?? null,
+      programIds: programIds.map(String),
+      courseIds: courseIds.map(String),
+    })),
+  };
 }
+type PoliciesNow = Awaited<ReturnType<typeof policiesNow>>;
 
 type NewClass = {
   course: Pick<CourseDoc, 'code' | 'title' | 'credits'> & {
@@ -120,20 +137,27 @@ type NewClass = {
     modules: readonly { title: string }[];
   };
   term: { _id: Types.ObjectId; code: string };
-  intake: { _id: Types.ObjectId; name: string; programId: Types.ObjectId };
+  intake: { _id: Types.ObjectId; name: string; programId: Types.ObjectId; startYear: number };
   departmentId: Types.ObjectId;
   section: string | null;
   elective: boolean;
   facultyIds?: Types.ObjectId[];
   projectMode?: OfferingDoc['projectMode'];
-  policy: Awaited<ReturnType<typeof policyNow>>;
+  marking: PoliciesNow;
   students: readonly Types.ObjectId[];
 };
 
 const LIMIT = { modules: 40, moduleTitle: 160 };
 
+// The words for batches no marking policy counts for, before any class of theirs is made.
+export const noPolicy = (batches: string, one: boolean): AppError =>
+  new AppError(
+    'CONFLICT',
+    `No marking policy counts for ${batches} yet, so ${one ? 'its' : 'their'} classes would have no marks. Add one in Settings first.`,
+  );
+
 // One class as a draft with its students, in the caller's transaction. It keeps its own copy of the course's credits and
-// of the marking policy (none for a course without credits), and starts with the course's modules.
+// of the marking policy that counts for it (none for a course without credits), and starts with the course's modules.
 export async function makeClass(made: NewClass, by: string, session: ClientSession): Promise<string> {
   const {
     course,
@@ -144,10 +168,13 @@ export async function makeClass(made: NewClass, by: string, session: ClientSessi
     elective,
     facultyIds = [],
     projectMode,
-    policy,
+    marking,
     students,
   } = made;
   const credit = courseMode(course.credits) === 'credit';
+  const one = { startYear: intake.startYear, programId: String(intake.programId), courseId: String(course._id) };
+  const policy = credit ? policyFor(marking.policies, one) : null;
+  if (credit && !policy && marking.marked) throw noPolicy(intake.name, true);
   // Written to as it is read, so that whoever renames the batch meanwhile waits for this class, and renames it too.
   const held = await Intake.findByIdAndUpdate(
     intake._id,
@@ -170,7 +197,7 @@ export async function makeClass(made: NewClass, by: string, session: ClientSessi
         status: 'draft',
         category: credit ? 'ugc' : 'skill',
         credits: course.credits,
-        evaluation: credit ? policy : null,
+        policy: policy && { policyId: policy._id, name: policy.name, version: policy.version, rules: policy.rules },
         projectMode: course.credits.project > 0 ? (projectMode ?? 'tracker') : null,
         modules: course.modules
           .slice(0, LIMIT.modules)

@@ -24,6 +24,7 @@ import { Enrollment } from '@/lib/models/enrollment';
 import { Group } from '@/lib/models/group';
 import { Lesson } from '@/lib/models/lesson';
 import { Listing } from '@/lib/models/listing';
+import { MarkingPolicy } from '@/lib/models/marking-policy';
 import { Order } from '@/lib/models/order';
 import { PayoutAccount } from '@/lib/models/payout-account';
 import { PlatformSetting } from '@/lib/models/platform-setting';
@@ -45,9 +46,9 @@ import { presetsOf } from '@/lib/domain/permissions';
 import { istDateToDate, istDayKey, istWeekStart } from '@/lib/domain/time';
 import { Password } from '@/lib/schemas/auth';
 import { BRAND } from '@/lib/schemas/common';
+import { FIRST_RULES, type MarkingPart, type MarkingRules, type PartSource } from '@/lib/schemas/marking';
 import { KIND_MODULES } from '@/lib/schemas/modules';
 import { PRESETS, type PresetKey } from '@/lib/schemas/permissions';
-import { SETTINGS } from '@/lib/schemas/settings';
 import { withWorkspace } from '@/lib/tenancy';
 import { computeQueue, mailQueue, nearRedis, redis } from '@/lib/queue';
 import { seriesSummary } from '@/worker/jobs/series-summary';
@@ -104,6 +105,67 @@ const person = (email: string, name: string, presets: PresetKey[], details: Deta
   presets,
   details,
 });
+
+const part = (key: string, name: string, max: number, source: PartSource): MarkingPart => ({
+  key,
+  name,
+  max,
+  source,
+  best: null,
+  bands: [],
+});
+const pass = { internal: null, exam: null, together: null };
+// How the demo university marks: two mid-terms, an assignment and attendance in theory, six marks a teacher types in a
+// practical, and six from the reviews of a project.
+const rules: MarkingRules = {
+  theory: {
+    parts: [
+      part('midTerm1', 'Mid-term I', 15, 'assessments'),
+      part('midTerm2', 'Mid-term II', 15, 'assessments'),
+      part('assignment', 'Assignment', 5, 'assessments'),
+      {
+        ...part('attendance', 'Attendance', 5, 'attendance'),
+        bands: [
+          { minPct: 90, marks: 5 },
+          { minPct: 85, marks: 4 },
+          { minPct: 80, marks: 3 },
+          { minPct: 75, marks: 2 },
+        ],
+      },
+    ],
+    externalMax: 60,
+    paperMax: null,
+    pass,
+  },
+  practice: {
+    parts: [
+      part('practiceConcept', 'Concept', 5, 'entered'),
+      part('practicePlanning', 'Planning and execution', 10, 'entered'),
+      part('practiceResult', 'Result and interpretation', 10, 'entered'),
+      part('practiceRecord', 'Record', 10, 'entered'),
+      part('practiceConduct', 'Conduct', 5, 'entered'),
+      part('practiceViva', 'Viva', 10, 'entered'),
+    ],
+    externalMax: 50,
+    paperMax: null,
+    pass,
+  },
+  project: {
+    parts: [
+      part('projectRelevance', 'Relevance', 5, 'reviews'),
+      part('projectLiterature', 'Literature', 5, 'reviews'),
+      part('projectMethodology', 'Methodology', 10, 'reviews'),
+      part('projectAnalysis', 'Analysis and results', 10, 'reviews'),
+      part('projectInterpretation', 'Interpretation', 10, 'reviews'),
+      part('projectReport', 'Report', 10, 'reviews'),
+    ],
+    externalMax: 50,
+    paperMax: null,
+    pass,
+  },
+  rounding: 'up',
+  grades: FIRST_RULES.grades,
+};
 
 // The last day of a term that is still running, on whatever day the tests do: the day given, or later.
 const runsTo = (day: string) => {
@@ -567,6 +629,11 @@ await withWorkspace(String(workspace._id), async () => {
     })),
   );
 
+  const marking = found(
+    await upsert(MarkingPolicy, { name: 'Marking rules' }, { name: 'Marking rules', rules, updatedBy: faculty1._id }),
+    'the marking policy',
+  );
+  const policy = { policyId: marking._id, name: marking.name, version: marking.version, rules };
   const offering = found(
     await upsert(
       Offering,
@@ -580,7 +647,7 @@ await withWorkspace(String(workspace._id), async () => {
         departmentId: department._id,
         category: 'ugc',
         credits: programming.credits,
-        evaluation: SETTINGS.evaluation.schema.parse({}),
+        policy,
         title: 'DEMO1602 · Programming in C · 2026-ODD · A',
         facultyIds: [faculty1._id],
         projectMode: 'github',
@@ -602,7 +669,6 @@ await withWorkspace(String(workspace._id), async () => {
       departmentId: department._id,
       category: 'skill',
       credits: excel.credits,
-      evaluation: null,
       title: 'SK01 · Excel Basics · 2026-ODD · B',
       facultyIds: [faculty2._id],
       status: 'active',
@@ -623,7 +689,7 @@ await withWorkspace(String(workspace._id), async () => {
         departmentId: department._id,
         category: 'ugc',
         credits: ethics.credits,
-        evaluation: SETTINGS.evaluation.schema.parse({}),
+        policy,
         title: 'DEMO1014 · Gender, Human Rights and Ethics · 2026-ODD · A',
         facultyIds: [faculty2._id],
         projectMode: 'tracker',
@@ -692,7 +758,7 @@ await withWorkspace(String(workspace._id), async () => {
           departmentId: department._id,
           category: 'ugc',
           credits: lab.credits,
-          evaluation: SETTINGS.evaluation.schema.parse({}),
+          policy,
           title: 'LAB0201 · Programming Lab · 2025-EVEN · A',
           facultyIds: [faculty1._id],
           modules: [],
@@ -941,7 +1007,6 @@ await withWorkspace(String(club._id), async () => {
         departmentId: department._id,
         category: 'skill',
         credits: course.credits,
-        evaluation: null,
         title: 'CLUB101 · Python for Beginners · 2026-27 · A',
         facultyIds: [teacher._id],
         status: 'active',

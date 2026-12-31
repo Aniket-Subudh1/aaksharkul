@@ -7,7 +7,9 @@ import { incompleteByOffering, type Incomplete } from '@/lib/data/locks';
 import { asPerson } from '@/lib/data/members';
 import { termChoices } from '@/lib/data/terms';
 import { db } from '@/lib/db';
-import { formatCredits } from '@/lib/domain/catalog';
+import { creditTotal, formatCredits } from '@/lib/domain/catalog';
+import type { Below } from '@/lib/domain/grades';
+import { examCredits, partsOf, markingOf } from '@/lib/domain/marking';
 import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { EndSemMark } from '@/lib/models/end-sem-mark';
@@ -20,7 +22,7 @@ import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
 import { User } from '@/lib/models/user';
 import { pageSize } from '@/lib/schemas/common';
-import type { Component, GradeSheetStatus } from '@/lib/schemas/exams';
+import { COMPONENTS, type Component, type GradeSheetStatus } from '@/lib/schemas/exams';
 
 // M08 pages: the term's batches (/admin/exams), one batch's four steps (/admin/exams/<intakeId>), one student's sheet,
 // and a student's own Results. Admins only, but for the last.
@@ -37,6 +39,21 @@ const creditCourses = (termId: Types.ObjectId, intakeId?: Types.ObjectId): Query
   status: { $ne: 'draft' },
   ...(intakeId ? { intakeId } : {}),
 });
+
+// Of these classes, those an exam is held for, by their own marking rules.
+const examined = (offeringIds: readonly Types.ObjectId[]) =>
+  Offering.find(
+    {
+      _id: { $in: offeringIds },
+      $or: COMPONENTS.map((component) => ({
+        [`credits.${component}`]: { $gt: 0 },
+        [`policy.rules.${component}.externalMax`]: { $ne: 0 },
+      })),
+    },
+    { _id: 1 },
+  )
+    .lean()
+    .then((rows) => rows.map((row) => row._id));
 
 async function countBy(
   model: typeof Enrollment | typeof EndSemMark,
@@ -99,7 +116,7 @@ export async function getExamsTerm(termId: string | undefined, page: number): Pr
   ]);
   const shown = intakes.slice((page - 1) * pageSize, page * pageSize);
   const shownOfferings = offerings.filter((o) => shown.some((b) => b._id.equals(o.intakeId)));
-  const ids = shownOfferings.map((o) => o._id);
+  const ids = await examined(shownOfferings.map((o) => o._id));
   const [students, enrolled, marked, sheets] = await Promise.all([
     Membership.aggregate<{ _id: Types.ObjectId; n: number }>([
       { $match: { intakeId: { $in: shown.map((b) => b._id) }, status: 'active' } },
@@ -158,8 +175,10 @@ export type IntakeCourse = {
   students: number;
   complete: number;
   incomplete: Incomplete[];
-  // No class recorded in the LMS, so nobody's attendance part is filled (Q-58).
+  // Attendance is a part of its marks and no class is recorded in the LMS, so nobody has marks for it (Q-58).
   noClasses: boolean;
+  // Whether it is examined: a class without an exam waits for no marks of one.
+  exam: boolean;
   locked: { at: Date; by: string } | null;
   endSem: number;
 };
@@ -205,6 +224,7 @@ export async function getExamIntake(
     courseId: 1,
     section: 1,
     credits: 1,
+    policy: 1,
     facultyIds: 1,
     lockedAt: 1,
     lockedBy: 1,
@@ -261,20 +281,22 @@ export async function getExamIntake(
   const open = offerings.filter(
     (o) => !o.lockedAt && (completeOf.get(String(o._id)) ?? 0) < (enrolled.get(String(o._id)) ?? 0),
   );
-  const openIds = open.map((o) => o._id);
+  const byAttendance = open.filter((o) => {
+    const rules = markingOf(o);
+    return rules && partsOf(rules, o.credits).some((part) => part.source === 'attendance');
+  });
   const [gapsOf, attended] = await Promise.all([
-    incompleteByOffering(openIds, 20),
+    incompleteByOffering(open, 20),
     InternalMark.distinct('offeringId', {
-      offeringId: { $in: open.filter((o) => o.credits.theory > 0).map((o) => o._id) },
-      parts: { $elemMatch: { key: 'attendance', count: { $gt: 0 } } },
+      offeringId: { $in: byAttendance.map((o) => o._id) },
+      attendancePct: { $ne: null },
     }),
   ]);
   const hadClasses = new Set(attended.map(String));
   const rows = offerings.map((o): IntakeCourse => {
     const students = enrolled.get(String(o._id)) ?? 0;
     const complete = completeOf.get(String(o._id)) ?? 0;
-    const gaps = open.includes(o) ? (gapsOf.get(String(o._id)) ?? []) : null;
-    const noClasses = gaps !== null && o.credits.theory > 0 && !hadClasses.has(String(o._id));
+    const noClasses = byAttendance.includes(o) && !hadClasses.has(String(o._id));
     const course = courseOf.get(String(o.courseId));
     return {
       id: String(o._id),
@@ -285,8 +307,9 @@ export async function getExamIntake(
       faculty: o.facultyIds.flatMap((id) => nameOf.get(String(id)) ?? []),
       students,
       complete,
-      incomplete: gaps ?? [],
+      incomplete: gapsOf.get(String(o._id)) ?? [],
       noClasses,
+      exam: creditTotal(examCredits(o.credits, markingOf(o))) > 0,
       locked: o.lockedAt ? { at: o.lockedAt, by: nameOf.get(String(o.lockedBy)) ?? 'an administrator' } : null,
       endSem: marked.get(String(o._id)) ?? 0,
     };
@@ -365,7 +388,7 @@ async function sheetPage(termId: Types.ObjectId, intakeId: Types.ObjectId, statu
         sgpa: sheet?.sgpa ?? null,
         // What a checker looks at first: a failed or absent course.
         flags: (sheet?.rows ?? []).flatMap((row) =>
-          row.gradePoint === 0 ? [`${row.grade} in ${row.courseCode}`] : [],
+          row.gradePoint === 0 || row.components.some((c) => c.absent) ? [`${row.grade} in ${row.courseCode}`] : [],
         ),
         missing: sheet?.missing ?? [],
       };
@@ -398,6 +421,8 @@ export type SheetView = {
       absent: boolean;
       marks: number;
     }[];
+    // The least marks not reached, which is why the grade is the last one.
+    below: Below[];
   }[];
 };
 
@@ -418,7 +443,7 @@ function viewOf(
       code: row.courseCode,
       title: row.courseTitle,
       credits: formatCredits(row.credits),
-      creditTotal: row.credits.theory + row.credits.practice + row.credits.project,
+      creditTotal: creditTotal(row.credits),
       pct: row.pct,
       grade: row.grade,
       gradePoint: row.gradePoint,
@@ -431,6 +456,8 @@ function viewOf(
         absent: c.absent,
         marks: c.marks,
       })),
+      // A sheet from before M24 has none.
+      below: (row.below ?? []).map(({ component, on, least }) => ({ component, on, least })),
     })),
   };
 }

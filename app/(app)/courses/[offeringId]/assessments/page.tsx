@@ -16,8 +16,7 @@ import { Button } from '@/components/ui/button';
 import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { modeOn } from '@/lib/domain/modules';
-import { listOfferingAssessments, type AssessmentList } from '@/lib/data/assessments';
-import { getClassroom } from '@/lib/data/classroom';
+import { listOfferingAssessments, listTestParts, type AssessmentList } from '@/lib/data/assessments';
 import { assessmentPath } from '@/lib/domain/test-links';
 import { formatDateTime, formatDuration, MODE_LABEL, statusTone } from '@/lib/format';
 import { ASSESSMENT_MODES, ASSESSMENT_STATES } from '@/lib/schemas/assessment';
@@ -50,9 +49,9 @@ async function Assessments({
   const modules = (await requireViewer('member')).workspace?.modules ?? [];
   const { offeringId } = await params;
   const { page, q, mode, state, new: open } = Search.parse(await searchParams);
-  const [list, classroom] = await Promise.all([
+  const [list, parts] = await Promise.all([
     listOfferingAssessments(offeringId, { q, mode, state }, page),
-    getClassroom(offeringId),
+    listTestParts(offeringId),
   ]);
   const base = `/courses/${offeringId}/assessments`;
   const query = { ...(q ? { q } : {}), ...(mode ? { mode } : {}), ...(state ? { state } : {}) };
@@ -129,13 +128,7 @@ async function Assessments({
         <TeacherTable list={list} offeringId={offeringId} page={page} query={query} filtered={filtered} />
       </Section>
       {list.canTeach && kind && (
-        <NewAssessmentDialog
-          key={kind}
-          offeringId={offeringId}
-          mode={kind}
-          modules={modules}
-          theory={modules.includes('evaluation') && classroom.category === 'ugc' && classroom.credits.theory > 0}
-        />
+        <NewAssessmentDialog key={kind} offeringId={offeringId} mode={kind} modules={modules} parts={parts} />
       )}
     </>
   );

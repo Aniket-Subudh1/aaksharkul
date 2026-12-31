@@ -1,23 +1,25 @@
 'use server';
 
 import { refresh } from 'next/cache';
-import mongoose, { Types, type AnyBulkWriteOperation } from 'mongoose';
+import { isDeepStrictEqual } from 'node:util';
+import mongoose, { Types } from 'mongoose';
 import { action } from '@/lib/action';
-import { writeAudit } from '@/lib/audit';
+import { writeAudit, writeAudits } from '@/lib/audit';
 import { STALE_RUN_MS } from '@/lib/data/exams';
-import { policyOf } from '@/lib/data/internal-marks';
-import { lockOffering as lock } from '@/lib/data/locks';
+import { lockOffering as lock, NO_POLICY } from '@/lib/data/locks';
 import { notify } from '@/lib/data/notify';
 import { db } from '@/lib/db';
 import { checkEndSemRow, formatCsvErrors, parseEndSemCsv } from '@/lib/domain/csv';
-import { externalMaxima } from '@/lib/domain/grades';
+import { barred, paperMaxima, type External } from '@/lib/domain/grades';
+import { markingOf } from '@/lib/domain/marking';
 import { eitherWay, holderOf } from '@/lib/domain/student-id';
 import { AppError, csvRejected } from '@/lib/errors';
 import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
-import { EndSemMark, type EndSemMarkDoc } from '@/lib/models/end-sem-mark';
+import { EndSemMark } from '@/lib/models/end-sem-mark';
 import { Enrollment } from '@/lib/models/enrollment';
 import { GradeSheet } from '@/lib/models/grade-sheet';
+import { InternalMark } from '@/lib/models/internal-mark';
 import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { SyncRun } from '@/lib/models/sync-run';
@@ -54,6 +56,12 @@ const running = (kind: 'marks_lock' | 'grade_sheets', termId: string, intakeId: 
     updatedAt: { $gt: new Date(Date.now() - STALE_RUN_MS) },
   });
 
+async function assertSheetsAtRest(termId: string, intakeId: string) {
+  if (await running('grade_sheets', termId, intakeId)) {
+    throw new AppError('CONFLICT', 'The grade sheets are being worked out. Try again when that has finished.');
+  }
+}
+
 // A draft that no longer matches its marks goes back to incomplete until the sheets are worked out again.
 const stale = (why: string) => ({ status: 'incomplete', rows: [], credits: 0, sgpa: null, missing: [why] });
 
@@ -63,6 +71,7 @@ export const lockOffering = action(
   async ({ offeringId, overrideReason }, viewer) => {
     const result = await lock(offeringId, viewer.id, new Date(), overrideReason);
     if (result.outcome === 'already') throw new AppError('CONFLICT', 'This course is already locked.');
+    if (result.outcome === 'no policy') throw new AppError('CONFLICT', NO_POLICY);
     if (result.outcome === 'incomplete') {
       const message = `${result.total} student${result.total === 1 ? '’s' : 's’'} internal marks are incomplete. Give a reason to lock anyway: they get no grade sheet until their marks are filled in.`;
       throw new AppError('VALIDATION', message, { overrideReason: [message] });
@@ -111,14 +120,15 @@ export const unlockOffering = action(
   { input: UnlockOffering, can: 'evaluation.manage' },
   async ({ offeringId, reason }, viewer) => {
     await db();
-    const offering = await Offering.findById(offeringId, { lockedAt: 1, courseId: 1 }).lean();
+    const offering = await Offering.findById(offeringId, { lockedAt: 1, courseId: 1, termId: 1, intakeId: 1 }).lean();
     if (!offering) throw new AppError('NOT_FOUND', 'Course not found.');
     if (!offering.lockedAt) throw new AppError('CONFLICT', 'This course is not locked.');
-    if (await GradeSheet.exists({ 'rows.offeringId': offering._id, status: 'published' })) {
-      throw new AppError('CONFLICT', 'Published grade sheets include this course. Unpublish them first.');
-    }
+    await assertSheetsAtRest(String(offering.termId), String(offering.intakeId));
     const code = (await Course.findById(offering.courseId, { code: 1 }).lean())?.code ?? 'A course';
     const unlocked = await mongoose.connection.transaction(async (session) => {
+      if (await GradeSheet.exists({ 'rows.offeringId': offering._id, status: 'published' }).session(session)) {
+        throw new AppError('CONFLICT', 'Published grade sheets include this course. Unpublish them first.');
+      }
       const written = await Offering.updateOne(
         { _id: offering._id, lockedAt: offering.lockedAt },
         { $unset: { lockedAt: 1, lockedBy: 1 } },
@@ -161,6 +171,7 @@ export const importEndSem = action(
   async ({ termId, intakeId, file }, viewer) => {
     const startedAt = new Date();
     const { term, intake } = await intakeTerm(termId, intakeId);
+    await assertSheetsAtRest(termId, intakeId);
     const rejected = async (failures: Failure[], rows: number | null) => {
       await SyncRun.create({
         kind: 'exam_pull_csv',
@@ -190,20 +201,19 @@ export const importEndSem = action(
       Course.find({ code: { $in: [...new Set(rows.map((r) => r.courseCode))] } }, { code: 1 }).lean(),
       Offering.find(
         { intakeId, termId, category: 'ugc', status: { $ne: 'draft' } },
-        { courseId: 1, credits: 1, evaluation: 1 },
+        { courseId: 1, credits: 1, policy: 1 },
       ).lean(),
     ]);
     const studentOf = new Map(students.flatMap((s) => (s.rollNo ? [[s.rollNo, s._id] as const] : [])));
     const courseOf = new Map(courses.map((c) => [c.code, c._id]));
-    // Each offering with the external maxima of its own policy copy.
+    // Each class with its own marking rules, and what they let the exam's papers be marked out of.
     const offeringOf = new Map(
-      await Promise.all(
-        offerings.map(
-          async (o) => [String(o._id), { ...o, maxima: externalMaxima(await policyOf(o.evaluation)) }] as const,
-        ),
-      ),
+      offerings.map((o) => {
+        const rules = markingOf(o);
+        return [String(o._id), { ...o, rules, maxima: rules && paperMaxima(rules) }] as const;
+      }),
     );
-    const [enrolments, published] = await Promise.all([
+    const [enrolments, published, internals] = await Promise.all([
       Enrollment.find(
         {
           offeringId: { $in: offerings.map((o) => o._id) },
@@ -213,7 +223,14 @@ export const importEndSem = action(
         { offeringId: 1, studentId: 1 },
       ).lean(),
       GradeSheet.distinct('studentId', { termId, studentId: { $in: students.map((s) => s._id) }, status: 'published' }),
+      InternalMark.find(
+        { offeringId: { $in: offerings.map((o) => o._id) }, studentId: { $in: students.map((s) => s._id) } },
+        { offeringId: 1, studentId: 1, components: 1 },
+      ).lean(),
     ]);
+    const internalOf = new Map(
+      internals.map((row) => [`${String(row.offeringId)}:${String(row.studentId)}`, row.components]),
+    );
     // A student's offerings of each course in this batch, by `<studentId>:<courseId>`.
     const enrolled = new Map<string, NonNullable<ReturnType<typeof offeringOf.get>>[]>();
     for (const e of enrolments) {
@@ -225,7 +242,7 @@ export const importEndSem = action(
     const sealed = new Set(published.map(String));
 
     const failures: Failure[] = [];
-    const writes: AnyBulkWriteOperation<EndSemMarkDoc>[] = [];
+    const marks: { offeringId: Types.ObjectId; studentId: Types.ObjectId; externals: External[] }[] = [];
     const syncRunId = new Types.ObjectId();
     const touched = new Set<string>();
     // M09 (EXM-06): each offering the file wrote to has its attainment worked out again.
@@ -260,25 +277,64 @@ export const importEndSem = action(
         fail(`${row.rollNo}’s grade sheet for ${term.code} is published. Unpublish the batch’s grade sheets first.`);
         continue;
       }
-      const [offering] = matches;
-      const checked = checkEndSemRow(row, { code: row.courseCode, credits: offering.credits, maxima: offering.maxima });
+      const [{ _id: offeringId, credits, rules, maxima }] = matches;
+      if (!rules || !maxima) {
+        fail(`${row.courseCode} has no marking policy yet, so nothing says what its exam is out of.`);
+        continue;
+      }
+      const checked = checkEndSemRow(row, {
+        code: row.courseCode,
+        credits,
+        maxima,
+        barred: barred(credits, rules, internalOf.get(`${String(offeringId)}:${String(studentId)}`) ?? null),
+      });
       if (!checked.ok) {
         fail(checked.message);
         continue;
       }
       touched.add(String(studentId));
-      offeringsTouched.add(String(offering._id));
-      writes.push({
-        updateOne: {
-          filter: { offeringId: offering._id, studentId },
-          update: { $set: { externals: checked.externals, source: 'csv', syncRunId, importedAt: startedAt } },
-          upsert: true,
-        },
-      });
+      offeringsTouched.add(String(offeringId));
+      marks.push({ offeringId, studentId, externals: checked.externals });
     }
     if (failures.length > 0) throw await rejected(failures, rows.length);
 
     await mongoose.connection.transaction(async (session) => {
+      if (await GradeSheet.exists({ termId, studentId: { $in: [...touched] }, status: 'published' }).session(session)) {
+        throw new AppError(
+          'CONFLICT',
+          'Grade sheets of these students were published meanwhile. Unpublish them first.',
+        );
+      }
+      const before = await EndSemMark.find(
+        { offeringId: { $in: [...offeringsTouched] }, studentId: { $in: [...touched] } },
+        { offeringId: 1, studentId: 1, externals: 1 },
+      )
+        .session(session)
+        .lean();
+      const given = new Map(marks.map((one) => [`${String(one.offeringId)}:${String(one.studentId)}`, one.externals]));
+      // A mark that takes another's place is told apart; the first ones are in the file's own entry.
+      const replaced = before.flatMap(({ offeringId, studentId, externals }) => {
+        const after = given.get(`${String(offeringId)}:${String(studentId)}`);
+        const was = externals.map((e) => ({
+          component: e.component,
+          marks: e.marks ?? null,
+          max: e.max,
+          absent: e.absent,
+        }));
+        return !after || isDeepStrictEqual(was, after) ? [] : [{ offeringId, studentId, was, after }];
+      });
+      await writeAudits(
+        replaced.map(({ offeringId, studentId, was, after }) => ({
+          actorId: viewer.id,
+          action: 'endsem.changed',
+          entity: 'student',
+          entityId: String(studentId),
+          offeringId: String(offeringId),
+          before: { externals: was },
+          after: { externals: after, syncRunId: String(syncRunId) },
+        })),
+        session,
+      );
       await SyncRun.create(
         [
           {
@@ -295,7 +351,16 @@ export const importEndSem = action(
         ],
         { session },
       );
-      await EndSemMark.bulkWrite(writes, { session });
+      await EndSemMark.bulkWrite(
+        marks.map(({ offeringId, studentId, externals }) => ({
+          updateOne: {
+            filter: { offeringId, studentId },
+            update: { $set: { externals, source: 'csv', syncRunId, importedAt: startedAt } },
+            upsert: true,
+          },
+        })),
+        { session },
+      );
       await GradeSheet.updateMany(
         { termId, studentId: { $in: [...touched] }, status: 'draft' },
         { $set: stale('End-semester marks changed after these were worked out.') },
@@ -307,7 +372,7 @@ export const importEndSem = action(
           action: 'endsem.imported',
           entity: 'batch',
           entityId: intakeId,
-          after: { termId, rows: rows.length, syncRunId: String(syncRunId) },
+          after: { termId, rows: rows.length, replaced: replaced.length, syncRunId: String(syncRunId) },
         },
         session,
       );
@@ -346,9 +411,7 @@ export const publishGradeSheets = action(
   { input: IntakeTerm, can: 'evaluation.manage' },
   async ({ termId, intakeId }, viewer) => {
     const { term } = await intakeTerm(termId, intakeId);
-    if (await running('grade_sheets', termId, intakeId)) {
-      throw new AppError('CONFLICT', 'The grade sheets are being worked out. Publish them when that has finished.');
-    }
+    await assertSheetsAtRest(termId, intakeId);
     const drafts = await GradeSheet.find({ termId, intakeId, status: 'draft' }, { studentId: 1 }).lean();
     if (drafts.length === 0) throw new AppError('CONFLICT', 'No grade sheet is ready to publish. Work them out first.');
     const now = new Date();

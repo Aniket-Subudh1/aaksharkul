@@ -76,9 +76,11 @@ export function computeOfferingAttainment(input: {
   cos: readonly { id: string; code: string; statement: string }[];
   cells: readonly { coId: string; outcome: OutcomeCode; level: number }[];
   students: readonly { items: readonly AssessedItem[]; see: SeeResult }[];
+  // False: no exam is held for the course, so nobody's marks of one are missed.
+  exam?: boolean;
   settings: Settings;
 }): OfferingAttainment {
-  const { settings: s } = input;
+  const { settings: s, exam = true } = input;
   const perStudent = input.students.map((student) =>
     breakdown(student.items.map((item) => ({ groups: item.coIds, maxMarks: item.maxMarks, marks: item.marks }))),
   );
@@ -97,7 +99,7 @@ export function computeOfferingAttainment(input: {
           level: level(seePct, s),
           withoutMarks: input.students.length - considered.length,
         };
-  if (!see && input.students.length > 0) {
+  if (exam && !see && input.students.length > 0) {
     warnings.push('No end-semester marks yet: each value is the internal assessments alone (CIE only).');
   } else if (see && see.withoutMarks > 0) {
     warnings.push(

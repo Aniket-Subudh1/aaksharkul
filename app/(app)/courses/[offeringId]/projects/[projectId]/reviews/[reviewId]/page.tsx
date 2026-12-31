@@ -27,8 +27,8 @@ export default function ReviewPage({
   return <Review params={params} searchParams={searchParams} />;
 }
 
-// M07 T8 (P4): one review's marks — the policy's project rubric per member, saved together. Each member's project
-// internal is the criterion-by-criterion average of their reviews.
+// M07 T8 (P4): one review's marks for each member, saved together. A member's project marks are the average of their
+// reviews, part by part.
 async function Review({
   params,
   searchParams,
@@ -54,7 +54,11 @@ async function Review({
       <Section
         icon={<PageIcon name="evaluation" className="size-8" />}
         title={sheet.review.title}
-        description={`${formatDateTime(sheet.review.heldOn)} · out of ${formatMarks(sheet.max)}, by the marking policy’s project rubric. The external relevance, report and defence marks come from the exam section.`}
+        description={`${formatDateTime(sheet.review.heldOn)} · ${
+          sheet.parts.length === 0
+            ? 'This class’s project marks are typed on the Marks tab.'
+            : `out of ${formatMarks(sheet.max)}. Each student’s project marks are the average of their reviews.`
+        }`}
         action={
           <>
             {sheet.review.session && (
@@ -93,9 +97,12 @@ async function Review({
           >
             <input type="hidden" name="reviewId" value={sheet.review.id} />
             <p className="text-muted-foreground -mb-2 text-xs">
-              A blank box leaves that criterion unmarked. Marks take up to two decimals. The figure under each name is
-              from the team’s {sheet.project.mode === 'github' ? 'commits' : 'board'}, to help you weigh it.
+              A blank box leaves that part unmarked. Marks take up to two decimals. The figure under each name is from
+              the team’s {sheet.project.mode === 'github' ? 'commits' : 'board'}, to help you weigh it.
             </p>
+            {sheet.parts.map((part) => (
+              <input key={part.key} type="hidden" name="part[]" value={part.key} />
+            ))}
             {table}
           </ActionForm>
         ) : (
@@ -124,21 +131,21 @@ function Grid({ sheet, editing }: { sheet: ReviewSheet; editing: boolean }) {
             </span>
           ),
         },
-        ...sheet.criteria.map((criterion) => ({
-          header: `${criterion.label} · ${formatMarks(criterion.max)}`,
+        ...sheet.parts.map((part) => ({
+          header: `${part.name} · ${formatMarks(part.max)}`,
           className: 'min-w-24 whitespace-normal',
           cell: (row: ReviewSheet['rows'][number]) => {
-            const value = row.marks[criterion.key];
-            const box = `mark-${row.id}-${criterion.key}`;
+            const value = row.marks[part.key];
+            const box = `mark-${row.id}-${part.key}`;
             return editing ? (
               <span data-field={box} className="grid gap-1">
                 <NumberInput
                   name="mark[]"
                   min={0}
-                  max={criterion.max}
+                  max={part.max}
                   step={0.01}
                   defaultValue={value ?? ''}
-                  aria-label={`${row.name}, ${criterion.label}, out of ${formatMarks(criterion.max)}`}
+                  aria-label={`${row.name}, ${part.name}, out of ${formatMarks(part.max)}`}
                   className="w-18 text-right"
                 />
                 <FieldErrors name={box} />
@@ -150,13 +157,17 @@ function Grid({ sheet, editing }: { sheet: ReviewSheet; editing: boolean }) {
             );
           },
         })),
-        {
-          header: `Total · ${formatMarks(sheet.max)}`,
-          cell: (row) => {
-            const total = addedUp(sheet.criteria.map((c) => row.marks[c.key]));
-            return <b className="tabular-nums">{total === null ? '—' : formatMarks(total)}</b>;
-          },
-        },
+        ...(sheet.parts.length > 0
+          ? [
+              {
+                header: `Total · ${formatMarks(sheet.max)}`,
+                cell: (row: ReviewSheet['rows'][number]) => {
+                  const total = addedUp(sheet.parts.map((part) => row.marks[part.key]));
+                  return <b className="tabular-nums">{total === null ? '—' : formatMarks(total)}</b>;
+                },
+              },
+            ]
+          : []),
       ]}
       rows={sheet.rows}
       rowKey={(row) => row.id}

@@ -5,6 +5,13 @@ import { csvFile } from '@/lib/schemas/structure';
 // M08: the marks lock, the exchange with the exam section and grade sheets.
 export const COMPONENTS = ['theory', 'practice', 'project'] as const;
 export type Component = (typeof COMPONENTS)[number];
+export const COMPONENT_WORD: Record<Component, string> = {
+  theory: 'theory',
+  practice: 'practical',
+  project: 'project',
+};
+// What a least mark is asked in: the internal marks, the exam, or both together.
+export const BELOW = ['internal', 'exam', 'together'] as const;
 export const GRADE_SHEET_STATUSES = ['incomplete', 'draft', 'published'] as const;
 export type GradeSheetStatus = (typeof GRADE_SHEET_STATUSES)[number];
 // `endSemRows`: a batch's file; `lockMany`: courses one "Lock the complete courses" queues; `missing` and

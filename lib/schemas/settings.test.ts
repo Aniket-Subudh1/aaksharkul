@@ -1,48 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
 import { SETTINGS } from './settings';
-
-const policy = SETTINGS.evaluation.schema;
-const fieldErrors = (input: object) => {
-  const parsed = policy.safeParse(input);
-  return parsed.success ? {} : z.flattenError(parsed.error).fieldErrors;
-};
-
-describe('evaluation policy', () => {
-  it('has the default marking policy', () => {
-    expect(policy.parse({})).toMatchObject({
-      theoryMidTerm1: 15,
-      theoryMidTerm2: 15,
-      theoryAssignment: 5,
-      theoryAttendance: 5,
-      theoryEndSem: 60,
-      band1Pct: 90,
-      band4Marks: 2,
-      practiceViva: 10,
-      projectExtDefence: 20,
-    });
-  });
-
-  it('needs the theory parts to add up to 100', () => {
-    expect(fieldErrors({ theoryMidTerm1: '20' })).toEqual({
-      theoryEndSem: ['The theory parts add up to 105; they must add up to 100.'],
-    });
-  });
-
-  it('needs attendance bands that fall, with marks no higher than the attendance part', () => {
-    expect(fieldErrors({ band2Pct: '90' })).toEqual({ band2Pct: ['Use less than 90 %, the band above.'] });
-    expect(fieldErrors({ band1Marks: '6' })).toEqual({ band1Marks: ['At most 5, the attendance part of theory.'] });
-  });
-
-  it('needs the practice rubric to make 50 and the project rubrics 100', () => {
-    expect(fieldErrors({ practiceViva: '5' })).toEqual({
-      practiceViva: ['The practice rubric adds up to 45; it must add up to 50 (the examiner marks the other 50).'],
-    });
-    expect(fieldErrors({ projectExtDefence: '10' })).toEqual({
-      projectExtDefence: ['The project rubrics add up to 90; they must add up to 100.'],
-    });
-  });
-});
 
 describe('code questions (TP-09, M20d)', () => {
   const schema = SETTINGS.codeRunner.schema;
@@ -115,48 +72,6 @@ describe('project metrics (M07)', () => {
       'done',
     ]);
     expect(projects.safeParse({ lastMinuteHours: '0' }).success).toBe(false);
-  });
-});
-
-describe('grading (M08)', () => {
-  const grading = SETTINGS.grading.schema;
-  const scaleErrors = (scale: string) => {
-    const parsed = grading.safeParse({ scale });
-    return parsed.success ? [] : z.flattenError(parsed.error).fieldErrors.scale;
-  };
-  it('defaults to the UGC letter grades, Ab for absent, and shows the SGPA', () => {
-    const value = grading.parse({});
-    expect(value.scale.map((g) => `${g.grade} ${g.minPct} ${g.points}`)).toEqual([
-      'O 90 10',
-      'A+ 80 9',
-      'A 70 8',
-      'B+ 60 7',
-      'B 50 6',
-      'C 45 5',
-      'P 40 4',
-      'F 0 0',
-    ]);
-    expect(value).toMatchObject({ absentGrade: 'Ab', absentPoints: 0, showSgpa: true });
-  });
-
-  it('reads the form’s lines and its yes or no, and a stored value again', () => {
-    const value = grading.parse({ scale: 'O | 90 | 10\nA | 60 | 8\nF | 0 | 0', showSgpa: 'no', absentPoints: '0' });
-    expect(value.scale).toEqual([
-      { grade: 'O', minPct: 90, points: 10 },
-      { grade: 'A', minPct: 60, points: 8 },
-      { grade: 'F', minPct: 0, points: 0 },
-    ]);
-    expect(value.showSgpa).toBe(false);
-    expect(grading.parse(value)).toEqual(value);
-  });
-
-  it.each([
-    ['O | 90 | 10\nO | 50 | 6\nF | 0 | 0', 'Use each grade once.'],
-    ['O | 90 | 10\nA | 90 | 8\nF | 0 | 0', "A must start below O's 90 %."],
-    ['O | 90 | 8\nA | 70 | 9\nF | 0 | 0', 'A cannot earn more points than O.'],
-    ['O | 90 | 10\nF | 40 | 0', 'The last grade must start at 0 %, so every mark gets a grade.'],
-  ])('refuses %j', (scale, message) => {
-    expect(scaleErrors(scale)).toContain(message);
   });
 });
 

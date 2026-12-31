@@ -698,7 +698,7 @@ function CsvDialog({ offeringId }: { offeringId: string }) {
 }
 
 // M14 (ROL-04): teaching assistants run lessons, live classes, assessments and projects, but not enrolment, the course
-// plan, rubric marks or publishing results.
+// plan, typed marks or publishing results.
 function AssistantsDialog({ classroom }: { classroom: Classroom }) {
   return (
     <FormDialog

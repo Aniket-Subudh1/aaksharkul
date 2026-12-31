@@ -4,27 +4,33 @@ import { writeAudit } from '@/lib/audit';
 import { asPerson } from '@/lib/data/members';
 import { db } from '@/lib/db';
 import { recomputeInternalMarks } from '@/lib/data/internal-marks';
+import { markingOf } from '@/lib/domain/marking';
 import { AppError } from '@/lib/errors';
-import { PART_LABEL } from '@/lib/format';
+import { COMPONENT_LABEL } from '@/lib/format';
 import { InternalMark, type InternalMarkDoc } from '@/lib/models/internal-mark';
-import { Offering } from '@/lib/models/offering';
+import { Offering, type OfferingDoc } from '@/lib/models/offering';
 import { SyncRun } from '@/lib/models/sync-run';
 import { Membership } from '@/lib/models/membership';
-import type { Component } from '@/lib/schemas/exams';
+import { COMPONENTS, type Component } from '@/lib/schemas/exams';
 import type { LockOfferingJob } from '@/lib/schemas/jobs';
+import type { MarkingRules } from '@/lib/schemas/marking';
 
 // M08 T3 (CE-12): locking a course's internal marks. The worker calls this too, so it imports nothing from next/* or
 // the session.
 
-// What keeps each of a student's components open: the theory parts still empty, or a rubric not filled.
-export function notesOf(row: Pick<InternalMarkDoc, 'parts' | 'components'>): Partial<Record<Component, string>> {
-  const notes: Partial<Record<Component, string>> = {};
-  if (row.components.theory === null) {
-    notes.theory = row.parts.flatMap((part) => (part.marks === null ? [PART_LABEL[part.key]] : [])).join(', ');
-  }
-  if (row.components.practice === null) notes.practice = 'rubric not filled';
-  if (row.components.project === null) notes.project = 'reviews not marked';
-  return notes;
+// Each component a student's internal marks are still open in, with the names of the parts that are missing: none where
+// the class was locked before M24, which kept those of its theory alone.
+export function notesOf(
+  rules: MarkingRules | null,
+  row: Pick<InternalMarkDoc, 'parts' | 'components'>,
+): Partial<Record<Component, string>> {
+  const missing = new Set(row.parts.flatMap((part) => ((part.marks ?? null) === null ? [part.key] : [])));
+  return Object.fromEntries(
+    COMPONENTS.filter((component) => row.components[component] === null).map((component) => [
+      component,
+      (rules?.[component].parts ?? []).flatMap((part) => (missing.has(part.key) ? [part.name] : [])).join(', '),
+    ]),
+  );
 }
 
 export type Incomplete = { studentId: string; name: string; rollNo: string; why: string };
@@ -34,7 +40,8 @@ export async function incompleteStudents(
   offeringId: string,
   limit: number,
 ): Promise<{ total: number; students: Incomplete[] }> {
-  const [total, rows] = await Promise.all([
+  const [offering, total, rows] = await Promise.all([
+    Offering.findById(offeringId, { policy: 1 }).lean(),
     InternalMark.countDocuments({ offeringId, complete: false }),
     InternalMark.find({ offeringId, complete: false }, { studentId: 1, parts: 1, components: 1 }).limit(limit).lean(),
   ]);
@@ -44,32 +51,40 @@ export async function incompleteStudents(
   )
     .lean()
     .then((members) => members.map(asPerson));
-  return { total, students: named(rows, users) };
+  return { total, students: named(offering && markingOf(offering), rows, users) };
 }
 
 type OpenRow = Pick<InternalMarkDoc, 'studentId' | 'parts' | 'components'>;
 
-function named(rows: OpenRow[], users: { _id: Types.ObjectId; name: string; rollNo?: string | null }[]): Incomplete[] {
+function named(
+  rules: MarkingRules | null,
+  rows: OpenRow[],
+  users: { _id: Types.ObjectId; name: string; rollNo?: string | null }[],
+): Incomplete[] {
   const who = new Map(users.map((u) => [String(u._id), u]));
   return rows
-    .map((row) => ({
-      studentId: String(row.studentId),
-      name: who.get(String(row.studentId))?.name ?? 'Unknown student',
-      rollNo: who.get(String(row.studentId))?.rollNo ?? '—',
-      why: Object.entries(notesOf(row))
-        .map(([component, note]) => `${component[0].toUpperCase()}${component.slice(1)} internal missing: ${note}`)
-        .join('; '),
-    }))
+    .map((row) => {
+      const notes = notesOf(rules, row);
+      return {
+        studentId: String(row.studentId),
+        name: who.get(String(row.studentId))?.name ?? 'Unknown student',
+        rollNo: who.get(String(row.studentId))?.rollNo ?? '—',
+        why: COMPONENTS.flatMap((component) => {
+          const note = notes[component];
+          return note === undefined ? [] : [`${COMPONENT_LABEL[component]} internal missing${note && `: ${note}`}`];
+        }).join('; '),
+      };
+    })
     .sort((a, b) => a.rollNo.localeCompare(b.rollNo));
 }
 
 // M18 (04 S4): the same lists for a batch's courses in two reads, where the exam page asked three times per course.
 export async function incompleteByOffering(
-  offeringIds: Types.ObjectId[],
+  offerings: readonly (Pick<OfferingDoc, 'policy'> & { _id: Types.ObjectId })[],
   limit: number,
 ): Promise<Map<string, Incomplete[]>> {
   const groups = await InternalMark.aggregate<{ _id: Types.ObjectId; rows: OpenRow[] }>([
-    { $match: { offeringId: { $in: offeringIds }, complete: false } },
+    { $match: { offeringId: { $in: offerings.map((o) => o._id) }, complete: false } },
     {
       $group: {
         _id: '$offeringId',
@@ -85,13 +100,17 @@ export async function incompleteByOffering(
   )
     .lean()
     .then((members) => members.map(asPerson));
-  return new Map(groups.map((g) => [String(g._id), named(g.rows, users)]));
+  const rules = new Map(offerings.map((offering) => [String(offering._id), markingOf(offering)]));
+  return new Map(groups.map((g) => [String(g._id), named(rules.get(String(g._id)) ?? null, g.rows, users)]));
 }
 
 export type LockResult =
   | { outcome: 'locked'; incomplete: number }
   | { outcome: 'already' }
+  | { outcome: 'no policy' }
   | { outcome: 'incomplete'; total: number; students: Incomplete[] };
+
+export const NO_POLICY = 'This class has no marking policy yet, so it has no marks to lock.';
 
 // The marks are worked out again, then locked with the audit entry in one transaction. Incomplete marks need a
 // reason (M08 decision 2); those students get no grade sheet until the course is unlocked and fixed. A last recompute
@@ -103,12 +122,13 @@ export async function lockOffering(
   overrideReason?: string,
 ): Promise<LockResult> {
   await db();
-  const offering = await Offering.findById(offeringId, { category: 1, status: 1, lockedAt: 1 }).lean();
+  const offering = await Offering.findById(offeringId, { category: 1, status: 1, lockedAt: 1, policy: 1 }).lean();
   if (!offering) throw new AppError('NOT_FOUND', 'Course not found.');
   if (offering.category !== 'ugc' || offering.status === 'draft') {
     throw new AppError('VALIDATION', 'Only a credit course that has started has marks to lock.');
   }
   if (offering.lockedAt) return { outcome: 'already' };
+  if (!offering.policy) return { outcome: 'no policy' };
   await recomputeInternalMarks(offeringId, now);
   const incomplete = await incompleteStudents(offeringId, 20);
   if (incomplete.total > 0 && !overrideReason) return { outcome: 'incomplete', ...incomplete };
@@ -143,14 +163,17 @@ export async function lockOffering(
 // marks are complete. Counting the course and finishing the run is one update, so the run finishes exactly once.
 export async function lockForRun(job: LockOfferingJob, now: Date): Promise<void> {
   const result = await lockOffering(job.offeringId, job.actorId, now);
-  const failure =
+  const why =
     result.outcome === 'incomplete'
-      ? {
-          row: null,
-          key: (await Offering.findById(job.offeringId, { title: 1 }).lean())?.title ?? job.offeringId,
-          message: `${result.total} student${result.total === 1 ? '’s' : 's’'} internal marks are incomplete. Lock it on its own with a reason, or fill in the marks first.`,
-        }
-      : null;
+      ? `${result.total} student${result.total === 1 ? '’s' : 's’'} internal marks are incomplete. Lock it on its own with a reason, or fill in the marks first.`
+      : result.outcome === 'no policy'
+        ? NO_POLICY
+        : null;
+  const failure = why && {
+    row: null,
+    key: (await Offering.findById(job.offeringId, { title: 1 }).lean())?.title ?? job.offeringId,
+    message: why,
+  };
   const finished = { $gte: [{ $add: ['$stats.applied', '$stats.skipped', '$stats.failed'] }, '$stats.rows'] };
   await SyncRun.updateOne(
     { _id: job.syncRunId, status: 'running' },

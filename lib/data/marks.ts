@@ -6,55 +6,40 @@ import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { escapeRegex } from '@/lib/data/courses';
 import { asPerson } from '@/lib/data/members';
-import { classesOf, gradedAttempts, policyOf } from '@/lib/data/internal-marks';
+import { classesOf, givenMarks, gradedAttempts, type GivenMarks } from '@/lib/data/internal-marks';
 import { termChoices } from '@/lib/data/terms';
 import { db } from '@/lib/db';
 import { countedAttempt } from '@/lib/domain/attempts';
-import { RUBRICS, reviewAverages, rubricMax, type RubricCriteria } from '@/lib/domain/evaluation';
-import { CRITERION_LABEL, PART_LABEL } from '@/lib/format';
+import { componentsOf, type Credits } from '@/lib/domain/catalog';
+import { reviewAverages } from '@/lib/domain/evaluation';
+import { internalMaxima } from '@/lib/domain/grades';
+import { partsOf, markingOf, testParts, type ClassPart } from '@/lib/domain/marking';
 import { Assessment } from '@/lib/models/assessment';
 import { Enrollment } from '@/lib/models/enrollment';
 import { InternalMark, type InternalMarkDoc } from '@/lib/models/internal-mark';
 import { Membership } from '@/lib/models/membership';
 import { Offering, type OfferingDoc } from '@/lib/models/offering';
-import { ProjectReview } from '@/lib/models/project-review';
-import { RubricMark } from '@/lib/models/rubric-mark';
 import { User } from '@/lib/models/user';
 import { ASSESSMENT_LIMITS, type AssessmentMode, type AttemptPolicy } from '@/lib/schemas/assessment';
 import { pageSize } from '@/lib/schemas/common';
-import { THEORY_PARTS, type RubricComponent, type TheoryPart, type Trend } from '@/lib/schemas/marks';
-import type { SettingsValue } from '@/lib/schemas/settings';
+import type { Component } from '@/lib/schemas/exams';
+import type { MarkingKind, MarkingRules } from '@/lib/schemas/marking';
+import type { Trend } from '@/lib/schemas/marks';
 import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
 
-type Policy = SettingsValue<'evaluation'>;
-type Component = 'theory' | 'practice' | 'project';
-const PART_FIELD = {
-  midTerm1: 'theoryMidTerm1',
-  midTerm2: 'theoryMidTerm2',
-  assignment: 'theoryAssignment',
-  attendance: 'theoryAttendance',
-} as const satisfies Record<TheoryPart, keyof Policy>;
-
-// The components a credit offering has, with each one's internal maximum by its copy of the policy.
-function componentsOf(credits: OfferingDoc['credits'], policy: Policy): { key: Component; max: number }[] {
-  return [
-    ...(credits.theory > 0
-      ? [{ key: 'theory' as const, max: THEORY_PARTS.reduce((sum, part) => sum + policy[PART_FIELD[part]], 0) }]
-      : []),
-    ...(['practice', 'project'] as const).flatMap((key) =>
-      credits[key] > 0 ? [{ key, max: rubricMax(policy, key) }] : [],
-    ),
-  ];
-}
+// A component of a class by its marking rules, and the most its parts add up to.
+export type MarkedIn = MarkingKind & { key: Component; max: number };
+const markedIn = (rules: MarkingRules, credits: Credits): MarkedIn[] =>
+  componentsOf(credits).map((key) => ({ ...rules[key], key, max: internalMaxima(rules)[key] }));
 
 async function creditOffering(offeringId: string) {
-  const offering = await Offering.findById(offeringId, { category: 1, credits: 1, evaluation: 1, lockedAt: 1 }).lean();
+  const offering = await Offering.findById(offeringId, { category: 1, credits: 1, policy: 1, lockedAt: 1 }).lean();
   if (!offering || offering.category !== 'ugc') notFound();
-  return { offering, policy: await policyOf(offering.evaluation) };
+  return { offering, rules: markingOf(offering) };
 }
 
 // The active students of an offering, a page at a time by roll number, optionally searched and narrowed (A-83 bounds it).
-async function studentPage(offeringId: string, ids: Types.ObjectId[], q: string | undefined, page: number) {
+async function studentPage(ids: Types.ObjectId[], q: string | undefined, page: number) {
   const query = q?.trim();
   const filter: QueryFilter<{ userId: Types.ObjectId }> = {
     userId: { $in: ids },
@@ -79,27 +64,30 @@ async function studentPage(offeringId: string, ids: Types.ObjectId[], q: string 
   return { students, total };
 }
 
-// M07 decision 2: each student's project criteria, averaged over their project reviews.
-async function reviewCriteriaOf(
-  offeringId: string,
-  studentIds: Types.ObjectId[],
-): Promise<Map<string, RubricCriteria>> {
-  const reviews = await ProjectReview.find({ offeringId, 'marks.studentId': { $in: studentIds } }, { marks: 1 }).lean();
-  const byStudent = new Map<string, RubricCriteria[]>();
-  for (const review of reviews) {
-    for (const mark of review.marks) {
-      const key = String(mark.studentId);
-      byStudent.set(key, [...(byStudent.get(key) ?? []), mark.criteria ?? {}]);
-    }
-  }
-  return new Map([...byStudent].map(([key, list]) => [key, reviewAverages(list)]));
-}
-
 const activeIds = (offeringId: string) =>
   Enrollment.find({ offeringId, status: 'active' }, { studentId: 1 })
     .limit(MAX_ENROLLMENTS)
     .lean()
     .then((rows) => rows.map((row) => row.studentId));
+
+// A student's marks by the key of each part. What people gave is read where they gave it, so a mark shows the moment it is
+// saved; the rest is as it was last worked out.
+function byPart(
+  parts: readonly ClassPart[],
+  row: Pick<InternalMarkDoc, 'parts'> | null | undefined,
+  given: GivenMarks | undefined,
+): Partial<Record<string, number | null>> {
+  const reviewed = reviewAverages(
+    given?.reviews ?? [],
+    parts.flatMap((part) => (part.source === 'reviews' ? [part.key] : [])),
+  );
+  const marksIn = ({ key, component, source }: ClassPart) => {
+    if (source === 'entered') return given?.entered[component]?.[key];
+    if (source === 'reviews') return reviewed[key];
+    return row?.parts.find((part) => part.key === key)?.marks;
+  };
+  return Object.fromEntries(parts.map((part) => [part.key, marksIn(part) ?? null]));
+}
 
 // `state`: a draft, published with no results yet, or with its results out (only those count, A-20).
 export type CountingAssessment = {
@@ -114,42 +102,45 @@ export type MarksSheet = {
   canTeach: boolean;
   locked: boolean;
   computedAt: Date | null;
-  components: { key: Component; max: number }[];
-  parts: { key: TheoryPart; label: string; max: number }[];
-  // What feeds each theory part: the assessments set to count toward it (drafts too, so a teacher sees their choice).
-  counting: Record<Exclude<TheoryPart, 'attendance'>, CountingAssessment[]>;
+  components: MarkedIn[];
+  // What feeds each part made of tests, by its key: those set to count toward it (drafts too, so a teacher sees their
+  // choice).
+  counting: Partial<Record<string, CountingAssessment[]>>;
   notCounted: number;
   classesHeld: number;
-  bands: { minPct: number; marks: number }[];
   counts: { students: number; complete: number; dropping: number; averagePct: number | null };
   rows: {
     id: string;
     name: string;
     rollNo: string;
-    parts: Partial<Record<TheoryPart, number | null>>;
+    parts: Partial<Record<string, number | null>>;
     components: Partial<Record<Component, number | null>>;
     internalPct: number | null;
     complete: boolean;
     trend: Trend | null;
     points: number[];
+    // REC-04, while practical marks are typed: the mean percentage of the student's lab records with results.
+    labRecordPct: number | null;
   }[];
   total: number;
 };
 
-export type MarksFilter = { q?: string; show?: 'dropping' | 'incomplete' };
+export type MarksFilter = { q?: string; show?: 'dropping' | 'incomplete'; enter?: Component };
 
-// M06 T4 (CE-09, DSH-02): the class's internal marks for whoever teaches or oversees it, ten students a page.
-export async function getMarksSheet(offeringId: string, filter: MarksFilter, page: number): Promise<MarksSheet> {
+// M06 T4 (CE-09, DSH-02): the class's internal marks for whoever teaches or oversees it, ten students a page. Null while
+// the class has no marking policy.
+export async function getMarksSheet(offeringId: string, filter: MarksFilter, page: number): Promise<MarksSheet | null> {
   const viewer = await requireViewer('member');
   await requireModule('evaluation');
   const access = await offeringAccess(viewer, offeringId);
   if (access === 'learn') notFound();
   await db();
-  const { offering, policy } = await creditOffering(offeringId);
+  const { offering, rules } = await creditOffering(offeringId);
+  if (!rules) return null;
   const id = new Types.ObjectId(offeringId);
   const [ids, assessments, summary, held] = await Promise.all([
     activeIds(offeringId),
-    Assessment.find({ offeringId }, { title: 1, mode: 1, maxMarks: 1, status: 1, countsToward: 1 })
+    Assessment.find({ offeringId }, { title: 1, mode: 1, maxMarks: 1, status: 1, countsToward: 1, attemptPolicy: 1 })
       .sort({ closesAt: 1, _id: 1 })
       .limit(ASSESSMENT_LIMITS.perOffering)
       .lean(),
@@ -179,13 +170,30 @@ export async function getMarksSheet(offeringId: string, filter: MarksFilter, pag
     : filter.show === 'dropping'
       ? ids.filter((s) => narrowed.some((n) => n.equals(s)))
       : ids.filter((s) => !narrowed.some((n) => n.equals(s)));
-  const { students, total } = await studentPage(offeringId, shown, filter.q, page);
-  const marks = await InternalMark.find({ offeringId: id, studentId: { $in: students.map((s) => s._id) } }).lean();
+  const { students, total } = await studentPage(shown, filter.q, page);
+  const studentIds = students.map((s) => s._id);
+  const labRecords =
+    filter.enter === 'practice'
+      ? assessments.filter((a) => a.mode === 'lab_record' && a.status === 'results_published')
+      : [];
+  const [marks, given, attempts] = await Promise.all([
+    InternalMark.find({ offeringId: id, studentId: { $in: studentIds } }).lean(),
+    givenMarks(id, studentIds),
+    gradedAttempts(labRecords, studentIds),
+  ]);
   const markOf = new Map(marks.map((row) => [String(row.studentId), row]));
-  const counting: MarksSheet['counting'] = { midTerm1: [], midTerm2: [], assignment: [] };
+  const parts = partsOf(rules, offering.credits);
+  const counting: Partial<Record<string, CountingAssessment[]>> = Object.fromEntries(
+    testParts(rules, offering.credits).map((part) => [part.key, []]),
+  );
+  let notCounted = 0;
   for (const a of assessments) {
-    if (!a.countsToward) continue;
-    counting[a.countsToward].push({
+    const toward = a.countsToward ? counting[a.countsToward] : undefined;
+    if (!toward) {
+      if (a.status === 'results_published') notCounted++;
+      continue;
+    }
+    toward.push({
       id: String(a._id),
       title: a.title,
       mode: a.mode,
@@ -198,15 +206,10 @@ export async function getMarksSheet(offeringId: string, filter: MarksFilter, pag
     canTeach: leads(access),
     locked: Boolean(offering.lockedAt),
     computedAt: s?.computedAt ?? null,
-    components: componentsOf(offering.credits, policy),
-    parts:
-      offering.credits.theory > 0
-        ? THEORY_PARTS.map((key) => ({ key, label: PART_LABEL[key], max: policy[PART_FIELD[key]] }))
-        : [],
+    components: markedIn(rules, offering.credits),
     counting,
-    notCounted: assessments.filter((a) => !a.countsToward && a.status === 'results_published').length,
+    notCounted,
     classesHeld: held,
-    bands: ([1, 2, 3, 4] as const).map((n) => ({ minPct: policy[`band${n}Pct`], marks: policy[`band${n}Marks`] })),
     counts: {
       students: ids.length,
       complete: s?.complete ?? 0,
@@ -214,85 +217,9 @@ export async function getMarksSheet(offeringId: string, filter: MarksFilter, pag
       averagePct: s?.averagePct ?? null,
     },
     rows: students.map((student) => {
-      const row: InternalMarkDoc | undefined = markOf.get(String(student._id));
-      return {
-        id: String(student._id),
-        name: student.name,
-        rollNo: student.rollNo ?? '—',
-        parts: Object.fromEntries((row?.parts ?? []).map((p) => [p.key, p.marks ?? null])),
-        components: row?.components ?? {},
-        internalPct: row?.internalPct ?? null,
-        complete: row?.complete ?? false,
-        trend: row?.trend ?? null,
-        points: row?.points ?? [],
-      };
-    }),
-    total,
-  };
-}
-
-export type RubricSheet = {
-  canEdit: boolean;
-  // M07 decision 2: the project rubric is the reviews' average, read only here.
-  fromReviews: boolean;
-  locked: boolean;
-  component: RubricComponent;
-  criteria: { key: (typeof RUBRICS)[RubricComponent][number]; label: string; max: number }[];
-  max: number;
-  rows: {
-    id: string;
-    name: string;
-    rollNo: string;
-    marks: Partial<Record<string, number>>;
-    // REC-04, for the Record criterion: the mean percentage of the student's published lab records.
-    labRecordPct: number | null;
-  }[];
-  total: number;
-};
-
-// M06 T4 (M2 A): the practice or project rubric grid, ten students a page. Teachers fill it; a head of department reads.
-export async function getRubricSheet(
-  offeringId: string,
-  component: RubricComponent,
-  q: string | undefined,
-  page: number,
-): Promise<RubricSheet> {
-  const viewer = await requireViewer('member');
-  await requireModule('evaluation');
-  const access = await offeringAccess(viewer, offeringId);
-  if (access === 'learn') notFound();
-  await db();
-  const { offering, policy } = await creditOffering(offeringId);
-  if (offering.credits[component] === 0) notFound();
-  const { students, total } = await studentPage(offeringId, await activeIds(offeringId), q, page);
-  const studentIds = students.map((s) => s._id);
-  const fromReviews = component === 'project';
-  const [stored, labRecords] = await Promise.all([
-    fromReviews
-      ? reviewCriteriaOf(offeringId, studentIds)
-      : RubricMark.find({ offeringId, component, studentId: { $in: studentIds } }, { studentId: 1, criteria: 1 })
-          .lean()
-          .then((rows) => new Map(rows.map((row) => [String(row.studentId), row.criteria]))),
-    component === 'practice'
-      ? Assessment.find(
-          { offeringId, mode: 'lab_record', status: 'results_published' },
-          { maxMarks: 1, attemptPolicy: 1 },
-        )
-          .limit(ASSESSMENT_LIMITS.perOffering)
-          .lean()
-      : [],
-  ]);
-  const attempts = await gradedAttempts(labRecords, studentIds);
-  return {
-    canEdit: !fromReviews && leads(access) && !offering.lockedAt,
-    fromReviews,
-    locked: Boolean(offering.lockedAt),
-    component,
-    criteria: RUBRICS[component].map((key) => ({ key, label: CRITERION_LABEL[key], max: policy[key] })),
-    max: rubricMax(policy, component),
-    rows: students.map((student) => {
       const key = String(student._id);
-      const pcts = labRecords.map(
+      const row = markOf.get(key);
+      const records = labRecords.map(
         (a) =>
           (100 * (countedAttempt(attempts.get(`${String(a._id)}:${key}`) ?? [], a.attemptPolicy)?.total ?? 0)) /
           a.maxMarks,
@@ -301,8 +228,13 @@ export async function getRubricSheet(
         id: key,
         name: student.name,
         rollNo: student.rollNo ?? '—',
-        marks: stored.get(key) ?? {},
-        labRecordPct: pcts.length > 0 ? pcts.reduce((sum, p) => sum + p, 0) / pcts.length : null,
+        parts: byPart(parts, row, given.get(key)),
+        components: row?.components ?? {},
+        internalPct: row?.internalPct ?? null,
+        complete: row?.complete ?? false,
+        trend: row?.trend ?? null,
+        points: row?.points ?? [],
+        labRecordPct: records.length > 0 ? records.reduce((sum, pct) => sum + pct, 0) / records.length : null,
       };
     }),
     total,
@@ -311,32 +243,32 @@ export async function getRubricSheet(
 
 export type MyMarks = {
   computedAt: Date | null;
-  components: { key: Component; max: number; marks: number | null }[];
-  parts: {
-    key: TheoryPart;
-    label: string;
-    max: number;
+  components: (Omit<MarkedIn, 'parts'> & {
     marks: number | null;
-    // The published assessments behind a part; `counted` null when the student did not hand one in (it counts 0).
-    assessments: { title: string; counted: number | null; maxMarks: number }[];
-  }[];
+    parts: (Pick<ClassPart, 'key' | 'name' | 'max' | 'source' | 'best'> & {
+      marks: number | null;
+      // The tests with results behind it; `counted` null when the student did not hand one in (it counts 0).
+      assessments: { title: string; counted: number | null; maxMarks: number }[];
+    })[];
+  })[];
   attendance: { attended: number; held: number; pct: number | null };
-  rubrics: { component: RubricComponent; criteria: { label: string; max: number; marks: number | null }[] }[];
   internalPct: number | null;
   complete: boolean;
   trend: Trend | null;
   points: number[];
 };
 
-// M06 T4 (M3): a student's own internal marks, with the assessments and classes behind each part (their own only).
-export async function getMyMarks(offeringId: string): Promise<MyMarks> {
+// M06 T4 (M3): a student's own internal marks, with the assessments and classes behind each part (their own only). Null
+// while the class has no marking policy.
+export async function getMyMarks(offeringId: string): Promise<MyMarks | null> {
   const viewer = await requireViewer('member');
   await requireModule('evaluation');
   if ((await offeringAccess(viewer, offeringId)) !== 'learn') notFound();
   await db();
-  const { offering, policy } = await creditOffering(offeringId);
+  const { offering, rules } = await creditOffering(offeringId);
+  if (!rules) return null;
   const me = new Types.ObjectId(viewer.id);
-  const [row, published, rubrics, classes] = await Promise.all([
+  const [row, published, given, classes] = await Promise.all([
     InternalMark.findOne({ offeringId, studentId: me }).lean(),
     Assessment.find(
       { offeringId, status: 'results_published', countsToward: { $ne: null } },
@@ -345,44 +277,32 @@ export async function getMyMarks(offeringId: string): Promise<MyMarks> {
       .sort({ closesAt: 1, _id: 1 })
       .limit(ASSESSMENT_LIMITS.perOffering)
       .lean(),
-    RubricMark.find({ offeringId, studentId: me, component: 'practice' }, { criteria: 1 }).lean(),
+    givenMarks(offeringId, [me]),
     classesOf(offeringId),
   ]);
-  const projectCriteria = (await reviewCriteriaOf(offeringId, [me])).get(viewer.id) ?? {};
   const attempts = await gradedAttempts(published, [me]);
   const counted = (a: { _id: Types.ObjectId; attemptPolicy: AttemptPolicy }) =>
     countedAttempt(attempts.get(`${String(a._id)}:${viewer.id}`) ?? [], a.attemptPolicy)?.total ?? null;
   const mine = classes.get(viewer.id) ?? { attended: 0, held: 0 };
-  const components = componentsOf(offering.credits, policy);
+  const marks = byPart(partsOf(rules, offering.credits), row, given.get(viewer.id));
   return {
     computedAt: row?.computedAt ?? null,
-    components: components.map((c) => ({ ...c, marks: row?.components?.[c.key] ?? null })),
-    parts:
-      offering.credits.theory > 0
-        ? THEORY_PARTS.map((key) => ({
-            key,
-            label: PART_LABEL[key],
-            max: policy[PART_FIELD[key]],
-            marks: row?.parts.find((p) => p.key === key)?.marks ?? null,
-            assessments: published
-              .filter((a) => a.countsToward === key)
-              .map((a) => ({ title: a.title, counted: counted(a), maxMarks: a.maxMarks })),
-          }))
-        : [],
+    components: markedIn(rules, offering.credits).map((component) => ({
+      ...component,
+      marks: row?.components?.[component.key] ?? null,
+      parts: component.parts.map(({ key, name, max, source, best }) => ({
+        key,
+        name,
+        max,
+        source,
+        best,
+        marks: marks[key] ?? null,
+        assessments: published
+          .filter((a) => source === 'assessments' && a.countsToward === key)
+          .map((a) => ({ title: a.title, counted: counted(a), maxMarks: a.maxMarks })),
+      })),
+    })),
     attendance: { ...mine, pct: row?.attendancePct ?? null },
-    rubrics: (['practice', 'project'] as const)
-      .filter((component) => offering.credits[component] > 0)
-      .map((component) => {
-        const criteria = component === 'project' ? projectCriteria : (rubrics[0]?.criteria ?? {});
-        return {
-          component,
-          criteria: RUBRICS[component].map((key) => ({
-            label: CRITERION_LABEL[key],
-            max: policy[key],
-            marks: criteria[key] ?? null,
-          })),
-        };
-      }),
     internalPct: row?.internalPct ?? null,
     complete: row?.complete ?? false,
     trend: row?.trend ?? null,

@@ -23,6 +23,7 @@ import { getSettings } from '@/lib/data/settings';
 import { dropVideo } from '@/lib/data/uploads';
 import { db, isDuplicateKey } from '@/lib/db';
 import { stepWindow } from '@/lib/domain/attempts';
+import { markingOf, testParts } from '@/lib/domain/marking';
 import { isPermutation } from '@/lib/domain/order';
 import { assessmentPath } from '@/lib/domain/test-links';
 import { parseKey, sanitizeFileName } from '@/lib/domain/uploads';
@@ -356,7 +357,8 @@ const untouched = (part: { title: string; summary?: string | null }) => part.tit
 // are shared, not copied: one goes only once no lesson holds it (`queueRelease`). A quiz comes as a draft of its own,
 // whatever is asked for the lessons, as it cannot be taken back once published. A lesson the platform hid stays behind.
 // `lessons` counts the quizzes too; `corrected` names those whose marking was put right after they were taken (M20b),
-// which the copy does not have: its questions are as they were first written.
+// which the copy does not have: its questions are as they were first written. `uncounted` names those that counted toward
+// a part of the marks there which this class's marking rules do not have.
 export const copyLessons = action(
   { input: CopyLessons, can: 'member', module: ['courses', 'batches'] },
   async ({ offeringId, fromOfferingId, publish }, viewer) => {
@@ -367,7 +369,9 @@ export const copyLessons = action(
       throw refuse(another);
     const now = new Date();
     const { from, ...copied } = await mongoose.connection.transaction(async (session) => {
-      const target = await Offering.findById(offeringId, { courseId: 1, modules: 1 }).session(session).lean();
+      const target = await Offering.findById(offeringId, { courseId: 1, modules: 1, credits: 1, policy: 1 })
+        .session(session)
+        .lean();
       const source = await Offering.findById(fromOfferingId, { courseId: 1, modules: 1, title: 1 })
         .session(session)
         .lean();
@@ -406,13 +410,24 @@ export const copyLessons = action(
 
       const quizOf = new Map<string, Types.ObjectId>();
       const corrected: string[] = [];
+      const uncounted: string[] = [];
+      const counted = new Set(testParts(markingOf(target), target.credits).map((part) => part.key));
       const quizzes = Assessment.find({ _id: { $in: quizIds } }, COPIED_QUIZ)
         .session(session)
         .lean()
         .cursor();
-      for await (const { _id, corrections, results, ...quiz } of quizzes) {
+      for await (const { _id, corrections, results, countsToward, ...quiz } of quizzes) {
         const copy = new Types.ObjectId();
-        const made = { ...quiz, _id: copy, offeringId, ...stepWindow(now), createdBy: viewer.id };
+        const toward = counted.has(countsToward ?? '') ? countsToward : null;
+        if (countsToward && !toward) uncounted.push(quiz.title);
+        const made = {
+          ...quiz,
+          _id: copy,
+          offeringId,
+          countsToward: toward,
+          ...stepWindow(now),
+          createdBy: viewer.id,
+        };
         await Assessment.create([{ ...made, results: { ...results, setBy: viewer.id } }], { session });
         quizOf.set(String(_id), copy);
         if (corrections?.length) {
@@ -443,7 +458,7 @@ export const copyLessons = action(
         },
         session,
       );
-      return { ...counts, corrected, from: source.title };
+      return { ...counts, corrected, uncounted, from: source.title };
     });
     updateTag(cacheTags.content(offeringId));
     refresh();
@@ -453,7 +468,11 @@ export const copyLessons = action(
       copied.corrected.length > 0
         ? ` Check the answers of ${copied.corrected.join(', ')}: they were put right after that batch took it.`
         : '';
-    return { ...copied, message: `${said} They share the same videos and files.${again}` };
+    const anew =
+      copied.uncounted.length > 0
+        ? ` Choose again what ${copied.uncounted.join(', ')} counts toward: this class is marked by other rules.`
+        : '';
+    return { ...copied, message: `${said} They share the same videos and files.${again}${anew}` };
   },
 );
 

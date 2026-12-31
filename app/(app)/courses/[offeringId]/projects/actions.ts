@@ -1,20 +1,21 @@
 'use server';
 
+import { isDeepStrictEqual } from 'node:util';
 import { refresh } from 'next/cache';
 import mongoose, { Types } from 'mongoose';
 import { action, refreshPage } from '@/lib/action';
-import { writeAudit } from '@/lib/audit';
+import { writeAudit, writeAudits } from '@/lib/audit';
 import { instructs, leads, offeringAccess, requireInstructor } from '@/lib/auth/access';
 import type { Viewer } from '@/lib/auth/session';
-import { policyOf } from '@/lib/data/internal-marks';
 import { notify } from '@/lib/data/notify';
 import { assertUnlocked } from '@/lib/data/offerings';
 import { db, isDuplicateKey } from '@/lib/db';
-import { RUBRICS } from '@/lib/domain/evaluation';
+import { savedGrid } from '@/lib/domain/evaluation';
+import { markingOf, reviewParts } from '@/lib/domain/marking';
 import { istDateToDate, parseIstLocal } from '@/lib/domain/time';
 import { canMoveTask } from '@/lib/domain/tracker';
 import { AppError } from '@/lib/errors';
-import { CRITERION_LABEL, formatDate, formatDateTime } from '@/lib/format';
+import { formatDate, formatDateTime } from '@/lib/format';
 import { githubConfigured, resolveRepo } from '@/lib/integrations/github';
 import { Enrollment } from '@/lib/models/enrollment';
 import { LiveSession } from '@/lib/models/live-session';
@@ -41,7 +42,7 @@ import {
 const DAY_MS = 86_400_000;
 
 // A project of a course with project credits; `teach` is required unless `member` lets a team member in. M14: the
-// class's teaching assistants run projects too, but review marks (`lead`) are its teachers' (they feed the rubric).
+// class's teaching assistants run projects too, but review marks (`lead`) are its teachers' (they feed the internal marks).
 async function readProject(viewer: Viewer, projectId: string, allow: 'lead' | 'teach' | 'member') {
   await db();
   const project = await Project.findById(projectId).lean();
@@ -343,8 +344,8 @@ export const deleteReview = action(
   },
 );
 
-// T8 (decision 2): the six criteria for each member, each 0 to its maximum in the offering's policy, blank allowed.
-// Only members whose criteria changed are written and audited; the internal marks follow.
+// T8 (decision 2): each member's marks in the parts of the class's rules that come from reviews, a blank box allowed.
+// Only members whose marks changed are audited; the internal marks follow.
 export const saveReviewMarks = action(
   { input: SaveReviewMarks, can: 'member', module: 'projects' },
   async (input, viewer) => {
@@ -353,35 +354,18 @@ export const saveReviewMarks = action(
     if (!review) throw new AppError('NOT_FOUND', 'Review not found.');
     const { project } = await readProject(viewer, String(review.projectId), 'lead');
     await assertUnlocked(review.offeringId);
-    const keys = RUBRICS.project;
     const students = input['student[]'];
-    const marks = input['mark[]'];
-    if (
-      new Set(students).size !== students.length ||
-      !students.every((s) => project.memberIds.some((m) => m.equals(s))) ||
-      marks.length !== students.length * keys.length
-    ) {
+    if (!students.every((s) => project.memberIds.some((m) => m.equals(s)))) {
       throw new AppError('VALIDATION', 'The team has changed since you opened the page. Reload it and try again.');
     }
-    const offering = await Offering.findById(review.offeringId, { evaluation: 1 }).lean();
-    const policy = await policyOf(offering?.evaluation);
-    const posted = students.map((studentId, row) => {
-      const criteria: Partial<Record<string, number>> = {};
-      keys.forEach((key, column) => {
-        const value = marks[row * keys.length + column];
-        if (value === null) return;
-        if (value > policy[key]) {
-          const message = `${CRITERION_LABEL[key]} is out of ${policy[key]}.`;
-          throw new AppError('VALIDATION', message, { 'mark[]': [message] });
-        }
-        criteria[key] = value;
-      });
-      return { studentId, criteria };
-    });
+    const offering = await Offering.findById(review.offeringId, { policy: 1 }).lean();
     const before = new Map(review.marks.map((m) => [String(m.studentId), m.criteria ?? {}]));
-    const same = (a: Partial<Record<string, number>>, b: Partial<Record<string, number>>) =>
-      Object.keys({ ...a, ...b }).every((key) => a[key] === b[key]);
-    const changed = posted.filter((p) => !same(before.get(p.studentId) ?? {}, p.criteria));
+    const saved = savedGrid(input, reviewParts(offering && markingOf(offering)), before);
+    if ('refused' in saved) {
+      throw new AppError('VALIDATION', saved.refused, saved.box ? { [saved.box]: [saved.refused] } : undefined);
+    }
+    const posted = saved.rows;
+    const changed = posted.filter((p) => !isDeepStrictEqual(before.get(p.studentId) ?? {}, p.criteria));
     if (changed.length === 0) return refresh();
     const kept = review.marks.filter((m) => !students.includes(String(m.studentId)));
     await mongoose.connection.transaction(async (session) => {
@@ -390,20 +374,18 @@ export const saveReviewMarks = action(
         { $set: { marks: [...kept, ...posted], updatedBy: viewer.id } },
         { session },
       );
-      for (const { studentId, criteria } of changed) {
-        await writeAudit(
-          {
-            actorId: viewer.id,
-            action: 'project.review_marked',
-            entity: 'project_review',
-            entityId: String(review._id),
-            offeringId: String(review.offeringId),
-            before: { studentId, criteria: before.get(studentId) ?? {} },
-            after: { studentId, criteria },
-          },
-          session,
-        );
-      }
+      await writeAudits(
+        changed.map(({ studentId, criteria }) => ({
+          actorId: viewer.id,
+          action: 'project.review_marked',
+          entity: 'project_review',
+          entityId: String(review._id),
+          offeringId: String(review.offeringId),
+          before: { studentId, criteria: before.get(studentId) ?? {} },
+          after: { studentId, criteria },
+        })),
+        session,
+      );
     });
     await queueInternalMarks(String(review.offeringId));
     refresh();

@@ -6,14 +6,14 @@ import { action } from '@/lib/action';
 import { canAtRun, scopeDepartments, scopeFilter } from '@/lib/auth/access';
 import type { Viewer } from '@/lib/auth/session';
 import { writeAudit, writeAudits } from '@/lib/audit';
-import { makeClass, policyNow, removeClass, studentsOf, termBatches } from '@/lib/data/classes';
+import { makeClass, noPolicy, policiesNow, removeClass, studentsOf, termBatches } from '@/lib/data/classes';
 import { STALE_RUN_MS } from '@/lib/data/exams';
 import { assertHandRoom } from '@/lib/data/hand-limit';
 import { rolesGranting } from '@/lib/data/members';
 import { notify } from '@/lib/data/notify';
-import { assertUnlocked } from '@/lib/data/offerings';
-import { getSettings } from '@/lib/data/settings';
 import { db, isDuplicateKey } from '@/lib/db';
+import { courseMode } from '@/lib/domain/catalog';
+import { policyFor } from '@/lib/domain/marking';
 import { activeOn } from '@/lib/domain/membership';
 import { AppError } from '@/lib/errors';
 import { someOf } from '@/lib/format';
@@ -25,7 +25,7 @@ import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
 import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
-import { queueInternalMarks, queueTermClasses } from '@/lib/queue';
+import { queueTermClasses } from '@/lib/queue';
 import type { TermClassesJob } from '@/lib/schemas/jobs';
 import { OfferingRef } from '@/lib/schemas/marks';
 import {
@@ -85,7 +85,7 @@ export const createOfferings = action(
   async (input, viewer) => {
     await db();
     const [intake, course, term] = await Promise.all([
-      Intake.findById(input.intakeId, { programId: 1, name: 1, sections: 1 }).lean(),
+      Intake.findById(input.intakeId, { programId: 1, name: 1, sections: 1, startYear: 1 }).lean(),
       Course.findById(input.courseId, { code: 1, title: 1, credits: 1, status: 1, 'modules.title': 1 }).lean(),
       Term.findById(input.termId, { code: 1 }).lean(),
     ]);
@@ -135,14 +135,14 @@ export const createOfferings = action(
     }
 
     const { elective, projectMode } = input;
-    const [facultyIds, policy, students] = await Promise.all([
+    const [facultyIds, marking, students] = await Promise.all([
       resolveFaculty(input['faculty[]'], input.otherFaculty),
-      policyNow(),
+      policiesNow(),
       Promise.all(sections.map((section) => (elective ? [] : studentsOf(intake._id, section)))),
     ]);
     // M21 (STO-19): a batch's students are added by hand. (A University has no limit by hand.)
     await assertHandRoom(students.flat());
-    const made = { course, term, intake, departmentId, elective, facultyIds, projectMode, policy };
+    const made = { course, term, intake, departmentId, elective, facultyIds, projectMode, marking };
     try {
       await mongoose.connection.transaction(async (session) => {
         for (const [i, section] of sections.entries()) {
@@ -243,41 +243,6 @@ export const deleteOffering = action(
   },
 );
 
-// M06 (CE-07, AC-M06-04): an offering keeps the evaluation policy it was created with; an admin copies today's
-// Settings onto one offering, while its marks are unlocked. Audited with the copies before and after.
-export const refreshEvaluation = action(
-  { input: OfferingRef, can: 'evaluation.manage', module: 'structure' },
-  async ({ offeringId }, viewer) => {
-    await db();
-    const offering = await Offering.findById(offeringId, { category: 1, evaluation: 1, departmentId: 1 }).lean();
-    if (!offering || !(await canAtRun(viewer, 'evaluation.manage', offering))) {
-      throw new AppError('NOT_FOUND', 'Class not found.');
-    }
-    if (offering.category !== 'ugc')
-      throw new AppError('VALIDATION', 'A course without credits has no marking policy.');
-    await assertUnlocked(offeringId);
-    const evaluation = await getSettings('evaluation');
-    await mongoose.connection.transaction(async (session) => {
-      await Offering.updateOne({ _id: offeringId }, { $set: { evaluation } }, { session });
-      await writeAudit(
-        {
-          actorId: viewer.id,
-          action: 'offering.evaluation_refreshed',
-          entity: 'offering',
-          entityId: offeringId,
-          offeringId,
-          before: offering.evaluation ?? null,
-          after: evaluation,
-        },
-        session,
-      );
-    });
-    await queueInternalMarks(offeringId);
-    refresh();
-    return { message: 'This class has today’s marking policy now.' };
-  },
-);
-
 // --- M24 (UNI-10): a term's classes, all at once ---
 
 async function termOf(termId: string) {
@@ -338,19 +303,31 @@ export const makeTermClasses = action(
       picks.map((pick) => pick.intakeId),
     );
     const byId = new Map(batches.map((batch) => [String(batch.intake._id), batch]));
-    const counts = picks.map(({ intakeId, semester }) => {
+    const missing = picks.flatMap(({ intakeId, semester }) => {
       const batch = byId.get(intakeId);
       if (!batch || semester > batch.semesters) {
         throw new AppError('CONFLICT', 'The batches changed meanwhile. Reload the page and try again.');
       }
-      return batch.missing(semester).length;
+      return batch.missing(semester).map(({ courseId }) => ({ courseId, intake: batch.intake }));
     });
-    const total = counts.reduce((sum, n) => sum + n, 0);
-    if (total === 0) {
+    if (missing.length === 0) {
       throw new AppError('CONFLICT', 'Nothing to make: these semesters have their classes already, or no courses yet.');
     }
+    const [{ marked, policies }, courses] = await Promise.all([
+      policiesNow(),
+      Course.find({ _id: { $in: missing.map((one) => one.courseId) } }, { credits: 1 }).lean(),
+    ]);
+    const graded = new Set(courses.flatMap((one) => (courseMode(one.credits) === 'credit' ? [String(one._id)] : [])));
+    const unmarked = missing.filter(
+      ({ courseId, intake: { startYear, programId } }) =>
+        graded.has(courseId) && !policyFor(policies, { startYear, programId: String(programId), courseId }),
+    );
+    if (marked && unmarked.length > 0) {
+      const batchesOf = [...new Set(unmarked.map((one) => one.intake.name))];
+      throw noPolicy(someOf(batchesOf), batchesOf.length === 1);
+    }
     await startRun('classes_make', termId, viewer, { departments, batches: picks });
-    return { message: `Making ${classes(total)}. You can leave this page: it goes on by itself.` };
+    return { message: `Making ${classes(missing.length)}. You can leave this page: it goes on by itself.` };
   },
 );
 

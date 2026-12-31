@@ -4,13 +4,11 @@ import { Types } from 'mongoose';
 import { instructs, leads, offeringAccess } from '@/lib/auth/access';
 import { requireModule } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
-import { policyOf } from '@/lib/data/internal-marks';
 import { getSettings } from '@/lib/data/settings';
 import { db } from '@/lib/db';
 import { computeCommitMetrics, type MemberMetrics } from '@/lib/domain/commits';
-import { RUBRICS } from '@/lib/domain/evaluation';
+import { markingOf, reviewParts } from '@/lib/domain/marking';
 import { canMoveTask, computeTrackerMetrics } from '@/lib/domain/tracker';
-import { CRITERION_LABEL } from '@/lib/format';
 import { githubConfigured, installUrl } from '@/lib/integrations/github';
 import { Commit } from '@/lib/models/commit';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -55,7 +53,7 @@ async function projectOffering(viewer: Viewer, offeringId: string) {
     credits: 1,
     projectMode: 1,
     facultyIds: 1,
-    evaluation: 1,
+    policy: 1,
     lockedAt: 1,
   }).lean();
   if (!offering || offering.credits.project === 0 || !offering.projectMode) notFound();
@@ -385,12 +383,13 @@ export type ReviewSheet = {
   locked: boolean;
   review: { id: string; title: string; heldOn: Date; session: { id: string; status: string } | null };
   project: { id: string; title: string; mode: 'github' | 'tracker' };
-  criteria: { key: (typeof RUBRICS)['project'][number]; label: string; max: number }[];
+  // The parts of the class's marks that come from its reviews; none where every one is typed on the Marks tab.
+  parts: { key: string; name: string; max: number }[];
   max: number;
   rows: (Person & { marks: Partial<Record<string, number>>; figure: string | null })[];
 };
 
-// M07 T8 (P4): one review's marking grid — the policy's six project criteria per member, with each member's GitHub
+// M07 T8 (P4): one review's marks, those of each member in the parts that come from reviews, with each member's GitHub
 // suggested score or tracker on-time rate beside them for the teacher to weigh. Students read their own marks on Marks.
 export async function getReviewSheet(offeringId: string, projectId: string, reviewId: string): Promise<ReviewSheet> {
   const viewer = await requireViewer('member');
@@ -399,8 +398,7 @@ export async function getReviewSheet(offeringId: string, projectId: string, revi
   if (access === 'learn' || !Types.ObjectId.isValid(reviewId)) notFound();
   const review = await ProjectReview.findOne({ _id: reviewId, projectId }).lean();
   if (!review) notFound();
-  const [policy, view, session] = await Promise.all([
-    policyOf(offering.evaluation),
+  const [view, session] = await Promise.all([
     getProject(offeringId, projectId),
     review.sessionId ? LiveSession.findById(review.sessionId, { status: 1 }).lean() : null,
   ]);
@@ -413,10 +411,10 @@ export async function getReviewSheet(offeringId: string, projectId: string, revi
     const m = view.tracker?.members.find((x) => x.id === id);
     return m && m.onTimeRate !== null ? `On time ${Math.round(100 * m.onTimeRate)}%` : null;
   };
-  const criteria = RUBRICS.project.map((key) => ({ key, label: CRITERION_LABEL[key], max: policy[key] }));
+  const parts = reviewParts(markingOf(offering)).map(({ key, name, max }) => ({ key, name, max }));
   return {
-    // Review marks feed the project rubric, so they are the class's teachers' (M14).
-    canEdit: leads(access) && !offering.lockedAt,
+    // Review marks feed the internal marks, so they are the class's teachers' (M14).
+    canEdit: leads(access) && !offering.lockedAt && parts.length > 0,
     locked: Boolean(offering.lockedAt),
     review: {
       id: String(review._id),
@@ -425,8 +423,8 @@ export async function getReviewSheet(offeringId: string, projectId: string, revi
       session: session ? { id: String(session._id), status: session.status } : null,
     },
     project: { id: String(project._id), title: project.title, mode: project.mode },
-    criteria,
-    max: criteria.reduce((sum, c) => sum + c.max, 0),
+    parts,
+    max: parts.reduce((sum, part) => sum + part.max, 0),
     rows: view.project.members.map((m) => ({ ...m, marks: marksOf.get(m.id) ?? {}, figure: figureOf(m.id) })),
   };
 }

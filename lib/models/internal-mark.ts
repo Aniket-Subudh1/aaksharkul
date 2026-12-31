@@ -1,6 +1,7 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
-import { THEORY_PARTS, TRENDS } from '@/lib/schemas/marks';
+import { COMPONENTS } from '@/lib/schemas/exams';
+import { TRENDS } from '@/lib/schemas/marks';
 
 // M06: one active student's internal marks in a credit offering, as `recomputeInternalMarks` last worked them
 // out. Written whole for the class at once; never edited by hand. Values are unrounded.
@@ -9,12 +10,14 @@ const internalMarkSchema = new Schema(
     workspaceId: workspaceKey,
     offeringId: { type: Schema.Types.ObjectId, required: true },
     studentId: { type: Schema.Types.ObjectId, required: true },
-    // The theory parts in order (none without theory credits); `count` is the assessments, or classes held, behind one.
+    // The parts of the class's marking rules in order; `count` is the tests, the classes held or the marks behind one. A
+    // class locked before M24 names no component, and has those of its theory alone.
     parts: {
       type: [
         {
           _id: false,
-          key: { type: String, enum: THEORY_PARTS, required: true },
+          component: { type: String, enum: COMPONENTS },
+          key: { type: String, maxlength: 24, required: true },
           marks: { type: Number, default: null },
           max: { type: Number, required: true },
           count: { type: Number, required: true, min: 0 },

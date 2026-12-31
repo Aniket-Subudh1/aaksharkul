@@ -21,6 +21,7 @@ import { Workspace } from '@/lib/models/workspace';
 import { computeQueue, mailQueue, mediaQueue, queueRelease } from '@/lib/queue';
 import { ASSESSMENT_LIMITS } from '@/lib/schemas/assessment';
 import { MAX_LESSONS } from '@/lib/schemas/content';
+import { FIRST_RULES } from '@/lib/schemas/marking';
 import { KIND_MODULES } from '@/lib/schemas/modules';
 import { withWorkspace } from '@/lib/tenancy';
 import { startComputeWorker } from '@/worker/jobs/compute';
@@ -31,7 +32,9 @@ import {
   makeCourse,
   makeOffering,
   makeUser,
+  markedBy,
   newId,
+  RULES,
   signInAs,
   TEST_WORKSPACE_ID,
   viewerOf,
@@ -269,6 +272,51 @@ describe('copying a batch’s lessons (J2)', () => {
       await setLessonPublished(form({ offeringId: id(w.evening), lessonId: id(step), published: 'true' })),
     ).toMatchObject({ ok: true });
     expect((await Assessment.findById(quiz._id).lean())?.status).toBe('results_published');
+  });
+
+  it('lets a quiz count toward its part of the marks only where the class has that part, and names it', async () => {
+    const { _id: courseId } = await makeCourse({ title: `Circuits ${++n}` });
+    const credits = { theory: 3, practice: 0, project: 0 };
+    const made = (rules: typeof RULES | null) =>
+      makeOffering({ courseId, credits, facultyIds: [teacher._id], policy: rules && markedBy(rules) });
+    const [from, same, other, none] = await Promise.all([RULES, RULES, FIRST_RULES, null].map(made));
+    const part = { _id: newId(), title: 'Module 1', order: 0 };
+    await Offering.updateMany({ _id: { $in: [from, same, other, none].map((run) => run._id) } }, { modules: [part] });
+    for (const [title, countsToward] of [
+      ['Week 1', 'midTerm1'],
+      ['Practice', null],
+    ] as const) {
+      const quiz = await makeAssessment({ offeringId: from._id, mode: 'quiz', title, countsToward });
+      await Lesson.create({
+        ...{ offeringId: from._id, moduleId: part._id, order: 0, kind: 'quiz', title, assessmentId: quiz._id },
+      });
+    }
+    await signInAs(teacher);
+    const toward = async (run: Run) => {
+      const result = await copyLessons(form({ offeringId: id(run), fromOfferingId: id(from) }));
+      const quizzes = await Assessment.find({ offeringId: run._id }).sort({ title: 1 }).lean();
+      return {
+        uncounted: result.ok ? result.data.uncounted : result.message,
+        told: result.ok && result.data.message.includes('Choose again what Week 1 counts toward'),
+        quizzes: quizzes.map((quiz) => [quiz.title, quiz.countsToward ?? null]),
+      };
+    };
+    const lost = {
+      ...{ uncounted: ['Week 1'], told: true },
+      quizzes: [
+        ['Practice', null],
+        ['Week 1', null],
+      ],
+    };
+    expect(await toward(same)).toEqual({
+      ...{ uncounted: [], told: false },
+      quizzes: [
+        ['Practice', null],
+        ['Week 1', 'midTerm1'],
+      ],
+    });
+    expect(await toward(other)).toEqual(lost);
+    expect(await toward(none)).toEqual(lost);
   });
 
   it('leaves behind a lesson the platform hid', async () => {

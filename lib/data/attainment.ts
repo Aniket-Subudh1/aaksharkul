@@ -9,6 +9,8 @@ import {
   type AssessedItem,
   type SeeResult,
 } from '@/lib/domain/attainment';
+import { creditTotal } from '@/lib/domain/catalog';
+import { examCredits, markingOf } from '@/lib/domain/marking';
 import { paperOf, readOnce } from '@/lib/data/papers';
 import { Assessment } from '@/lib/models/assessment';
 import { Attainment } from '@/lib/models/attainment';
@@ -137,6 +139,7 @@ export async function recomputeAttainment(
   const offering = await Offering.findById(offeringId, {
     category: 1,
     credits: 1,
+    policy: 1,
     courseId: 1,
     programId: 1,
     intakeId: 1,
@@ -174,11 +177,12 @@ export async function recomputeAttainment(
     ),
   );
   const papers = await papersOf([...counted.values()], leftOut);
+  const examined = examCredits(offering.credits, markingOf(offering));
   const seeOf = new Map(
     endSem.map((row) => [
       String(row.studentId),
       externalPct(
-        offering.credits,
+        examined,
         row.externals.map((e) => ({ component: e.component, marks: e.marks ?? null, max: e.max, absent: e.absent })),
       ),
     ]),
@@ -210,7 +214,8 @@ export async function recomputeAttainment(
   const cells = (course?.coMap ?? [])
     .filter((cell) => known.has(String(cell.coId)))
     .map((cell) => ({ coId: String(cell.coId), outcome: cell.outcome, level: cell.level }));
-  const result = computeOfferingAttainment({ cos, cells, students, settings });
+  const exam = creditTotal(examined) > 0;
+  const result = computeOfferingAttainment({ cos, cells, students, settings, exam });
 
   // What the record cannot see in the marks: draws with no outcome filter, and questions with no outcome.
   const unfiltered = assessments.filter((a) => a.sections.some((s) => s.draw && s.draw.coIds.length === 0));

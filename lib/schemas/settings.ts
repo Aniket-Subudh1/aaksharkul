@@ -1,15 +1,6 @@
 import { z } from 'zod';
 import { RUNNER_LANGUAGES } from './runner';
 
-// Marks in half steps; the evaluation policy's cross-field rules are below.
-const marks = (fallback: number) =>
-  z.coerce
-    .number({ error: 'Enter a number.' })
-    .min(0, 'Use 0 to 100.')
-    .max(100, 'Use 0 to 100.')
-    .multipleOf(0.5, 'Use steps of 0.5.')
-    .default(fallback);
-
 const share = z.coerce
   .number({ error: 'Enter a percentage.' })
   .min(1, 'Use a percentage from 1 to 100.')
@@ -52,35 +43,6 @@ const offeredKeys = (value: unknown) =>
     return key ? [key] : [];
   });
 
-// (M08): UGC CBCS letter grades (Q-40). The form's
-// table posts the scale as lines of `grade | from % | points`; a stored value is the parsed list.
-const SCALE = [
-  { grade: 'O', minPct: 90, points: 10 },
-  { grade: 'A+', minPct: 80, points: 9 },
-  { grade: 'A', minPct: 70, points: 8 },
-  { grade: 'B+', minPct: 60, points: 7 },
-  { grade: 'B', minPct: 50, points: 6 },
-  { grade: 'C', minPct: 45, points: 5 },
-  { grade: 'P', minPct: 40, points: 4 },
-  { grade: 'F', minPct: 0, points: 0 },
-];
-const scaleLines = (value: unknown) =>
-  typeof value !== 'string'
-    ? value
-    : value
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .map((line) => {
-          const [grade = '', minPct = '', points = ''] = line.split('|').map((part) => part.trim());
-          return { grade, minPct, points };
-        });
-const gradePoints = z.coerce
-  .number({ error: 'Points are a number.' })
-  .min(0, 'Use 0 to 10 points.')
-  .max(10, 'Use 0 to 10 points.')
-  .multipleOf(0.5, 'Use steps of 0.5.');
-
 // The settings registry. Each later milestone adds its key here and its section on /settings.
 // A missing document means the defaults; `getSettings(key)` returns `schema.parse(stored ?? {})`.
 export const SETTINGS = {
@@ -104,91 +66,6 @@ export const SETTINGS = {
         'How many phones or computers can play this workspace’s videos at the same time for one student. When they start one more, the one they started first stops.',
       hd: 'A sharper picture for board work and small text. Students use about twice the data when they choose it. Videos already uploaded are made again in the background and keep playing meanwhile.',
     },
-  },
-  evaluation: {
-    // M01b: the default marking policy. Every component is marked out of 100; the parts' names are fixed (the
-    // settings page labels them) and only their maxima are settings.
-    schema: z
-      .object({
-        theoryMidTerm1: marks(15),
-        theoryMidTerm2: marks(15),
-        theoryAssignment: marks(5),
-        theoryAttendance: marks(5),
-        theoryEndSem: marks(60),
-        band1Pct: percent(90),
-        band1Marks: marks(5),
-        band2Pct: percent(85),
-        band2Marks: marks(4),
-        band3Pct: percent(80),
-        band3Marks: marks(3),
-        band4Pct: percent(75),
-        band4Marks: marks(2),
-        practiceConcept: marks(5),
-        practicePlanning: marks(10),
-        practiceResult: marks(10),
-        practiceRecord: marks(10),
-        practiceConduct: marks(5),
-        practiceViva: marks(10),
-        projectRelevance: marks(5),
-        projectLiterature: marks(5),
-        projectMethodology: marks(10),
-        projectAnalysis: marks(10),
-        projectInterpretation: marks(10),
-        projectReport: marks(10),
-        projectExtRelevance: marks(10),
-        projectExtReport: marks(20),
-        projectExtDefence: marks(20),
-      })
-      .superRefine((p, ctx) => {
-        const fail = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
-        const theory = p.theoryMidTerm1 + p.theoryMidTerm2 + p.theoryAssignment + p.theoryAttendance + p.theoryEndSem;
-        if (theory !== 100) fail('theoryEndSem', `The theory parts add up to ${theory}; they must add up to 100.`);
-        const bands = [
-          [p.band1Pct, p.band1Marks],
-          [p.band2Pct, p.band2Marks],
-          [p.band3Pct, p.band3Marks],
-          [p.band4Pct, p.band4Marks],
-        ];
-        bands.forEach(([pct, points], i) => {
-          if (points > p.theoryAttendance) {
-            fail(`band${i + 1}Marks`, `At most ${p.theoryAttendance}, the attendance part of theory.`);
-          }
-          if (i === 0) return;
-          const [abovePct, abovePoints] = bands[i - 1];
-          if (pct >= abovePct) fail(`band${i + 1}Pct`, `Use less than ${abovePct} %, the band above.`);
-          if (points > abovePoints)
-            fail(`band${i + 1}Marks`, `Use at most ${abovePoints}, the marks of the band above.`);
-        });
-        const practice =
-          p.practiceConcept +
-          p.practicePlanning +
-          p.practiceResult +
-          p.practiceRecord +
-          p.practiceConduct +
-          p.practiceViva;
-        if (practice !== 50) {
-          fail(
-            'practiceViva',
-            `The practice rubric adds up to ${practice}; it must add up to 50 (the examiner marks the other 50).`,
-          );
-        }
-        const project =
-          p.projectRelevance +
-          p.projectLiterature +
-          p.projectMethodology +
-          p.projectAnalysis +
-          p.projectInterpretation +
-          p.projectReport +
-          p.projectExtRelevance +
-          p.projectExtReport +
-          p.projectExtDefence;
-        if (project !== 100)
-          fail('projectExtDefence', `The project rubrics add up to ${project}; they must add up to 100.`);
-      }),
-    label: 'Marking policy',
-    description:
-      'How courses with credits are marked. Each class keeps the policy as it was when the class was set up.',
-    fieldHelp: {},
   },
   attendance: {
     // Q-17: 75 % is the proposed threshold until the client confirms it.
@@ -330,58 +207,6 @@ export const SETTINGS = {
         'A message that is one of these, or shorter than 10 characters, does not count as a good message.',
     },
   },
-  grading: {
-    // M08: proposed values; Q-19, Q-21 and Q-40 are open.
-    schema: z.object({
-      scale: z
-        .preprocess(
-          scaleLines,
-          z
-            .array(
-              z.object({
-                grade: z.string().min(1, 'Give each grade a name.').max(4, 'Keep each grade to 4 characters, like A+.'),
-                minPct: z.coerce
-                  .number({ error: 'Each “from %” is a number.' })
-                  .min(0, 'Use 0 to 100 %.')
-                  .max(100, 'Use 0 to 100 %.'),
-                points: gradePoints,
-              }),
-            )
-            .min(2, 'Keep at least two grades.')
-            .max(12, 'Use at most 12 grades.')
-            .superRefine((scale, ctx) => {
-              const fail = (message: string) => ctx.addIssue({ code: 'custom', message });
-              if (new Set(scale.map((g) => g.grade)).size !== scale.length) fail('Use each grade once.');
-              scale.forEach((g, i) => {
-                const above = scale[i - 1];
-                if (above && g.minPct >= above.minPct)
-                  fail(`${g.grade} must start below ${above.grade}'s ${above.minPct} %.`);
-                if (above && g.points > above.points) fail(`${g.grade} cannot earn more points than ${above.grade}.`);
-              });
-              if (scale.at(-1)?.minPct !== 0) fail('The last grade must start at 0 %, so every mark gets a grade.');
-            }),
-        )
-        .default(SCALE),
-      absentGrade: z
-        .string()
-        .trim()
-        .min(1, 'Give the grade a name.')
-        .max(4, 'Keep it to 4 characters, like Ab.')
-        .default('Ab'),
-      absentPoints: gradePoints.default(0),
-      showSgpa: ticked(true),
-    }),
-    label: 'Grades',
-    description: 'How a course’s percentage becomes a grade and grade points.',
-    fieldHelp: {
-      scale:
-        'Highest grade first; each runs from its own % up to the grade above it. The last grade starts at 0, so every mark gets one. The course percentage is rounded up before it is graded.',
-      absentGrade:
-        'The grade of a course where the student was absent (AB) from any end-of-term part. Its credits still count in the SGPA.',
-      absentPoints: 'The grade points of that course.',
-      showSgpa: 'Whether students see their SGPA on the grade sheet.',
-    },
-  },
   attainment: {
     // M09: the team's proposed values until the client confirms the formula (Q-07).
     schema: z
@@ -465,14 +290,12 @@ export const SETTINGS = {
 export const settingsKey = z.enum([
   'lessons',
   'video',
-  'evaluation',
   'attendance',
   'attendanceRule',
   'codeRunner',
   'proctoring',
   'ceTrend',
   'projects',
-  'grading',
   'attainment',
   'engagement',
 ]);

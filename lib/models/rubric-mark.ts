@@ -1,15 +1,15 @@
 import mongoose, { Schema, type FlattenMaps, type InferSchemaType, type Model } from 'mongoose';
 import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
-import { RUBRIC_COMPONENTS } from '@/lib/schemas/marks';
+import { COMPONENTS } from '@/lib/schemas/exams';
 
-// M06 (Q-41): the practice or project internal rubric a teacher filled for one student, keyed as in the
-// evaluation policy. Only the criteria filled so far are stored. External marks never come here (M08).
+// M06: the marks a teacher typed for one student in a component, by the key of their part in the class's marking rules.
+// Only those given so far are stored. The exam's marks never come here (M08).
 const rubricMarkSchema = new Schema(
   {
     workspaceId: workspaceKey,
     offeringId: { type: Schema.Types.ObjectId, required: true },
     studentId: { type: Schema.Types.ObjectId, required: true },
-    component: { type: String, enum: RUBRIC_COMPONENTS, required: true },
+    component: { type: String, enum: COMPONENTS, required: true },
     criteria: { type: Map, of: Number, default: {} },
     updatedBy: { type: Schema.Types.ObjectId, required: true },
   },

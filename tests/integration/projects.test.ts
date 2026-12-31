@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Types } from 'mongoose';
-import { saveRubricMarks } from '@/app/(app)/courses/[offeringId]/marks/actions';
+import { saveEnteredMarks } from '@/app/(app)/courses/[offeringId]/marks/actions';
 import {
   deleteReview,
   deleteTask,
@@ -31,9 +31,8 @@ import { ProjectTask } from '@/lib/models/project-task';
 import { SyncRun } from '@/lib/models/sync-run';
 import { User } from '@/lib/models/user';
 import { computeQueue, mailQueue, redis, syncQueue } from '@/lib/queue';
-import { SETTINGS } from '@/lib/schemas/settings';
 import { githubProject } from '@/worker/jobs/github';
-import { enroll, form, makeOffering, makeUser, signInAs } from '../factories';
+import { enroll, form, makeOffering, makeUser, markedBy, RULES, signInAs } from '../factories';
 
 const github = vi.hoisted(() => ({
   githubConfigured: () => true,
@@ -48,7 +47,6 @@ const github = vi.hoisted(() => ({
 vi.mock('@/lib/integrations/github', () => github);
 
 const NOT_FOUND = 'NEXT_HTTP_ERROR_FALLBACK;404';
-const POLICY = SETTINGS.evaluation.schema.parse({});
 
 beforeAll(async () => {
   await db();
@@ -85,7 +83,7 @@ async function world(mode: 'github' | 'tracker') {
     facultyIds: [faculty._id],
     credits: { theory: 0, practice: 0, project: 2 },
     projectMode: mode,
-    evaluation: POLICY,
+    policy: markedBy(RULES),
   });
   const [a, b, c] = await Promise.all([makeUser(), makeUser(), makeUser()]);
   await Promise.all([a, b, c].map((s) => enroll(offering._id, s._id)));
@@ -376,7 +374,12 @@ describe('GitHub (T4, T5)', () => {
 
 describe('project reviews (T8, decision 2)', () => {
   const marks = (reviewId: string, w: World, a: (string | number)[], b: (string | number)[]) =>
-    form({ reviewId, 'student[]': [String(w.a._id), String(w.b._id)], 'mark[]': [...a, ...b].map(String) });
+    form({
+      reviewId,
+      'part[]': RULES.project.parts.map((part) => part.key),
+      'student[]': [String(w.a._id), String(w.b._id)],
+      'mark[]': [...a, ...b].map(String),
+    });
 
   it('hold a live class for the team only, and their marks become the project internal (AC-M07-05)', async () => {
     const w = await world('tracker');
@@ -413,10 +416,16 @@ describe('project reviews (T8, decision 2)', () => {
     });
     expect(await deleteReview(form({ reviewId: String(first._id) }))).toMatchObject({ code: 'CONFLICT' });
     expect(
-      await saveRubricMarks(
-        form({ offeringId: String(w.offering._id), component: 'project', 'student[]': [], 'mark[]': [] }),
+      await saveEnteredMarks(
+        form({
+          offeringId: String(w.offering._id),
+          component: 'project',
+          'part[]': ['projectReport'],
+          'student[]': [String(w.a._id)],
+          'mark[]': ['9'],
+        }),
       ),
-    ).toMatchObject({ code: 'VALIDATION', message: expect.stringContaining('project reviews') });
+    ).toMatchObject({ code: 'VALIDATION', message: expect.stringContaining('marks have changed') });
     await Offering.updateOne({ _id: w.offering._id }, { $set: { lockedAt: new Date() } });
     expect(await saveReviewMarks(marks(String(first._id), w, [5, 4, 8, 8, 7, 8], [3, 3, 6, 6, 6, 6]))).toMatchObject({
       code: 'LOCKED',

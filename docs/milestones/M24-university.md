@@ -26,6 +26,7 @@
 > - **`batches` (M23) stays on for universities.** Off, it would take away copying lessons between classes and giving a test to a class. There a run is a "class", and "batch" is the yearly intake only.
 > - **Several marking policies (UNI-09),** a collection in place of §5.7's one form. Each has a name, the starting year it counts from (empty: every batch), its programmes (empty: all), the parts of §5.7, the least marks to pass (internal, exam, both together, each a percentage or none), the best of a part's tests where the part says so, the rounding, and the grade scale, a setting of its own today. A batch takes a policy that names its programme before one for all, and then the one with the latest year not after its own.
 > - **Why least marks:** today 40 of 40 internal marks and 0 of 60 in the exam is grade P, a pass. Below one of them the grade is the scale's last, with the reason on the sheet. A component with no exam asks for no exam mark. Policies made from what exists have none, so no old result changes.
+> - **Found in the rule books while Part 2 was built (31 Dec 2026), for the owner to confirm with its mock-ups:** a policy may name single courses, as four of the five books mark an internship, a mini-project or a seminar in a way of its own; and an exam's paper may be marked out of another number than it counts for, as one book's papers of 100 count 50. Whoever is below the least internal marks does not sit the exam, so no mark of it is waited for. Nothing is assumed where the books say nothing: no weights within a part, and the rounding is asked, as one book alone states it.
 > - **No `confirmed`.** Classes are refused while no policy covers their batch. A class keeps its own copy; one button on the policy gives its new version to its unlocked classes and names those it cannot change, in place of **Use the current policy** on each class.
 > - **The survey (§4 J5) starts with nothing chosen,** an exception to `04-UX.md` §3: a ready-made answer gets sent by mistake.
 > - **A tenth export, `gradeSheets` (§8.7):** credits, grades, points and the APAAR id, which the national credit bank asks for. Date of birth, gender and the Aadhaar name are not collected.
@@ -259,22 +260,23 @@ Index `{ workspaceId, offeringId }` unique (a class's survey: Outcomes tab, Over
 
 Indexes: `{ workspaceId, requestedBy, requestedAt: -1 }` (the modal's recent files); `{ key: 1 }` partial on string (`/api/files`; the key begins with the workspace id, so it is unique on the platform); `{ requestedAt: 1 }`, declared outside the plugin's lead, for the daily sweep that reads only workspace ids (02 §7.4).
 
-### 5.7 `settings` groups
+### 5.7 Marking policies, and the `settings` groups
 
-`evaluation` (replaces `lib/schemas/settings.ts:102-187`):
+`markingPolicies` (T6, `lib/schemas/marking.ts`, `lib/models/marking-policy.ts`) takes the place of the settings `evaluation` and `grading`:
 
 ```ts
-Part = { key: /^[a-z][a-zA-Z0-9]{0,23}$/, name: string 1–40, max: 0.5–100 in 0.5 steps,
-         source: 'assessments' | 'entered' | 'attendance' | 'reviews',
-         bands?: { minPct: 1–100, marks: 0–max }[] }   // only with 'attendance', 1–6, both falling
-Component = { parts: Part[] (1–8, keys unique in the policy), externalMax: 0–100 }   // Σ max + externalMax = 100
-Policy = { theory: Component, practice: Component, project: Component,
-           rounding: 'up' | 'nearest' | 'none', confirmed: boolean (false) }
+Part   = { key: /^[a-z][a-zA-Z0-9]{0,23}$/, name: string 1–40, max: 0.5–100 in 0.5 steps,
+           source: 'assessments' | 'entered' | 'attendance' | 'reviews',
+           best: 1–20 | null,                        // only with 'assessments': how many of a student's best count
+           bands: { minPct: 1–100, marks: 0–max }[] }  // only with 'attendance', 1–6: the % falls, the marks never rise
+Kind   = { parts: Part[] (1–8), externalMax: 0–100, paperMax: 1–500 | null,
+           pass: { internal, exam, together: 1–100 % | null } }                  // Σ max + externalMax = 100
+Rules  = { theory: Kind, practice: Kind, project: Kind, rounding: 'up' | 'nearest' | 'none',
+           grades: { scale: { grade, minPct, points }[] (2–12), absentGrade, absentPoints, showSgpa } }
+Policy = { name: string 1–60 (unique), fromYear: year | null, programIds, courseIds, rules: Rules, version, updatedBy }
 ```
 
-Rules: at most one `attendance` part per component; `reviews` only in `project`. Keys are made from the name when a part is added and never change (assessments and entered marks refer to them). Default (no source: a neutral start the university confirms, §19 Q2): theory `internal` "Internal assessment" 40 from assessments + 60; practice `lab` "Lab work" 50 entered + 50; project `project` "Project work" 50 entered + 50; rounding `nearest`; `confirmed: false`.
-
-`grading`: unchanged fields; only the old customer's comment at `lib/schemas/settings.ts:60` goes.
+Rules: a key is unique in the whole policy; it is made from the name when a part is added and never changes, as tests and typed marks are kept under it. A name stands once in its kind; at most one `attendance` part a kind; `reviews` only in `project`. A kind without an exam (`externalMax` 0) has no paper, and asks for a least in all alone. Where a least is asked for, the scale's last grade earns 0 points, being the grade of whoever does not pass. No two policies are for the same classes. A new university starts from 40 + 60, 50 + 50 and 50 + 50 with 35 % in each exam, `nearest`, and the UGC's grades (`FIRST_RULES`, §19 Q2); no policy is made for it, so its first class with credits waits until someone has looked.
 
 `attainment` gains `directPct` (80; 0–100 in steps of 5) and `surveyDays` (14; 1–60). Existing fields unchanged (`:381-422`).
 
@@ -283,9 +285,9 @@ Rules: at most one `attendance` part per component; `reviews` only in `project`.
 ### 5.8 Other changes
 
 - `memberships` (M19): `intakeId` (was `batchId`; `scope.batchIds` keeps institute runs, M23 §19 Q7); `apaarId` String of exactly 12 digits, optional; index `{ workspaceId, apaarId }` unique among the set ones (no two students with one id). It moves with a student to another account (M19 §8.11).
-- `offerings.evaluation`: the `Policy` above (copied at creation, as today). `intakeId` replaces `batchId` in the unique index on runs, which M23 makes partial (M23 §5) and which counts only classes that name an intake, so the release before can still make its own.
-- `internalMarks.parts`: [{ `component` theory·practice·project, `key` String ≤ 24, `marks`, `max`, `count` }] (was keyed by `THEORY_PARTS`, `lib/models/internal-mark.ts:12-21`).
-- `rubricMarks.component`: theory · practice · project (was practice · project, `lib/models/rubric-mark.ts:10`); `criteria` keyed by part key. Collection name stays.
+- `offerings.policy` (T6): `{ policyId, name, version, rules }`, the copy a class with credits is marked by, taken when it is made. Null for a course without credits, and for a class from before its university had a policy: it has no internal marks until it gets one. The old `evaluation` stays beside it until Part 3, for the release before, and is written by nothing. `intakeId` replaces `batchId` in the unique index on runs, which M23 makes partial (M23 §5) and which counts only classes that name an intake, so the release before can still make its own.
+- `internalMarks.parts`: [{ `component` theory·practice·project, `key` String ≤ 24, `marks`, `max`, `count` }], every part of every kind the class has credits in (was theory's four alone; a row without `component` is one of those).
+- `rubricMarks.component`: theory · practice · project (was practice · project, `lib/models/rubric-mark.ts:10`); `criteria` keyed by part key. Collection name stays. `gradeSheets.rows[].below`: the least marks someone did not reach (`component`, `on` internal·exam·together, `least`), which is why the grade is the last one.
 - `assessments.countsToward`: String ≤ 24 or null (was the enum, `lib/models/assessment.ts:150`); must be the key of an `assessments` part of a component the class has.
 - `offerings.elective` (boolean, false; T4): the course is of a basket its students choose from (`scope: 'choice'`). It has one class for the batch, whose students are added by hand.
 - `offerings` indexes (T5): `{ workspaceId, termId, title, _id }` (a term's classes by course code) and the text index `{ workspaceId, title: 'text' }` (their search) in place of `termId_1_status_1` and `title_text`, which looked through every workspace's classes. `memberships` gains `{ workspaceId, candidate, _id: -1 }` (People, newest first, and how many they are).
@@ -408,13 +410,14 @@ Two jobs do what takes long (03 §4.5):
 
 | Name | File | Input | Output · errors | Audit · tags · jobs |
 |---|---|---|---|---|
-| `getMarkingPolicy()` | `lib/data/settings.ts` | — | `{ policy, olderCopies: number }` | — |
-| `saveMarkingPolicy` | `app/(app)/settings/actions.ts` | `SaveMarkingPolicy` = `{ policy: Policy }` (posted as JSON from the editor) | VALIDATION per field path; `evaluation.manage` unscoped | `settings.updated` for `evaluation` in a transaction (as `saveSettings` beside it); its settings tag |
+| `getMarkingPolicies()`, `getMarkingPolicy(policyId)` | `lib/data/marking-policies.ts` | — | name, `fromYear`, the programmes and courses it names, rules, version, who changed it last and when; `evaluation.view` or `evaluation.manage`, whatever the scope | — |
+| `saveMarkingPolicy` | `app/(app)/settings/marking-policy/actions.ts` | `SaveMarkingPolicy`: a box a fact, numbered by its row (`theoryName_0`, `theoryMax_0`, …), which `readRules` turns into `Rules` | VALIDATION at the box that is wrong, among them a source whose module is off; CONFLICT when somebody saved it meanwhile (`version`); `evaluation.manage`, unscoped | `policy.added` or `policy.changed`, in the transaction. `version` goes up with the rules alone |
+| `deleteMarkingPolicy` | same | `{ policyId }` | NOT_FOUND; its classes keep their copy | `policy.removed` |
 | `useCurrentPolicy` | `app/(app)/courses/[offeringId]/marks/actions.ts` | `{ offeringId }` | LOCKED when locked; CONFLICT "An assessment counts toward Mid-term I, which the current policy does not have. Change it first." | `offering.evaluation_refreshed` (as `refreshEvaluation` in `app/(app)/classes/actions.ts`); `queueInternalMarks` |
-| `saveEnteredMarks` (was `SaveRubricMarks`) | same | `{ offeringId, component, 'student[]' ≤ 100, 'mark[]' ≤ 800 }` | VALIDATION "At most 10 marks for Lab work."; LOCKED | `marks.rubric_saved`; `queueInternalMarks` |
+| `saveEnteredMarks` (was `SaveRubricMarks`) | `app/(app)/courses/[offeringId]/marks/actions.ts` | `{ offeringId, component, 'part[]' ≤ 8, 'student[]' ≤ 100, 'mark[]' ≤ 800 }`, one page of the grid | VALIDATION at the box, "Lab work is out of 10.", and for a page that shows other parts or students than the class has now; LOCKED | `marks.rubric_saved`; `queueInternalMarks` |
 | `getMarksSheet`, `getMyMarks`, `getCeReport` | `lib/data/marks.ts` | as today | parts from the class's copy (no `PART_LABEL`, `CRITERION_LABEL`, `lib/format.ts:200-219`) | — |
-| `recomputeInternalMarks` | `lib/data/internal-marks.ts` | `offeringId` | as today on the new domain | job `internalMarks` `ce-<workspaceId>-<offeringId>` |
-| Locks, exam file import, grade sheets, publish | `lib/data/locks.ts`, `lib/data/grade-sheets.ts`, `app/(app)/exams/actions.ts` (moved from `app/(app)/admin/exams/actions.ts`) | today's inputs with `intakeId` | today's errors; `evaluation.manage` in scope | today's entries (`marks.locked`, `marks.unlocked` with reason, `endsem.imported`, `gradesheet.published`, `gradesheet.unpublished` with reason) |
+| `recomputeInternalMarks` | `lib/data/internal-marks.ts` | `offeringId` | as today on the new domain; nothing where the class has no policy | job `internalMarks` `ce-<offeringId>` |
+| Locks, exam file import, grade sheets, publish | `lib/data/locks.ts`, `lib/data/grade-sheets.ts`, `app/(app)/exams/actions.ts` (moved from `app/(app)/admin/exams/actions.ts`) | today's inputs with `intakeId` | today's errors; `evaluation.manage` in scope | today's entries (`marks.locked`, `marks.unlocked` with reason, `endsem.imported`, `gradesheet.published`, `gradesheet.unpublished` with reason), and `endsem.changed` for each student whose exam marks a file replaces |
 | `countsToward` check | `app/(app)/courses/[offeringId]/assessments/actions.ts` | the field becomes a key | VALIDATION "Choose one of this class's parts." | `assessment.counts_toward` |
 
 Project reviews read their criteria from the class's `reviews` parts instead of `RUBRICS.project` (`lib/data/projects.ts:6,10,51,379,393,406`; `app/(app)/courses/[offeringId]/projects/actions.ts:9,13,344-355`).
@@ -495,15 +498,16 @@ No new vendor. Three installed libraries, read in `node_modules/`:
 
 Pure functions in `lib/domain/`, each with the vectors below in its `*.test.ts`. Rounding with `roundHalfUp` (`lib/domain/round.ts`); nothing is rounded before the end of a calculation unless said.
 
-### 10.1 Marking policy — `lib/domain/evaluation.ts`
+### 10.1 Marking policy — `lib/domain/{marking,evaluation,grades}.ts`
 
-- `checkPolicy(policy) → issues[]` (also the Zod `superRefine`): Σ parts + external = 100 per component; band rules; unique keys.
-- `partMarks(max, results)` unchanged (`:65-68`): mean of the percentages × max.
-- `attendanceMarks(pct, bands)`: the first band (highest `minPct` first) that `pct` reaches, else 0; null when no class was held.
-- `computeInternalMarks({ credits, policy, counted: { partKey, counted, maxMarks }[], attendance: { attended, held }, entered: Record<component, Record<partKey, number>> })` → `{ parts, attendancePct, components, complete, internalPct }`; `internalPct = roundHalfUp(100 × total ÷ max, 2)` when complete (as `:147`).
+- `policyFor(policies, { startYear, programId, courseId })`: of those that cover the class, one that names its course before one that names its programme before one for all, and then the one that begins last; null: none covers it. `sameClasses(a, b)`: two that nobody could choose between, which is refused.
+- `MarkingRules` (Zod, `lib/schemas/marking.ts`): §5.7's rules, each mistake at its own box. `KeptRules` is the same without them, as a class made before M24 may have a part of 0 marks.
+- `partMarks(max, results, best)`: the mean of the percentages × max, of the student's `best` ones where the part says so.
+- `attendancePoints(pct, bands)`: the first band (highest `minPct` first) that `pct` reaches, else 0; a part without a class held stays open.
+- `computeInternalMarks({ credits, rules, counted: { part, counted, maxMarks }[], attendance: { attended, held }, entered: Record<component, Record<key, number>>, reviewed: Record<key, number> })` → `{ parts, attendancePct, components, complete, internalPct }`; `internalPct = roundHalfUp(100 × total ÷ max, 2)` when complete.
 - `coursePercentage(credits, marks, rounding)`: credit-weighted mean; `up` = `ceilTo(x, 0)`, `nearest` = `roundHalfUp(x, 0)`, `none` = `roundHalfUp(x, 2)`.
-- `internalMaxima(policy)`, `externalMaxima(policy)` (`lib/domain/grades.ts:14-29`): Σ parts and `externalMax` per component.
-- `convertLegacyPolicy(old) → Policy` for the migration (§13).
+- `internalMaxima`, `externalMaxima` and `paperMaxima` (`lib/domain/grades.ts`): what the parts add up to, what the exam counts for, and what its paper is out of. A mark on another paper is brought to what it counts: 71 of 100 is 42.6 of 60.
+- `gradeSheetRow(course)`: the course on a sheet. Below a least mark the grade is the scale's last, with the reason (`below`). The internal and the exam's marks are compared at two decimals, as they are shown, and both together after the rounding. A kind without an exam waits for no mark of one, and neither does a course whose least internal marks someone did not reach (`barred`).
 
 Vectors:
 
@@ -515,9 +519,14 @@ Vectors:
 | E4 | Credits 3-0-0, theory mark 74.2 | up 75; nearest 74; none 74.2 |
 | E5 | Credits 3-1-0, theory 72.5, practical 81 | (3 × 72.5 + 81) ÷ 4 = 74.625 → up 75, nearest 75, none 74.63 |
 | E6 | Default policy 0-1-0; `lab` not entered | practice null; complete false; internal % null |
-| E7 | Theory parts 35 + external 60 | issue on `theory.externalMax`: "The theory parts and the end-of-course exam add up to 95; they must add up to 100." |
+| E7 | Theory parts 35 + external 60 | issue on `theory.externalMax`: "The theory parts and the exam add up to 95; they must add up to 100." |
 | E8 | Attendance part max 5 with a band giving 6 | issue: "At most 5, the marks of this part." |
 | E9 | `convertLegacyPolicy` of the old default | theory parts `midTerm1` 15, `midTerm2` 15, `assignment` 5 (assessments), `attendance` 5 with bands 90→5, 85→4, 80→3, 75→2, external 60; practice six `entered` parts 5, 10, 10, 10, 5, 10, external 50; project six `reviews` parts 5, 5, 10, 10, 10, 10, external 50 (10 + 20 + 20); rounding `up`; confirmed true |
+| E10 | A rule book of 40 + 60, 35 % in the exam and 40 % in all, marks not rounded | 32 + 5 + 20: 57 % and still U, as 20 of 60 is under 21; 39.5 % fails and 69.5 % stays a B+ |
+| E11 | One with attendance in theory and laboratory (96 → 5 … 75 → 1), 40 % in the exam, `nearest` | 36 classes of 48 give a mark, 35 none, and the course fails by it at 39 % |
+| E12 | One whose laboratories have no exam and pass at 50 % | 49.5 of 100 is F though D starts at 40; the sheet is whole without an exam mark |
+| E13 | One of 50 + 50 with the best two of three tests, papers of 100, and 40 % internal to sit the exam | 18, 21, 20 of 25 count 20.5; 19.5 of 50 internal: the last grade, and no exam mark is asked for |
+| E14 | One whose percentages always go up | 39.33 passes as 40; 34.5 % in the exam does not go up to 35 |
 
 ### 10.2 Attendance — `lib/domain/attendance.ts`
 
@@ -639,7 +648,7 @@ No redirects from `/admin/*`: those pages served only the staff of workspaces ma
 | T4 | The term's classes, their teachers, opening, closing and taking away, and who comes later | `lib/domain/{classes,setup}.ts` (+ tests), `lib/data/{classes,offerings}.ts`, `worker/jobs/classes.ts`, `app/(app)/classes/actions.ts` (moved from `app/(app)/admin/offerings/`), `app/(app)/people/actions.ts`, `lib/queue.ts`, `lib/schemas/{jobs,structure,store}.ts`, `scripts/migrate-m24.ts` | §10.8; a job stopped halfway and run again seats nobody twice; a late student, a change of section, a class that keeps its student | M24(classes) |
 | T5 | Mock-ups for the owner, then S1 to S6, S12, S18, S19 | `app/(app)/structure/**`, `app/(app)/classes/**`, `app/(app)/people/**`, Settings, Home, `components/{rows-input,file-drop,class-run,setup-line}.tsx`; the actions and schemas of T2 to T4 from lines to rows; `app/(app)/admin/{page.tsx,departments,programs,terms,offerings}` deleted | built as drawn (approved 30 Dec 2026, D39); UX check passes; journeys J1 and J8 | M24(ui-setup) |
 | **Part 2** | **Marks by its own rules** (UNI-02, UNI-09) | | | |
-| T6 | Marking policies and their arithmetic | `lib/models/marking-policy.ts`, `lib/domain/{evaluation,grades}.ts` (+ tests), `lib/schemas/marking.ts`, `lib/data/marking-policies.ts` | §10.1 with the five rule books as vectors; two policies in one term | M24(policy) |
+| T6 | Marking policies and their arithmetic | `lib/models/marking-policy.ts`, `lib/domain/{marking,evaluation,grades}.ts` (+ tests), `lib/schemas/marking.ts`, `lib/data/marking-policies.ts`, `app/(app)/settings/marking-policy/actions.ts` | §10.1 with the five rule books as vectors; two policies in one term | M24(marks), with the first half of T8: the arithmetic and what is marked by it are one change |
 | T7 | What exists moves over | `scripts/migrate-m24.ts` and its test | every mark equal; one changed mark stops it | M24(migrate) |
 | T8 | Marks, locks, the exam section and grade sheets on the policy; a Dean and a Head of department see their part | `lib/data/{internal-marks,marks,locks,exams,grade-sheets,projects}.ts`, marks, assessments, projects and exams actions, `lib/format.ts` | integration tests of §15; `PART_LABEL`, `CRITERION_LABEL`, `RUBRICS` gone | M24(marks) |
 | T9 | Mock-ups for the owner, then S7 to S10 and S13 | the policy editor, the Marks tab, `app/(app)/exams/**`; `app/(app)/admin/exams` deleted | built as drawn; UX check passes; journeys J2, J3 and J6 | M24(ui-marks) |
@@ -651,7 +660,7 @@ No redirects from `/admin/*`: those pages served only the staff of workspaces ma
 
 **T1.** The rename is one commit with no other change of behaviour, following M23 §19 Q7 (`Intake`, collection `intakes`, `intakeId`). The screen word stays "Batch" in a University workspace (01 §6.4).
 
-**T6, T8.** The student app reads `/api/mobile/v1/courses/<id>/marks`. Its fields stay (`components`, `parts[].label`, `max`, `marks`, `assessments`, `attendance`, `internalPct`, `complete`, `trend`, `points`); `parts[].key` becomes free text, and `rubrics` folds into `parts` with their component (§19 Q21). The change is recorded for the app's team in `PROGRESS.md`.
+**T6, T8.** The student app reads `/api/mobile/v1/courses/<id>/marks`. Its fields stay (`components`, `parts[].label`, `max`, `marks`, `assessments`, `attendance`, `internalPct`, `complete`, `trend`, `points`); `parts[].key` becomes free text; `parts` holds theory's, and `rubrics` those of practical and project (§19 Q21). The change is recorded for the app's team in `PROGRESS.md`.
 
 **T7.** The comparison is the guard of law 7: a workspace whose marks would change is not moved, the deploy stops, and the log names the class.
 
@@ -665,13 +674,14 @@ No redirects from `/admin/*`: those pages served only the staff of workspaces ma
 
 ## 15. Tests
 
-**Unit (Vitest):** §10's vectors E1–E9, attendance, A1–A7, `nextCode`, `removable`, setup functions, APAAR, export rows and file names; `lib/schemas/settings.test.ts`: the default policy parses, E7 and E8 fail with their messages, `directPct` steps of 5; `lib/schemas/outcomes.test.ts`: `OUTCOME_CODE` accepts PO1, PO15, PSO5 and refuses PO0, PO16, PSO6.
+**Unit (Vitest):** §10's vectors E1–E14, attendance, A1–A7, `nextCode`, `removable`, setup functions, APAAR, export rows and file names; `lib/schemas/marking.test.ts`: what a new university starts from is right, E7 and E8 fail with their messages at their box; `lib/schemas/settings.test.ts`: `directPct` steps of 5; `lib/schemas/outcomes.test.ts`: `OUTCOME_CODE` accepts PO1, PO15, PSO5 and refuses PO0, PO16, PSO6.
 
 **Integration (`tests/integration/`), each with the access cases of 03 §7.3:**
 
 - `structure-setup.test.ts`: each step's rows are added, and saved twice add nothing twice; a wrong box saves nothing, and every one is named; the names, codes and semesters that are worked out; one course and one basket changed at a time; a department-scoped `structure.manage` holder reads and changes their own programmes, finds none of another department's (404; a wrong box in a row) and gets FORBIDDEN on schools, departments and terms; a school-scoped one keeps its departments; one audit entry a save, `structure.added`.
 - `classes.test.ts`: what a term would get, by semester; one class a section, one for the whole batch, an elective without students; a class made by hand meanwhile, two workers at once, a run stopped halfway, a class too full, one run a term at a time, a queue that refuses; a Head of department makes, staffs and opens only their department's, a Dean reads; a term of the same days, a term that is over; a late student, a change of section, a class that keeps its student, one dropped, one added by hand, one suspended and back, one removed and back; the teachers chosen for several classes, with someone who no longer teaches; opening, closing and taking away. From Part 2 (T6): refused while no policy covers a batch, allowed without `evaluation`.
-- `marking-policy.test.ts`: save is `evaluation.manage` only, audited in one transaction; a new class copies it; an old class keeps its copy until **Use the current policy**; entered marks above a part's max fail; locked → LOCKED; `countsToward` must be a part key.
+- `marking-policies.test.ts`: saved by `evaluation.manage` over the whole university alone, audited in one transaction, refused at the box that is wrong; a new class copies the one for its batch, programme or course, two of them in one term; no class while none counts for its batch.
+- `internal-marks.test.ts`, `exams.test.ts`: a typed mark above its part's marks fails at its box; locked → LOCKED; `countsToward` must be a part of the class; a paper of 100, a class without an exam, whoever is below the least internal marks, marks a second file replaces, a class without a policy.
 - `outcomes.test.ts`: add up to 15 POs and 5 PSOs, remove only the last; course map columns are the union of codes; attainment ignores missing codes with a warning; AI suggestion and plan e-mail read programme outcomes.
 - `survey.test.ts`: only teachers open; only enrolled learners answer, once; CLOSED after the date; means hidden below 5; delayed close queues attainment; a changed date leaves the old job harmless.
 - `exports.test.ts`: each kind with each format; permission rechecked by the job and by `/api/files`; a Dean's export of another school's batch is FORBIDDEN; the APAAR column only for unscoped `members.manage`; > 100,000 rows fails with the message; the exam file writes `SyncRun`, `lastPushedAt`, `ce.exported`; the sweep deletes objects and records after 7 days.
@@ -689,7 +699,7 @@ No redirects from `/admin/*`: those pages served only the staff of workspaces ma
 - **AC-M24-02** Saving the same rows twice adds nothing twice and changes nothing; one wrong box saves nothing, and every wrong box is marked, with what to do under its row.
 - **AC-M24-03** `git grep -nE "OUTCOME_CODES|DEFAULT_OUTCOME_TITLES|COURSE_TYPES|PART_LABEL|CRITERION_LABEL|Examination Policy"` finds nothing in `lib`, `app`, `components`, `worker`, `scripts`.
 - **AC-M24-04** A new programme with `outcomes` on has PO1–PO11 with the §10.4 statements; one with "No outcomes" has none; a sixteenth PO and a sixth PSO are refused.
-- **AC-M24-05** Vectors E1–E9 and A1–A7 pass (`npm run check`).
+- **AC-M24-05** Vectors E1–E14 and A1–A7 pass (`npm run check`).
 - **AC-M24-06** The migration of a workspace in the old shape leaves every internal mark, internal %, grade sheet and attainment value equal (T7 test); a doctored difference stops it.
 - **AC-M24-07** A changed marking policy affects new classes only, until **Use the current policy** on a class; that change is audited.
 - **AC-M24-08** Locked marks cannot be entered or recomputed; unlocking needs a reason of 10 characters or more and writes `marks.unlocked`.
@@ -734,7 +744,7 @@ No redirects from `/admin/*`: those pages served only the staff of workspaces ma
 | A scope mistake shows another department's marks | Scope in every query; two-department integration cases; isolation suite |
 | Survey means reveal a person in a small class | Means hidden below 5 answers |
 | "Batch" means two things on a University screen with M23's `batches` module on | §19 Q1 |
-| The default marking policy is used without a look | Classes are refused until it is confirmed (with `evaluation` on) |
+| The marks a new university starts from are used without a look | It has no policy until someone saves one, and no class with credits before that (with `evaluation` on) |
 | The editor or map modal does not fit a laptop | 20-column cap (§5.2); a part per row; the UX check fails the build if a modal scrolls |
 | APAAR format changes or gains a check digit | Validation in one pure function; §19 Q8 |
 | The student app reads `rubrics` from the marks route and breaks | Fields kept where possible; the change recorded for the app (T8, §19 Q21) |
@@ -768,5 +778,7 @@ Settled with the plan of 30 Dec 2026 (D38), unless the row says otherwise.
 | Q21 | Does the student app read `rubrics` or fixed part keys from the marks route? | @dev, open: the app's code is not in this repository. The fields stay for one release (T8) |
 | Q22 | The roll number as the ID a student signs in with | Yes |
 | Q23 | A student without an e-mail who was removed and is added again: offer their old record by the roll number? | Open, for the owner. Until then they start anew: a college may give a number again, so it is never taken by itself |
+| Q24 | What a term's SGPA counts. The rule books differ: every course, with 0 points for one that is failed or missed (two books); those alone that the student sat (two); no SGPA until every course is passed (one) | Open, for the owner, with the mock-ups of Part 2. Every course, as until now and as the UGC's formula has it, until a university asks for another |
+| Q25 | May a policy name single courses, and may an exam's paper be marked out of another number than it counts for? | Open, for the owner, with the mock-ups of Part 2. Built, as the rule books need both |
 
-Open, and not in the way: Q23, and what a university that sells nothing here pays (Q-P5, `PROGRESS.md` §3).
+Open, and not in the way: Q23 to Q25, and what a university that sells nothing here pays (Q-P5, `PROGRESS.md` §3).

@@ -24,14 +24,12 @@ async function readStored(workspaceId: string, key: SettingsKey): Promise<unknow
 const PARSE: { [K in SettingsKey]: (stored: unknown) => SettingsValue<K> } = {
   lessons: (stored) => SETTINGS.lessons.schema.parse(stored ?? {}),
   video: (stored) => SETTINGS.video.schema.parse(stored ?? {}),
-  evaluation: (stored) => SETTINGS.evaluation.schema.parse(stored ?? {}),
   attendance: (stored) => SETTINGS.attendance.schema.parse(stored ?? {}),
   attendanceRule: (stored) => SETTINGS.attendanceRule.schema.parse(stored ?? {}),
   codeRunner: (stored) => SETTINGS.codeRunner.schema.parse(stored ?? {}),
   proctoring: (stored) => SETTINGS.proctoring.schema.parse(stored ?? {}),
   ceTrend: (stored) => SETTINGS.ceTrend.schema.parse(stored ?? {}),
   projects: (stored) => SETTINGS.projects.schema.parse(stored ?? {}),
-  grading: (stored) => SETTINGS.grading.schema.parse(stored ?? {}),
   attainment: (stored) => SETTINGS.attainment.schema.parse(stored ?? {}),
   engagement: (stored) => SETTINGS.engagement.schema.parse(stored ?? {}),
 };

@@ -400,6 +400,7 @@ describe('checkEndSemRow', () => {
     code: 'DEMO1001',
     credits: { theory: 2, practice: 0, project: 1 },
     maxima: { theory: 60, practice: 50, project: 50 },
+    barred: false,
   };
   const row = (
     theory: EndSemRow['theory'],
@@ -427,10 +428,31 @@ describe('checkEndSemRow', () => {
 
   it.each([
     [row(64, null, 40), 'theoryexternal 64 is more than 60.'],
-    [row(51, 40, 40), 'practiceexternal has a mark, but DEMO1001 has no practice.'],
+    [row(51, 40, 40), 'practiceexternal has a mark, but DEMO1001 has no practical part.'],
     [row(null, null, 40), 'theoryexternal is empty: give the mark, or AB.'],
   ])('refuses %o', (input, message) => {
     expect(checkEndSemRow(input, course)).toEqual({ ok: false, message });
+  });
+
+  it('takes nothing for a component without an exam', () => {
+    const noExam = { ...course, maxima: { ...course.maxima, project: 0 } };
+    expect(checkEndSemRow(row(51, null, null), noExam)).toMatchObject({
+      ok: true,
+      externals: [{ component: 'theory' }],
+    });
+    expect(checkEndSemRow(row(51, null, 40), noExam)).toEqual({
+      ok: false,
+      message: 'projectexternal has a mark, but DEMO1001 has no project exam.',
+    });
+  });
+
+  it('may leave whoever may not sit the exam blank, and still checks what is given', () => {
+    const kept = { ...course, barred: true };
+    expect(checkEndSemRow(row(null, null, null), kept)).toEqual({ ok: true, externals: [] });
+    expect(checkEndSemRow(row(64, null, null), kept)).toEqual({
+      ok: false,
+      message: 'theoryexternal 64 is more than 60.',
+    });
   });
 });
 

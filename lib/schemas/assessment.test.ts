@@ -300,11 +300,13 @@ describe('counts toward (M06, Q-41)', () => {
     opensAt: '2026-10-30T10:00',
     closesAt: '2026-10-30T11:00',
   };
-  it('takes a theory part or none, and is left out when the form has no such field', () => {
+  it('takes the key of a part, or none, and is left out when the form has no such field', () => {
     expect(CreateAssessment.parse({ ...create, countsToward: 'midTerm1' })).toMatchObject({ countsToward: 'midTerm1' });
     expect(CreateAssessment.parse({ ...create, countsToward: 'none' })).toMatchObject({ countsToward: 'none' });
     expect(CreateAssessment.parse(create).countsToward).toBeUndefined();
-    expect(CreateAssessment.safeParse({ ...create, countsToward: 'attendance' }).success).toBe(false);
+    for (const countsToward of ['mid.term', '$set', 'constructor', 'Mid term']) {
+      expect(CreateAssessment.safeParse({ ...create, countsToward }).success).toBe(false);
+    }
   });
 });
 

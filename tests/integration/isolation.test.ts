@@ -41,6 +41,7 @@ import * as lessonQuestions from '@/lib/data/lesson-questions';
 import * as listings from '@/lib/data/listings';
 import * as live from '@/lib/data/live';
 import * as locks from '@/lib/data/locks';
+import * as markingPolicies from '@/lib/data/marking-policies';
 import * as marks from '@/lib/data/marks';
 import * as meetings from '@/lib/data/meetings';
 import * as members from '@/lib/data/members';
@@ -97,6 +98,7 @@ import { Enrollment } from '@/lib/models/enrollment';
 import { Lesson } from '@/lib/models/lesson';
 import { Listing } from '@/lib/models/listing';
 import { LiveSession } from '@/lib/models/live-session';
+import { MarkingPolicy } from '@/lib/models/marking-policy';
 import { Membership } from '@/lib/models/membership';
 import { Notification } from '@/lib/models/notification';
 import { Order } from '@/lib/models/order';
@@ -105,6 +107,7 @@ import { Payout } from '@/lib/models/payout';
 import { PayoutAccount } from '@/lib/models/payout-account';
 import { Review } from '@/lib/models/review';
 import { Role } from '@/lib/models/role';
+import { RubricMark } from '@/lib/models/rubric-mark';
 import { School } from '@/lib/models/school';
 import { Submission } from '@/lib/models/submission';
 import { SyncRun } from '@/lib/models/sync-run';
@@ -117,6 +120,7 @@ import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { mailQueue } from '@/lib/queue';
 import { CorrectItem } from '@/lib/schemas/assessment';
+import { FIRST_RULES } from '@/lib/schemas/marking';
 import { MODULE_KEYS } from '@/lib/schemas/modules';
 import type { PresetKey } from '@/lib/schemas/permissions';
 import { setFallbackWorkspace, withWorkspace } from '@/lib/tenancy';
@@ -197,7 +201,6 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       academicYear: '2026-27',
       startsOn: new Date('2026-07-01'),
       endsOn: new Date('2027-06-30'),
-      status: 'current',
     });
     const course = await makeCourse({ code: 'CS101', title: 'Programming' });
     // M24: the programme lists the course, and whoever teaches it is of the programme's department.
@@ -213,6 +216,15 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       title: 'CS101 · Programming · A',
     });
     const enrolment = await enroll(offering._id, student._id);
+    // M24: the rules it marks by, and a mark someone typed for the student.
+    const policy = await MarkingPolicy.create({ name: 'Same rules', rules: FIRST_RULES, updatedBy: owner._id });
+    await RubricMark.create({
+      offeringId: offering._id,
+      studentId: student._id,
+      component: 'practice',
+      criteria: { lab: 41 },
+      updatedBy: teacher._id,
+    });
     // M24: a class nobody teaches yet, the run that made it, with one it could not make, and a student who kept a class.
     const place = { programId: program._id, intakeId: intake._id, departmentId: department._id };
     const draft = await makeOffering({
@@ -457,6 +469,7 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       term,
       course,
       offering,
+      policy,
       draft,
       seatRun,
       enrolment,
@@ -509,6 +522,10 @@ const TABLE: Record<string, Entry> = {
     skip: 'publishes an assessment its caller has read in scope and checked (quiz-steps.test.ts, assessments.test.ts)',
   },
   'assessments.teacherItemOf': { skip: pure },
+  'assessments.listTestParts': {
+    a: (c) => assessments.listTestParts(id(c.A.offering)),
+    b: (c) => assessments.listTestParts(id(c.B.offering)),
+  },
   'assessments.getBuilder': {
     a: (c) => assessments.getBuilder(id(c.A.assessment)),
     b: (c) => assessments.getBuilder(id(c.B.assessment)),
@@ -744,10 +761,17 @@ const TABLE: Record<string, Entry> = {
   'integrations.getGithub': { a: () => integrations.getGithub() },
   'integrations.listExamRuns': { a: () => integrations.listExamRuns() },
   'integrations.listFailedJobs': { a: () => integrations.listFailedJobs() },
-  'internal-marks.policyOf': { a: () => internalMarks.policyOf(undefined) },
   'internal-marks.classesOf': {
     a: (c) => internalMarks.classesOf(id(c.A.offering)),
     b: (c) => internalMarks.classesOf(id(c.B.offering)),
+  },
+  'internal-marks.givenMarks': {
+    a: (c) => internalMarks.givenMarks(id(c.A.offering)),
+    b: (c) => internalMarks.givenMarks(id(c.B.offering)),
+  },
+  'internal-marks.behindMarks': {
+    a: (c) => internalMarks.behindMarks(c.A.offering._id),
+    b: (c) => internalMarks.behindMarks(c.B.offering._id),
   },
   'internal-marks.gradedAttempts': {
     skip: 'a step of recomputeInternalMarks, given the assessments it read in scope (internal-marks.test.ts)',
@@ -794,8 +818,8 @@ const TABLE: Record<string, Entry> = {
     b: (c) => locks.incompleteStudents(id(c.B.offering), 10),
   },
   'locks.incompleteByOffering': {
-    a: (c) => locks.incompleteByOffering([c.A.offering._id], 10),
-    b: (c) => locks.incompleteByOffering([c.B.offering._id], 10),
+    a: (c) => locks.incompleteByOffering([c.A.offering], 10),
+    b: (c) => locks.incompleteByOffering([c.B.offering], 10),
   },
   'locks.lockOffering': { b: (c) => locks.lockOffering(id(c.B.offering), id(c.shared), new Date()) },
   'locks.lockForRun': { skip: 'a job: locks in its payload’s workspace (exams.test.ts)' },
@@ -803,9 +827,10 @@ const TABLE: Record<string, Entry> = {
     a: (c) => marks.getMarksSheet(id(c.A.offering), {}, 1),
     b: (c) => marks.getMarksSheet(id(c.B.offering), {}, 1),
   },
-  'marks.getRubricSheet': {
-    a: (c) => marks.getRubricSheet(id(c.A.offering), 'practice', undefined, 1),
-    b: (c) => marks.getRubricSheet(id(c.B.offering), 'practice', undefined, 1),
+  'marking-policies.getMarkingPolicies': { a: () => markingPolicies.getMarkingPolicies() },
+  'marking-policies.getMarkingPolicy': {
+    a: (c) => markingPolicies.getMarkingPolicy(id(c.A.policy)),
+    b: (c) => markingPolicies.getMarkingPolicy(id(c.B.policy)),
   },
   'marks.getMyMarks': {
     a: (c) => marks.getMyMarks(id(c.A.offering)),
@@ -943,7 +968,8 @@ const TABLE: Record<string, Entry> = {
     a: (c) => classes.studentsOf(c.A.intake._id, null),
     b: (c) => classes.studentsOf(c.B.intake._id, null),
   },
-  'classes.policyNow': { a: () => classes.policyNow() },
+  'classes.policiesNow': { a: () => classes.policiesNow() },
+  'classes.noPolicy': { skip: pure },
   'classes.makeClass': { skip: 'writes a class of records its caller has read in scope (classes.test.ts)' },
   'classes.removeClass': { b: (c) => classes.removeClass(id(c.B.draft), id(c.shared)) },
   'checkout.pageOnSale': { a: () => checkout.pageOnSale('same-page') },
@@ -1353,8 +1379,8 @@ const TABLE: Record<string, Entry> = {
   },
   'roles.listRoles': { a: () => roles.listRoles() },
   'roles.getRole': { a: (c) => roles.getRole(id(c.A.custom)), b: (c) => roles.getRole(id(c.B.custom)) },
-  'settings.getSettings': { a: () => settings.getSettings('evaluation') },
-  'settings.getSettingsPage': { a: () => settings.getSettingsPage('evaluation') },
+  'settings.getSettings': { a: () => settings.getSettings('attainment') },
+  'settings.getSettingsPage': { a: () => settings.getSettingsPage('attainment') },
   'sittings.readPack': { skip: 'reads a file of the bucket named by its workspace, for a test read in scope' },
   'sittings.giveTicket': { skip: 'signs for a test and a person its caller has checked (sittings.test.ts)' },
   'sittings.begunAtEdge': { b: (c) => sittings.begunAtEdge([c.B.assessment._id], String(c.B.assessment._id), true) },
@@ -1539,6 +1565,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   listings,
   live,
   locks,
+  'marking-policies': markingPolicies,
   marks,
   meetings,
   members,

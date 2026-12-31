@@ -3,7 +3,9 @@ import { writeAudit } from '@/lib/audit';
 import { getViewer, inViewerWorkspace, type Viewer } from '@/lib/auth/session';
 import { asPerson } from '@/lib/data/members';
 import { db } from '@/lib/db';
+import { creditTotal } from '@/lib/domain/catalog';
 import { buildInternalMarksCsv, type InternalMarksRow } from '@/lib/domain/csv';
+import { examCredits, markingOf } from '@/lib/domain/marking';
 import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -17,7 +19,7 @@ import { IntakeTerm, EXAM_LIMITS } from '@/lib/schemas/exams';
 const text = (status: number, body: string) =>
   new Response(body, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 
-// M08 T4 (CE-11): the internal marks of a batch's locked credit courses this term, one row per active
+// M08 T4 (CE-11): the internal marks of a batch's locked credit courses this term that have an exam, one row per active
 // enrolment, for the exam section to fill in. A generated download cannot be a Server Action, so this is the one
 // route handler a page calls. The run, the courses' `lastPushedAt` and the audit entry are written together.
 export async function GET(request: Request): Promise<Response> {
@@ -36,11 +38,14 @@ async function exportMarks(request: Request, viewer: Viewer): Promise<Response> 
     Intake.findById(intakeId, { name: 1 }).lean(),
   ]);
   if (!term || !intake) return new Response(null, { status: 404 });
-  const offerings = await Offering.find(
+  const locked = await Offering.find(
     { intakeId, termId, category: 'ugc', lockedAt: { $ne: null } },
-    { courseId: 1 },
+    { courseId: 1, credits: 1, policy: 1 },
   ).lean();
-  if (offerings.length === 0) return text(400, 'No course of this batch is locked yet. Lock the courses first.');
+  if (locked.length === 0) return text(400, 'No course of this batch is locked yet. Lock the courses first.');
+  // One without an exam has nothing to ask the exam section for.
+  const offerings = locked.filter((o) => creditTotal(examCredits(o.credits, markingOf(o))) > 0);
+  if (offerings.length === 0) return text(400, 'None of the locked courses has an exam, so there is nothing to send.');
   const enrolments = await Enrollment.find(
     { offeringId: { $in: offerings.map((o) => o._id) }, status: 'active' },
     { offeringId: 1, studentId: 1 },

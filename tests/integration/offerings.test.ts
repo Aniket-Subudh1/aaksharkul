@@ -1,12 +1,6 @@
 import type { Types } from 'mongoose';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  createOfferings,
-  deleteOffering,
-  refreshEvaluation,
-  setOfferingStatus,
-  updateOfferingFaculty,
-} from '@/app/(app)/classes/actions';
+import { createOfferings, deleteOffering, setOfferingStatus, updateOfferingFaculty } from '@/app/(app)/classes/actions';
 import { saveModule } from '@/app/(app)/courses/[offeringId]/content/actions';
 import { publishResults } from '@/app/(app)/courses/[offeringId]/assessments/actions';
 import {
@@ -37,13 +31,14 @@ import { Department } from '@/lib/models/department';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Membership } from '@/lib/models/membership';
 import { InternalMark } from '@/lib/models/internal-mark';
+import { MarkingPolicy } from '@/lib/models/marking-policy';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
 import { Role } from '@/lib/models/role';
 import { RubricMark } from '@/lib/models/rubric-mark';
 import { Setting } from '@/lib/models/setting';
 import { Term } from '@/lib/models/term';
-import { SETTINGS } from '@/lib/schemas/settings';
+import { FIRST_RULES } from '@/lib/schemas/marking';
 import { MAX_ENROLLMENTS, type ClassState, type OFFERING_STATUSES } from '@/lib/schemas/structure';
 import { withWorkspace } from '@/lib/tenancy';
 import {
@@ -109,7 +104,6 @@ async function setup(opts: { credits?: Credits; listed?: boolean; withDepartment
     academicYear: '2026-27',
     startsOn: new Date(),
     endsOn: new Date(),
-    status: 'current',
   });
   const course = await makeCourse({
     credits: opts.credits ?? { theory: 3, practice: 0, project: 0 },
@@ -156,7 +150,7 @@ describe('createOfferings (AC-M01b-06)', () => {
     expect(await createOfferings(s.fields())).toMatchObject({ ok: false, code: 'FORBIDDEN' });
   });
 
-  it('creates one offering per section with its students, copying the credits and the evaluation policy', async () => {
+  it('creates one offering per section with its students, copying the credits and the marking policy', async () => {
     await asAdmin();
     const s = await setup();
     const [a1, a2, suspended, b1] = await Promise.all([
@@ -183,7 +177,7 @@ describe('createOfferings (AC-M01b-06)', () => {
         departmentId: s.department._id,
         category: 'ugc',
         credits: { theory: 3, practice: 0, project: 0 },
-        evaluation: SETTINGS.evaluation.schema.parse({}),
+        policy: { name: 'Rules for all', version: 1, rules: FIRST_RULES },
         projectMode: null,
         status: 'draft',
       });
@@ -210,13 +204,15 @@ describe('createOfferings (AC-M01b-06)', () => {
     await asAdmin();
     const s = await setup();
     expect(await createOfferings(s.fields())).toMatchObject({ ok: true });
-    const policy = { ...SETTINGS.evaluation.schema.parse({}), theoryMidTerm1: 10, theoryEndSem: 65 };
-    await Setting.updateOne({ key: 'evaluation' }, { $set: { value: policy, updatedBy: newId() } }, { upsert: true });
+    const rules = structuredClone(FIRST_RULES);
+    rules.theory = { ...rules.theory, parts: [{ ...rules.theory.parts[0], max: 35 }], externalMax: 65 };
+    const forAll = { name: 'Rules for all' };
+    await MarkingPolicy.updateOne(forAll, { $set: { rules, version: 2 } });
     expect(await createOfferings(s.fields({ 'sections[]': ['B'] }))).toMatchObject({ ok: true });
+    await MarkingPolicy.updateOne(forAll, { $set: { rules: FIRST_RULES, version: 1 } });
     const [first, second] = await Offering.find({ courseId: s.course._id }).sort({ section: 1 }).lean();
-    expect(first.evaluation).toMatchObject({ theoryMidTerm1: 15, theoryEndSem: 60 });
-    expect(second.evaluation).toMatchObject({ theoryMidTerm1: 10, theoryEndSem: 65 });
-    await Setting.deleteOne({ key: 'evaluation' });
+    expect(first.policy).toMatchObject({ version: 1, rules: FIRST_RULES });
+    expect(second.policy).toMatchObject({ version: 2, rules });
   });
 
   it('offers to the whole batch, and refuses a section already offered without writing anything', async () => {
@@ -263,13 +259,13 @@ describe('createOfferings (AC-M01b-06)', () => {
     expect((await Offering.findOne({ courseId: theory.course._id }).lean())?.projectMode).toBeNull();
   });
 
-  it('makes a 0-0-0 course a non-credit offering with no evaluation policy (AC-M01b-07)', async () => {
+  it('makes a 0-0-0 course a non-credit offering with no marking policy (AC-M01b-07)', async () => {
     await asAdmin();
     const s = await setup({ credits: { theory: 0, practice: 0, project: 0 } });
     expect(await createOfferings(s.fields())).toMatchObject({ ok: true });
     expect(await Offering.findOne({ courseId: s.course._id }).lean()).toMatchObject({
       category: 'skill',
-      evaluation: null,
+      policy: null,
     });
   });
 
@@ -1044,58 +1040,7 @@ describe('getOfferingFacts', () => {
       elective: true,
       planPublished: true,
       runs: true,
-      refreshable: true,
     });
-  });
-
-  it('offers today’s marking policy for a class with credits that is not locked, to whoever keeps the policy', async () => {
-    const departmentId = newId();
-    const plain = await makeOffering({ departmentId });
-    const locked = await makeOffering({ departmentId, lockedAt: new Date() });
-    const skill = await makeOffering({ departmentId, category: 'skill' });
-    const facts = async ({ _id }: { _id: Types.ObjectId }) => getOfferingFacts(String(_id));
-    await asAdmin();
-    expect(await facts(plain)).toMatchObject({ refreshable: true });
-    expect(await facts(locked)).toMatchObject({ refreshable: false });
-    expect(await facts(skill)).toMatchObject({ refreshable: false });
-    expect(await refreshEvaluation(form({ offeringId: String(skill._id) }))).toMatchObject({
-      ok: false,
-      message: 'A course without credits has no marking policy.',
-    });
-    // A head of department runs it and does not keep the policy; a dean only looks at it.
-    await signInAs(await makeUser({ presets: ['hod'], departmentId }));
-    expect(await facts(plain)).toMatchObject({ runs: true, refreshable: false });
-    await signInAs(await makeUser({ presets: ['dean'] }));
-    expect(await facts(plain)).toMatchObject({ runs: false, refreshable: false });
-  });
-
-  it('is given today’s marking policy by whoever keeps the policy of its department, and no other class is', async () => {
-    const departmentId = newId();
-    const role = await Role.create({
-      name: 'Keeps the policy',
-      description: 'x',
-      permissions: ['evaluation.manage'],
-      createdBy: newId(),
-    });
-    const keeper = await makeUser({ presets: ['hod'], departmentId });
-    await Membership.updateOne({ userId: keeper._id }, { $push: { roleIds: role._id } });
-    const now = SETTINGS.evaluation.schema.parse({});
-    const evaluation = { ...now, theoryMidTerm1: 10, theoryEndSem: 65 };
-    const [theirs, other] = [await makeOffering({ departmentId, evaluation }), await makeOffering({ evaluation })];
-    await signInAs(keeper);
-    expect(await getOfferingFacts(idOf(theirs))).toMatchObject({ refreshable: true });
-    expect(await refreshEvaluation(form({ offeringId: idOf(theirs) }))).toEqual(
-      said('This class has today’s marking policy now.'),
-    );
-    expect(await refreshEvaluation(form({ offeringId: idOf(other) }))).toEqual({
-      ok: false,
-      code: 'NOT_FOUND',
-      message: 'Class not found.',
-    });
-    const policyOf = async ({ _id }: { _id: Types.ObjectId }) => (await Offering.findById(_id).lean())?.evaluation;
-    expect(await Promise.all([theirs, other].map(policyOf))).toEqual([now, evaluation]);
-    const entries = await AuditLog.find({ action: 'offering.evaluation_refreshed', actorId: keeper._id }).lean();
-    expect(entries).toMatchObject([{ entityId: theirs._id, before: evaluation, after: now }]);
   });
 
   it('has nothing of another workspace’s class, nor of one that is not here', async () => {

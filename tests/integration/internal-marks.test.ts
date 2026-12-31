@@ -2,11 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { QueueEvents } from 'bullmq';
 import { Redis } from 'ioredis';
 import type { Types } from 'mongoose';
-import { refreshEvaluation } from '@/app/(app)/classes/actions';
 import { updateAssessmentSettings } from '@/app/(app)/courses/[offeringId]/assessments/actions';
-import { requestRecompute, saveRubricMarks } from '@/app/(app)/courses/[offeringId]/marks/actions';
+import { requestRecompute, saveEnteredMarks } from '@/app/(app)/courses/[offeringId]/marks/actions';
 import { recomputeInternalMarks } from '@/lib/data/internal-marks';
-import { getCeReport, getMarksSheet, getMyMarks, getRubricSheet } from '@/lib/data/marks';
+import { getCeReport, getMarksSheet, getMyMarks } from '@/lib/data/marks';
 import { releaseResults } from '@/lib/data/results';
 import { db } from '@/lib/db';
 import { roundHalfUp } from '@/lib/domain/round';
@@ -22,13 +21,11 @@ import { Setting } from '@/lib/models/setting';
 import { Submission } from '@/lib/models/submission';
 import { Term } from '@/lib/models/term';
 import { computeQueue, mailQueue, queueInternalMarks, redis } from '@/lib/queue';
-import { SETTINGS } from '@/lib/schemas/settings';
 import { startComputeWorker } from '@/worker/jobs/compute';
-import { enroll, form, makeAssessment, makeOffering, makeUser, newId, signInAs } from '../factories';
+import { enroll, form, makeAssessment, makeOffering, makeUser, markedBy, newId, RULES, signInAs } from '../factories';
 
 const NOT_FOUND = 'NEXT_HTTP_ERROR_FALLBACK;404';
 const DAY = 86_400_000;
-const POLICY = SETTINGS.evaluation.schema.parse({});
 const PRACTICE = {
   practiceConcept: 4,
   practicePlanning: 8,
@@ -76,7 +73,7 @@ async function world() {
     termId: term._id,
     facultyIds: [faculty._id],
     credits: { theory: 3, practice: 1, project: 0 },
-    evaluation: POLICY,
+    policy: markedBy(RULES),
   });
   const [student, second, admin] = await Promise.all([makeUser(), makeUser(), makeUser({ presets: ['admin'] })]);
   const [hod, otherHod] = await Promise.all([
@@ -151,6 +148,7 @@ describe('recomputeInternalMarks', () => {
       ['midTerm2', 12, 1],
       ['assignment', 2.33, 3],
       ['attendance', 4, 20],
+      ...Object.entries(PRACTICE).map(([key, mark]) => [key, mark, 1]),
     ]);
     expect(roundHalfUp(row?.components.theory ?? Number.NaN, 2)).toBe(28.53);
     expect(row).toMatchObject({ components: { practice: 40.5 }, complete: true, internalPct: 76.7, attendancePct: 85 });
@@ -167,6 +165,7 @@ describe('recomputeInternalMarks', () => {
         { key: 'midTerm2', marks: 0 },
         { key: 'assignment', marks: 0 },
         { key: 'attendance', marks: null, count: 0 },
+        ...Object.keys(PRACTICE).map((key) => ({ component: 'practice', key, marks: null, count: 0 })),
       ],
       components: { theory: null, practice: null },
       complete: false,
@@ -244,15 +243,16 @@ describe('"Counts toward" (Q-41)', () => {
     await signInAs(w.faculty);
     expect(await updateAssessmentSettings(form(settings(w, 'midTerm1')))).toMatchObject({
       code: 'VALIDATION',
-      fieldErrors: { countsToward: [expect.stringContaining('theory credits')] },
+      fieldErrors: { countsToward: ['Choose one of the parts of this class’s marks.'] },
     });
   });
 });
 
-describe('the practice rubric (Q-41)', () => {
-  const grid = (w: World, marks: string[]) => ({
+describe('the marks a teacher types (Q-41)', () => {
+  const grid = (w: World, marks: string[], parts = Object.keys(PRACTICE)) => ({
     offeringId: String(w.offering._id),
     component: 'practice',
+    'part[]': parts,
     'student[]': [String(w.second._id)],
     'mark[]': marks,
   });
@@ -260,67 +260,44 @@ describe('the practice rubric (Q-41)', () => {
   it('is saved by the class’s teacher, audited per changed student, and kept out of reach while locked', async () => {
     const w = await world();
     await signInAs(w.faculty);
-    expect(await saveRubricMarks(form(grid(w, ['5', '10', '', '10', '5', '10'])))).toMatchObject({ ok: true });
+    expect(await saveEnteredMarks(form(grid(w, ['5', '10', '', '10', '5', '10'])))).toMatchObject({ ok: true });
     expect(
       await RubricMark.findOne({ offeringId: w.offering._id, studentId: w.second._id }, { criteria: 1 }).lean(),
     ).toMatchObject({ criteria: { practiceConcept: 5, practiceViva: 10 } });
     const audited = () => AuditLog.countDocuments({ action: 'marks.rubric_saved', entityId: String(w.second._id) });
     expect(await audited()).toBe(1);
     // The same marks again change nothing.
-    await saveRubricMarks(form(grid(w, ['5', '10', '', '10', '5', '10'])));
+    await saveEnteredMarks(form(grid(w, ['5', '10', '', '10', '5', '10'])));
     expect(await audited()).toBe(1);
-    expect(await saveRubricMarks(form(grid(w, ['6', '10', '', '10', '5', '10'])))).toMatchObject({
+    expect(await saveEnteredMarks(form(grid(w, ['6', '10', '', '10', '5', '10'])))).toMatchObject({
       code: 'VALIDATION',
       message: 'Concept is out of 5.',
+      fieldErrors: { [`mark-${String(w.second._id)}-practiceConcept`]: ['Concept is out of 5.'] },
     });
-    expect(await saveRubricMarks(form(grid(w, ['5', '10'])))).toMatchObject({ code: 'VALIDATION' });
+    expect(await saveEnteredMarks(form(grid(w, ['5', '10'])))).toMatchObject({ code: 'VALIDATION' });
     await Offering.updateOne({ _id: w.offering._id }, { $set: { lockedAt: new Date() } });
-    expect(await saveRubricMarks(form(grid(w, ['4', '10', '', '10', '5', '10'])))).toMatchObject({ code: 'LOCKED' });
+    expect(await saveEnteredMarks(form(grid(w, ['4', '10', '', '10', '5', '10'])))).toMatchObject({ code: 'LOCKED' });
   });
 
   // M19: a head of department runs the department's classes and so marks them; one who only oversees them does not.
   it('is not saved by a student or one who only oversees the class, and a project rubric needs project credits', async () => {
     const w = await world();
     await signInAs(w.student);
-    await expect(saveRubricMarks(form(grid(w, ['5', '10', '', '10', '5', '10'])))).rejects.toMatchObject({
+    await expect(saveEnteredMarks(form(grid(w, ['5', '10', '', '10', '5', '10'])))).rejects.toMatchObject({
       digest: NOT_FOUND,
     });
     await signInAs(await makeUser({ presets: ['dean'] }));
-    await expect(saveRubricMarks(form(grid(w, ['5', '10', '', '10', '5', '10'])))).rejects.toMatchObject({
+    await expect(saveEnteredMarks(form(grid(w, ['5', '10', '', '10', '5', '10'])))).rejects.toMatchObject({
       digest: NOT_FOUND,
     });
     await signInAs(w.faculty);
     expect(
-      await saveRubricMarks(form({ ...grid(w, ['1', '1', '1', '1', '1', '1']), component: 'project' })),
+      await saveEnteredMarks(form({ ...grid(w, ['1', '1', '1', '1', '1', '1']), component: 'project' })),
     ).toMatchObject({ code: 'VALIDATION' });
     expect(await requestRecompute(form({ offeringId: String(w.offering._id) }))).toMatchObject({ ok: true });
     expect(await requestRecompute(form({ offeringId: String(w.offering._id) }))).toMatchObject({
       code: 'RATE_LIMITED',
     });
-  });
-});
-
-describe('the evaluation policy copy (AC-M06-04)', () => {
-  it('changes no offering’s marks until an admin refreshes it, audited', async () => {
-    const w = await world();
-    await Setting.create({
-      key: 'evaluation',
-      value: { ...POLICY, theoryMidTerm1: 20, theoryEndSem: 55 },
-      updatedBy: newId(),
-    });
-    await recomputeInternalMarks(String(w.offering._id), new Date());
-    expect((await marksOf(w, w.student))?.parts[0]).toMatchObject({ max: 15 });
-    await signInAs(w.faculty);
-    expect(await refreshEvaluation(form({ offeringId: String(w.offering._id) }))).toMatchObject({ code: 'FORBIDDEN' });
-    await signInAs(w.admin);
-    expect(await refreshEvaluation(form({ offeringId: String(w.offering._id) }))).toMatchObject({ ok: true });
-    expect(
-      await AuditLog.findOne({ action: 'offering.evaluation_refreshed', entityId: String(w.offering._id) }).lean(),
-    ).toMatchObject({ before: { theoryMidTerm1: 15 }, after: { theoryMidTerm1: 20 } });
-    await recomputeInternalMarks(String(w.offering._id), new Date());
-    const part = (await marksOf(w, w.student))?.parts[0];
-    expect([part?.max, roundHalfUp(part?.marks ?? Number.NaN, 2)]).toEqual([20, 13.6]);
-    await Setting.deleteOne({ key: 'evaluation' });
   });
 });
 
@@ -332,14 +309,17 @@ describe('who reads the marks (AC-M06-05)', () => {
     await signInAs(w.faculty);
     const sheet = await getMarksSheet(id, {}, 1);
     expect(sheet).toMatchObject({ canTeach: true, counts: { students: 2, complete: 1, dropping: 1 }, total: 2 });
-    expect(sheet.counting.assignment.map((a) => a.title)).toEqual(['Assignment 1', 'Assignment 2', 'Assignment 3']);
-    expect(sheet.notCounted).toBe(1);
-    expect((await getMarksSheet(id, { show: 'incomplete' }, 1)).rows.map((r) => r.id)).toEqual([String(w.second._id)]);
-    expect((await getRubricSheet(id, 'practice', undefined, 1)).rows).toHaveLength(2);
-    await expect(getRubricSheet(id, 'project', undefined, 1)).rejects.toMatchObject({ digest: NOT_FOUND });
+    expect(sheet?.counting.assignment?.map((a) => a.title)).toEqual(['Assignment 1', 'Assignment 2', 'Assignment 3']);
+    expect(sheet?.notCounted).toBe(1);
+    expect(sheet?.components.map(({ key, max, parts }) => [key, max, parts.length])).toEqual([
+      ['theory', 40, 4],
+      ['practice', 50, 6],
+    ]);
+    const open = await getMarksSheet(id, { show: 'incomplete' }, 1);
+    expect(open?.rows.map((r) => r.id)).toEqual([String(w.second._id)]);
 
     await signInAs(w.hod);
-    expect((await getMarksSheet(id, {}, 1)).canTeach).toBe(true);
+    expect((await getMarksSheet(id, {}, 1))?.canTeach).toBe(true);
     const report = await getCeReport({ termId: String(w.offering.termId) }, 1);
     expect(report.rows.map((r) => r.id)).toEqual([id]);
     expect(report.rows[0]).toMatchObject({ students: 2, completePct: 50, dropping: 1, averagePct: 76.7 });
@@ -352,7 +332,8 @@ describe('who reads the marks (AC-M06-05)', () => {
     await expect(getMarksSheet(id, {}, 1)).rejects.toMatchObject({ digest: NOT_FOUND });
     const mine = await getMyMarks(id);
     expect(mine).toMatchObject({ complete: true, internalPct: 76.7, attendance: { attended: 17, held: 20, pct: 85 } });
-    expect(mine.parts.find((p) => p.key === 'assignment')?.assessments).toEqual([
+    const theory = mine?.components.find((c) => c.key === 'theory');
+    expect(theory?.parts.find((p) => p.key === 'assignment')?.assessments).toEqual([
       { title: 'Assignment 1', counted: 8, maxMarks: 10 },
       { title: 'Assignment 2', counted: 30, maxMarks: 50 },
       { title: 'Assignment 3', counted: null, maxMarks: 10 },

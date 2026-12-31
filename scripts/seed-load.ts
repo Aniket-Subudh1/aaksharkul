@@ -34,6 +34,7 @@ import { User } from '@/lib/models/user';
 import { VideoPackage } from '@/lib/models/video-package';
 import { Workspace } from '@/lib/models/workspace';
 import { BRAND } from '@/lib/schemas/common';
+import { FIRST_RULES } from '@/lib/schemas/marking';
 import type { WorkspaceKind } from '@/lib/schemas/modules';
 import { withWorkspace } from '@/lib/tenancy';
 import { packPaper } from '@/worker/jobs/pack-paper';
@@ -241,6 +242,7 @@ async function seedWorkspace(kind: WorkspaceKind, n: number, students: number) {
       credits: { theory: 3, practice: 0, project: 0 },
       title: `LOAD101 · Load course · L${c}`,
       section: `L${c}`,
+      policy: { policyId: null, name: 'Load rules', version: 1, rules: FIRST_RULES },
       facultyIds: [owner._id],
       modules: [{ _id: moduleIds[c], title: 'Unit 1', order: 0 }],
       status: 'active',

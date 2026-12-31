@@ -6,7 +6,6 @@ import {
   ASSESSMENT_STATUSES,
   ATTEMPT_POLICIES,
   CORRECTION_KINDS,
-  COUNTS_TOWARD,
   DIFFICULTIES,
   DRAW_FROM,
   ITEM_TYPES,
@@ -251,8 +250,8 @@ const assessmentSchema = new Schema(
     givenTo: givenToDefinition,
     helperIds: { type: [Schema.Types.ObjectId], default: [] },
     mode: { type: String, enum: ASSESSMENT_MODES, required: true },
-    // M06 (Q-41): the theory part its published marks count toward; null is not counted.
-    countsToward: { type: String, enum: COUNTS_TOWARD, default: null },
+    // M06: the part of its class's marks that its results count toward, by its key; null is not counted.
+    countsToward: { type: String, maxlength: 24, default: null },
     title: { type: String, required: true, trim: true, maxlength: 160 },
     instructions: { type: Schema.Types.Mixed },
     items: { type: [itemSchema], default: [] },

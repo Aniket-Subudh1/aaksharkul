@@ -203,7 +203,7 @@ async function ClassroomHeader({ params }: { params: LayoutProps<'/courses/[offe
         <p className="text-muted-foreground mb-4 flex items-center gap-2 text-[0.8125rem]">
           <EyeIcon className="size-4 shrink-0" />
           You are a teaching assistant: lessons, live classes, assessments and projects are yours to run. Enrolment, the
-          course plan, rubric marks and publishing results stay with the teachers.
+          course plan, typed marks and publishing results stay with the teachers.
         </p>
       )}
     </>

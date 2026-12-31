@@ -14,6 +14,7 @@ import { GET as streamOf } from '@/app/api/mobile/v1/courses/[offeringId]/conten
 import { GET as contentOf } from '@/app/api/mobile/v1/courses/[offeringId]/content/route';
 import { GET as classPage } from '@/app/api/mobile/v1/courses/[offeringId]/live/[sessionId]/route';
 import { GET as liveTab } from '@/app/api/mobile/v1/courses/[offeringId]/live/route';
+import { GET as marks } from '@/app/api/mobile/v1/courses/[offeringId]/marks/route';
 import { GET as plan } from '@/app/api/mobile/v1/courses/[offeringId]/plan/route';
 import { GET as course } from '@/app/api/mobile/v1/courses/[offeringId]/route';
 import { GET as courses } from '@/app/api/mobile/v1/courses/route';
@@ -24,6 +25,7 @@ import { POST as readOne } from '@/app/api/mobile/v1/notifications/[id]/read/rou
 import { POST as readAll } from '@/app/api/mobile/v1/notifications/read-all/route';
 import { GET as notifications } from '@/app/api/mobile/v1/notifications/route';
 import { GET as unread } from '@/app/api/mobile/v1/notifications/unread-count/route';
+import { GET as gradeSheets } from '@/app/api/mobile/v1/results/route';
 import { PUT as saveAnswer } from '@/app/api/mobile/v1/submissions/[submissionId]/answers/[itemId]/route';
 import { POST as submit } from '@/app/api/mobile/v1/submissions/[submissionId]/submit/route';
 import { POST as upload } from '@/app/api/mobile/v1/uploads/route';
@@ -35,12 +37,15 @@ import { buildKey } from '@/lib/domain/uploads';
 import { Assessment } from '@/lib/models/assessment';
 import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
+import { GradeSheet } from '@/lib/models/grade-sheet';
+import { InternalMark } from '@/lib/models/internal-mark';
 import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
 import { LiveSession } from '@/lib/models/live-session';
 import { Notification } from '@/lib/models/notification';
 import { Offering } from '@/lib/models/offering';
 import { Submission } from '@/lib/models/submission';
+import { Term } from '@/lib/models/term';
 import { mailQueue, redis } from '@/lib/queue';
 import {
   enroll,
@@ -422,6 +427,61 @@ describe('an assessment (M16d)', () => {
       key: expect.stringContaining(`submission/${String(other._id)}/`),
     });
     expect((await upload(call(w.outsiderToken, '', json(body)))).status).toBe(404);
+  });
+});
+
+describe('marks and grade sheets (M16e, M24)', () => {
+  it('gives the parts of theory by the names the class has for them, and nothing before it has any', async () => {
+    const marksNow = async () => (await marks(call(token, ''), params({ offeringId: w.offeringId }))).json();
+    await InternalMark.create({
+      ...{ offeringId: w.offeringId, studentId: w.studentId, computedAt: new Date(), trend: 'insufficient' },
+      parts: [{ component: 'theory', key: 'internal', marks: 28, max: 40, count: 2 }],
+      ...{ components: { theory: 28 }, complete: true, internalPct: 70 },
+    });
+    expect(await marksNow()).toMatchObject({
+      components: [{ key: 'theory', marks: 28, max: 40 }],
+      parts: [{ key: 'internal', label: 'Internal assessment', marks: 28, max: 40, assessments: [] }],
+      ...{ rubrics: [], internalPct: 70, complete: true },
+    });
+    const { policy } = (await Offering.findById(w.offeringId).lean()) ?? {};
+    await Offering.updateOne({ _id: w.offeringId }, { $set: { policy: null } });
+    expect(await marksNow()).toMatchObject({ components: [], parts: [], rubrics: [], internalPct: null, points: [] });
+    await Offering.updateOne({ _id: w.offeringId }, { $set: { policy } });
+  });
+
+  it('gives an exam that is not held as 0 of 0, where nothing would say absent', async () => {
+    const component = (name: 'theory' | 'practice', external: number | null, externalMax: number, absent = false) => ({
+      ...{ component: name, internal: 40, internalMax: 100 - externalMax, external, externalMax, absent },
+      marks: 40 + (external ?? 0),
+    });
+    const term = await Term.create({
+      ...{ code: 'APP-1', name: 'Odd semester', academicYear: '2026-27' },
+      ...{ startsOn: new Date('2026-07-01'), endsOn: new Date('2026-12-15') },
+    });
+    await GradeSheet.create({
+      ...{ termId: term._id, studentId: w.studentId, programId: newId(), intakeId: newId(), computedAt: new Date() },
+      ...{ status: 'published', publishedAt: new Date(), credits: 4, sgpa: 5 },
+      rows: [
+        {
+          ...{
+            offeringId: newId(),
+            courseCode: 'CS101',
+            courseTitle: 'C',
+            credits: { theory: 3, practice: 1, project: 0 },
+          },
+          ...{ pct: 40, grade: 'P', gradePoint: 4 },
+          components: [component('theory', null, 60, true), component('practice', null, 0)],
+          below: [{ component: 'theory', on: 'exam', least: 21 }],
+        },
+      ],
+    });
+    const [sheet] = await (await gradeSheets(call(token, ''))).json();
+    expect(sheet.rows).toHaveLength(1);
+    expect(Object.keys(sheet.rows[0])).not.toContain('below');
+    expect(sheet.rows[0].components).toMatchObject([
+      { component: 'theory', external: null, externalMax: 60, absent: true },
+      { component: 'practice', external: 0, externalMax: 0, absent: false },
+    ]);
   });
 });
 

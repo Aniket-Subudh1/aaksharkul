@@ -71,10 +71,11 @@ async function IntakeExams({
   const { courses } = view;
   const locked = courses.filter((c) => c.locked);
   const allLocked = courses.length > 0 && locked.length === courses.length;
-  const marksBack = allLocked && locked.every((c) => c.endSem >= c.students);
+  const marksBack = allLocked && locked.every((c) => !c.exam || c.endSem >= c.students);
+  const toSend = locked.filter((c) => c.exam);
   const { counts } = view.sheets;
   // The first step still to do has the main button; the others' are outlined.
-  const now = !allLocked ? 1 : !view.exportRun ? 2 : !marksBack ? 3 : 4;
+  const now = !allLocked ? 1 : toSend.length > 0 && !view.exportRun ? 2 : !marksBack ? 3 : 4;
   return (
     <>
       <PageHeader
@@ -136,17 +137,19 @@ async function IntakeExams({
         </Step>
         <Step
           n={2}
-          state={locked.length === 0 ? 'wait' : allLocked && view.exportRun ? 'done' : 'now'}
+          state={locked.length === 0 ? 'wait' : allLocked && (view.exportRun || toSend.length === 0) ? 'done' : 'now'}
           title="Send them to the exam section"
           description={
             locked.length === 0
               ? 'Lock a course first.'
-              : view.exportRun
-                ? `Sent ${formatDateTime(view.exportRun.at)} by ${view.exportRun.by}: ${plural(view.exportRun.stats.applied, 'row')}.${allLocked ? '' : ' Send again once every course is locked.'}`
-                : `Not sent yet. The file has the ${plural(locked.length, 'locked course')}.`
+              : toSend.length === 0
+                ? 'None of the locked courses has an exam.'
+                : view.exportRun
+                  ? `Sent ${formatDateTime(view.exportRun.at)} by ${view.exportRun.by}: ${plural(view.exportRun.stats.applied, 'row')}.${allLocked ? '' : ' Send again once every course is locked.'}`
+                  : `Not sent yet. The file has the ${plural(toSend.length, 'locked course')}.`
           }
           action={
-            locked.length > 0 && (
+            toSend.length > 0 && (
               <Button variant={now === 2 ? 'default' : 'outline'} asChild>
                 <a href={`/api/exports/internal-marks?termId=${view.term.id}&intakeId=${view.intake.id}`}>
                   <DownloadSimpleIcon />
@@ -156,11 +159,11 @@ async function IntakeExams({
             )
           }
         >
-          {locked.length > 0 && (
+          {toSend.length > 0 && (
             <p className="text-muted-foreground text-[0.8125rem]">
               One row per student and course, with their internal marks. The exam section fills in the three empty
-              columns — theory end-semester, practice and project external marks, or{' '}
-              <b className="text-foreground">AB</b> for absent — and sends the same file back.
+              columns, the marks of the theory, practical and project exams, or <b className="text-foreground">AB</b>{' '}
+              for absent — and sends the same file back.
             </p>
           )}
         </Step>
@@ -171,11 +174,13 @@ async function IntakeExams({
           description={
             locked.length === 0
               ? 'Waiting for the exam section’s file.'
-              : 'Upload the file you sent, with the external marks filled in.'
+              : toSend.length === 0
+                ? 'There is nothing to wait for.'
+                : 'Upload the file you sent, with the external marks filled in.'
           }
-          action={locked.length > 0 && <UploadDialog view={view} main={now === 3} />}
+          action={toSend.length > 0 && <UploadDialog view={view} main={now === 3} />}
         >
-          {locked.length > 0 && <Uploaded view={view} />}
+          {toSend.length > 0 && <Uploaded view={view} />}
         </Step>
         <Step
           n={4}
@@ -471,7 +476,7 @@ function UploadDialog({ view, main }: { view: ExamIntake; main: boolean }) {
 // What the last upload did, and the courses that still wait for external marks.
 function Uploaded({ view }: { view: ExamIntake }) {
   const run = view.importRun;
-  const waiting = view.courses.filter((c) => c.locked && c.endSem < c.students);
+  const waiting = view.courses.filter((c) => c.locked && c.exam && c.endSem < c.students);
   return (
     <>
       {run?.status === 'failed' && (

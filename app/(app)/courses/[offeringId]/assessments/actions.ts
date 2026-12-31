@@ -27,6 +27,7 @@ import { studentsNamed } from '@/lib/data/test-people';
 import { db } from '@/lib/db';
 import { countedAttempt, deadlineAt, windowState } from '@/lib/domain/attempts';
 import { rubricTotal } from '@/lib/domain/grading';
+import { markingOf, testParts } from '@/lib/domain/marking';
 import { modeModule } from '@/lib/domain/modules';
 import { isPermutation } from '@/lib/domain/order';
 import { plainText } from '@/lib/domain/rich-text';
@@ -62,7 +63,6 @@ import {
   AssessmentRef,
   CreateAssessment,
   ExtendAttempts,
-  type CountsToward,
   GradeSubmission,
   MessageTakers,
   MODE_DEFAULTS,
@@ -106,21 +106,25 @@ async function requireLead(viewer: Viewer, assessment: { offeringId?: Types.Obje
   if (assessment.offeringId) await requireTeach(viewer, String(assessment.offeringId));
 }
 
-// M06 (Q-41): what a form posted for "Counts toward" — undefined when it had no such field. Only a credit course with
-// theory credits counts its assessments toward the theory parts.
+// M06 (Q-41): what a form posted for "Counts toward": undefined when it had no such field, else one of the parts of the
+// class's marks that are made of tests, or none.
 async function countsTowardOf(
   viewer: Viewer,
   offeringId: Types.ObjectId | string | null | undefined,
-  posted: CountsToward | 'none' | undefined,
-): Promise<CountsToward | null | undefined> {
+  posted: string | undefined,
+): Promise<string | null | undefined> {
   if (posted === undefined) return undefined;
   requireOption(viewer, 'evaluation', 'countsToward');
-  const offering = offeringId ? await Offering.findById(offeringId, { category: 1, credits: 1 }).lean() : null;
-  if (!offering || offering.category !== 'ugc' || offering.credits.theory === 0) {
-    const message = 'Only an assessment of a course with theory credits counts toward the theory marks.';
+  if (posted === 'none') return null;
+  const offering = offeringId
+    ? await Offering.findById(offeringId, { category: 1, credits: 1, policy: 1 }).lean()
+    : null;
+  const parts = offering?.category === 'ugc' ? testParts(markingOf(offering), offering.credits) : [];
+  if (!parts.some((part) => part.key === posted)) {
+    const message = 'Choose one of the parts of this class’s marks.';
     throw new AppError('VALIDATION', message, { countsToward: [message] });
   }
-  return posted === 'none' ? null : posted;
+  return posted;
 }
 
 // TP-09: at most ASSESSMENT_LIMITS.codeItems code questions a test, in languages the codeRunner setting offers.

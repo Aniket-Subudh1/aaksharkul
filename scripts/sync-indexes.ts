@@ -23,6 +23,7 @@ import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
 import { LessonQuestion } from '@/lib/models/lesson-question';
 import { LiveSession } from '@/lib/models/live-session';
+import { MarkingPolicy } from '@/lib/models/marking-policy';
 import { Membership } from '@/lib/models/membership';
 import { PollAnswer } from '@/lib/models/poll-answer';
 import { Notification } from '@/lib/models/notification';
@@ -141,6 +142,7 @@ const models = [
   Attendance,
   Assessment,
   Submission,
+  MarkingPolicy,
   InternalMark,
   RubricMark,
   EndSemMark,

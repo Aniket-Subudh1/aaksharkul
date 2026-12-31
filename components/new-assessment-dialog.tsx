@@ -1,14 +1,14 @@
 import { createAssessment } from '@/app/(app)/courses/[offeringId]/assessments/actions';
 import { createTest } from '@/app/(app)/tests/actions';
 import { Field } from '@/components/action-form';
-import { Choice } from '@/components/choice';
+import { Choice, type Option } from '@/components/choice';
 import { FormDialog } from '@/components/form-dialog';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
 import { Input } from '@/components/ui/input';
 import { WindowFields } from '@/components/window-fields';
 import { modeOn } from '@/lib/domain/modules';
-import { MODE_LABEL, PART_LABEL } from '@/lib/format';
-import { ASSESSMENT_MODES, COUNTS_TOWARD, type AssessmentMode, type CountsToward } from '@/lib/schemas/assessment';
+import { MODE_LABEL } from '@/lib/format';
+import { ASSESSMENT_MODES, type AssessmentMode } from '@/lib/schemas/assessment';
 import type { ModuleKey } from '@/lib/schemas/modules';
 
 export const MODE_ICON: Record<AssessmentMode, PageIconName> = {
@@ -33,19 +33,16 @@ const MODE_HINT: Record<AssessmentMode, string> = {
   coding_competition: 'Programs only, ranked by the tests they pass.',
 };
 
-// M06 (Q-41): on a course with theory credits, the theory part an assessment's published marks count toward. Here and
-// in the builder's settings, where it stays open after students start.
-export function CountsTowardField({ value }: { value: CountsToward | null }) {
+// M06 (Q-41): the part of the class's marks that an assessment's published marks count toward. Here and in the builder's
+// settings, where it stays open after students start.
+export function CountsTowardField({ parts, value }: { parts: readonly Option[]; value: string | null }) {
   return (
     <Choice
       name="countsToward"
       label="Counts toward"
-      hint="Its published marks count toward this part of the theory internal. You can change it until the marks are locked."
-      options={([...COUNTS_TOWARD, 'none'] as const).map((option) => ({
-        value: option,
-        label: option === 'none' ? 'Not counted' : PART_LABEL[option],
-      }))}
-      defaultValue={value ?? 'none'}
+      hint="Its published marks count toward this part of the internal marks, as much as any other test there. You can change it until the marks are locked."
+      options={[...parts, { value: 'none', label: 'Not counted' }]}
+      defaultValue={parts.some((part) => part.value === value) ? (value ?? 'none') : 'none'}
     />
   );
 }
@@ -58,13 +55,13 @@ export function NewAssessmentDialog({
   offeringId,
   mode,
   modules,
-  theory = false,
+  parts = [],
 }: {
   offeringId: string | null;
   mode: AssessmentMode;
   modules: readonly ModuleKey[];
-  // A credit course with theory credits (M06): the dialog asks what the assessment counts toward.
-  theory?: boolean;
+  // The parts of the class's marks that it may count toward (M06); the dialog asks for one where there are any.
+  parts?: readonly Option[];
 }) {
   const modes = ASSESSMENT_MODES.filter((value) => modeOn(value, modules));
   return (
@@ -87,7 +84,7 @@ export function NewAssessmentDialog({
       <Field name="title" label="Title">
         <Input name="title" required minLength={3} maxLength={160} placeholder="Quiz 2 · Arrays" />
       </Field>
-      {theory && <CountsTowardField value={null} />}
+      {parts.length > 0 && <CountsTowardField parts={parts} value={null} />}
       <WindowFields timed={mode === 'quiz' || mode === 'written_test'} />
       <p className="text-muted-foreground text-xs leading-relaxed">
         Times are Indian Standard Time. The time limit, attempts and shuffling start from the type’s usual settings;

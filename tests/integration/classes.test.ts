@@ -44,7 +44,7 @@ import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
 import { computeQueue, mailQueue } from '@/lib/queue';
 import { SeatStudentsJob, TermClassesJob } from '@/lib/schemas/jobs';
-import { SETTINGS } from '@/lib/schemas/settings';
+import { FIRST_RULES } from '@/lib/schemas/marking';
 import { MAX_ENROLLMENTS, MAX_TERM_BATCHES } from '@/lib/schemas/structure';
 import { withWorkspace } from '@/lib/tenancy';
 import { seatStudents, termClasses } from '@/worker/jobs/classes';
@@ -336,7 +336,7 @@ describe('a term’s classes', () => {
         programId: u.program._id,
         departmentId: u.department._id,
         intakeId: u.intake._id,
-        evaluation: SETTINGS.evaluation.schema.parse({}),
+        policy: { name: 'Rules for all', version: 1, rules: FIRST_RULES },
         modules: [{ title: 'Introduction', order: 0 }],
       });
     }

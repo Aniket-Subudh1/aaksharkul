@@ -87,15 +87,7 @@ import { PAPERS_CAP } from '@/lib/domain/papers';
 import { plainText } from '@/lib/domain/rich-text';
 import { istLocal } from '@/lib/domain/time';
 import { wordsFor } from '@/lib/domain/words';
-import {
-  formatDateTime,
-  formatDuration,
-  formatWindow,
-  ITEM_LABEL,
-  ordinal,
-  PART_LABEL,
-  statusTone,
-} from '@/lib/format';
+import { formatDateTime, formatDuration, formatWindow, ITEM_LABEL, ordinal, statusTone } from '@/lib/format';
 import {
   ASSESSMENT_LIMITS,
   MODE_ITEM_TYPES,
@@ -475,7 +467,9 @@ export async function AssessmentBuilder({
           >
             <dl className="grid gap-2 text-[0.8125rem]">
               {[
-                ...(b.theory ? [['Counts toward', a.countsToward ? PART_LABEL[a.countsToward] : 'Not counted']] : []),
+                ...(b.parts.length > 0
+                  ? [['Counts toward', b.parts.find((part) => part.value === a.countsToward)?.label ?? 'Not counted']]
+                  : []),
                 ['Opens', formatDateTime(a.opensAt)],
                 ['Closes', formatDateTime(a.closesAt)],
                 ['Late hand-ins', a.lateUntil ? `Until ${formatDateTime(a.lateUntil)}` : 'Not allowed'],
@@ -827,7 +821,7 @@ function SettingsDialog({ b }: { b: Builder }) {
           className="sm:max-w-60"
         />
       </Field>
-      {b.theory && <CountsTowardField value={a.countsToward} />}
+      {b.parts.length > 0 && <CountsTowardField parts={b.parts} value={a.countsToward} />}
     </>
   );
   return (
@@ -838,7 +832,7 @@ function SettingsDialog({ b }: { b: Builder }) {
       title="Settings"
       description={
         fixed
-          ? `Students have started, so only the title, the dates${b.theory ? ' and what it counts toward' : ''} can change.`
+          ? `Students have started, so only the title, the dates${b.parts.length > 0 ? ' and what it counts toward' : ''} can change.`
           : 'Times are Indian Standard Time.'
       }
       action={updateAssessmentSettings}

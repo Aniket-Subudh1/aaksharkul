@@ -1,73 +1,53 @@
 import { attendancePct } from '@/lib/domain/attendance';
-import type { Credits } from '@/lib/domain/catalog';
+import { componentsOf, type Credits } from '@/lib/domain/catalog';
+import { partsOf, type ClassPart } from '@/lib/domain/marking';
 import { ceilTo, roundHalfUp } from '@/lib/domain/round';
-import type { CountsToward } from '@/lib/schemas/assessment';
-import { THEORY_PARTS, type RubricComponent, type TheoryPart } from '@/lib/schemas/marks';
-import type { SettingsValue } from '@/lib/schemas/settings';
+import type { Component } from '@/lib/schemas/exams';
+import type { MarkingRules, Rounding } from '@/lib/schemas/marking';
 
-export type ComponentMarks = { theory?: number | null; practice?: number | null; project?: number | null };
+// M24 (UNI-02): a student's internal marks by the marking rules of their class. Every value is kept unrounded and shown
+// at 2 decimals, but for a course's percentage.
 
-// The default marking policy: each component is marked out of 100 and the course percentage is
-// their credit-weighted average, rounded up once (Q-39). Null when a weighted component has no mark yet, or for a
-// non-credit course.
-export function coursePercentage(credits: Credits, marks: ComponentMarks): number | null {
+export type ComponentMarks = Partial<Record<Component, number | null>>;
+
+const ROUNDED: Record<Rounding, (value: number) => number> = {
+  up: (value) => ceilTo(value, 0),
+  nearest: (value) => roundHalfUp(value, 0),
+  none: (value) => roundHalfUp(value, 2),
+};
+export const roundedBy = (rounding: Rounding, value: number): number => ROUNDED[rounding](value);
+
+// Each component is marked out of 100, and the course's percentage is their mean weighted by credits, rounded once. Null
+// when a component with credits has no mark yet, or for a course without credits.
+export function coursePercentage(credits: Credits, marks: ComponentMarks, rounding: Rounding): number | null {
   let weighted = 0;
   let weight = 0;
-  for (const part of ['theory', 'practice', 'project'] as const) {
-    if (credits[part] === 0) continue;
-    const mark = marks[part];
+  for (const component of componentsOf(credits)) {
+    const mark = marks[component];
     if (mark === undefined || mark === null) return null;
-    weighted += credits[part] * mark;
-    weight += credits[part];
+    weighted += credits[component] * mark;
+    weight += credits[component];
   }
-  return weight === 0 ? null : ceilTo(weighted / weight, 0);
+  return weight === 0 ? null : roundedBy(rounding, weighted / weight);
 }
 
-// The theory component's attendance marks: the first band (highest first) the percentage reaches; below the last
-// band, nothing.
+// The first step, highest first, that the percentage reaches; below the last, nothing.
 export function attendancePoints(pct: number, bands: readonly { minPct: number; marks: number }[]): number {
   return bands.find((band) => pct >= band.minPct)?.marks ?? 0;
 }
 
-// --- Internal marks (M06; Q-41 answered 23 Oct 2026). Every value is kept unrounded and shown at 2 dp. ---
+type Result = { counted: number; maxMarks: number };
 
-type Policy = SettingsValue<'evaluation'>;
-// The internal rubrics the teacher fills on the Marks tab, keyed as in the policy (the project's external rubric comes
-// from the exam section with the end-semester marks, M08).
-export const RUBRICS = {
-  practice: [
-    'practiceConcept',
-    'practicePlanning',
-    'practiceResult',
-    'practiceRecord',
-    'practiceConduct',
-    'practiceViva',
-  ],
-  project: [
-    'projectRelevance',
-    'projectLiterature',
-    'projectMethodology',
-    'projectAnalysis',
-    'projectInterpretation',
-    'projectReport',
-  ],
-} as const satisfies Record<RubricComponent, readonly (keyof Policy)[]>;
-export type RubricCriteria = Partial<Record<string, number>>;
-
-const PART_MAX = {
-  midTerm1: 'theoryMidTerm1',
-  midTerm2: 'theoryMidTerm2',
-  assignment: 'theoryAssignment',
-  attendance: 'theoryAttendance',
-} as const satisfies Record<TheoryPart, keyof Policy>;
-
-// Each assessment counts equally: the mean of its percentages, scaled to the part. Null while none counts toward it.
-export function partMarks(max: number, results: readonly { counted: number; maxMarks: number }[]): number | null {
+// Each test counts equally: the mean of its percentages, scaled to the part, or of a student's `best` ones alone. Null
+// while none counts toward it.
+export function partMarks(max: number, results: readonly Result[], best: number | null = null): number | null {
   if (results.length === 0) return null;
-  return (max * results.reduce((sum, r) => sum + r.counted / r.maxMarks, 0)) / results.length;
+  const shares = results.map((result) => result.counted / result.maxMarks);
+  const taken = best === null ? shares : shares.toSorted((a, b) => b - a).slice(0, best);
+  return (max * taken.reduce((sum, one) => sum + one, 0)) / taken.length;
 }
 
-// Marks added up: the theory parts (out of 40 by default) or a rubric's criteria (out of 50). Null while any is missing.
+// Marks added up; null while any is missing.
 export function addedUp(values: readonly (number | null | undefined)[]): number | null {
   let total = 0;
   for (const value of values) {
@@ -77,86 +57,120 @@ export function addedUp(values: readonly (number | null | undefined)[]): number 
   return total;
 }
 
-export function rubricMax(policy: Policy, component: RubricComponent): number {
-  return RUBRICS[component].reduce((sum, key) => sum + policy[key], 0);
-}
+// Marks by the key of their part.
+export type PartValues = Partial<Record<string, number>>;
 
 export type InternalMarksInput = {
   credits: Credits;
-  policy: Policy;
-  // The student's counted score on each published assessment that counts toward a theory part.
-  counted: readonly { part: CountsToward; counted: number; maxMarks: number }[];
-  // Their finalized live classes (A-72).
+  rules: MarkingRules;
+  // The student's counted score in each test with results that counts toward a part.
+  counted: readonly (Result & { part: string })[];
+  // Their finalized live classes.
   attendance: { attended: number; held: number };
-  rubrics: Partial<Record<RubricComponent, RubricCriteria>>;
+  // What a teacher typed for them, in each component, and the averages of their project's reviews.
+  entered: Partial<Record<Component, PartValues>>;
+  reviewed: PartValues;
 };
 
 export type InternalMarks = {
-  // Theory only (empty without theory credits); `count` is how many assessments, or classes held, are behind it.
-  parts: { key: TheoryPart; marks: number | null; max: number; count: number }[];
+  // `count`: how many tests, classes held or marks stand behind it.
+  parts: { component: Component; key: string; marks: number | null; max: number; count: number }[];
   attendancePct: number | null;
-  components: { theory?: number | null; practice?: number | null; project?: number | null };
+  components: ComponentMarks;
   complete: boolean;
   internalPct: number | null;
 };
 
-// One student's internal marks for a credit offering, by the offering's copy of the policy.
+function earned(part: ClassPart, input: InternalMarksInput): { marks: number | null; count: number } {
+  const { attended, held } = input.attendance;
+  if (part.source === 'assessments') {
+    const results = input.counted.filter((result) => result.part === part.key);
+    return { marks: partMarks(part.max, results, part.best), count: results.length };
+  }
+  if (part.source === 'attendance') {
+    // The unrounded percentage decides the step; the one at 2 decimals is for showing.
+    return { marks: held > 0 ? attendancePoints((100 * attended) / held, part.bands) : null, count: held };
+  }
+  const mark = (part.source === 'entered' ? input.entered[part.component] : input.reviewed)?.[part.key] ?? null;
+  return { marks: mark, count: mark === null ? 0 : 1 };
+}
+
 export function computeInternalMarks(input: InternalMarksInput): InternalMarks {
-  const { credits, policy, counted, attendance } = input;
-  const parts: InternalMarks['parts'] = [];
-  const components: InternalMarks['components'] = {};
-  let max = 0;
-  if (credits.theory > 0) {
-    for (const key of THEORY_PARTS) {
-      const partMax = policy[PART_MAX[key]];
-      if (key === 'attendance') {
-        const { attended, held } = attendance;
-        const bands = ([1, 2, 3, 4] as const).map((n) => ({
-          minPct: policy[`band${n}Pct`],
-          marks: policy[`band${n}Marks`],
-        }));
-        // The unrounded percentage decides the band; the 2 dp one is for showing.
-        parts.push({
-          key,
-          max: partMax,
-          count: held,
-          marks: held > 0 ? attendancePoints((100 * attended) / held, bands) : null,
-        });
-      } else {
-        const results = counted.filter((r) => r.part === key);
-        parts.push({ key, max: partMax, count: results.length, marks: partMarks(partMax, results) });
-      }
-      max += partMax;
-    }
-    components.theory = addedUp(parts.map((part) => part.marks));
-  }
-  for (const component of ['practice', 'project'] as const) {
-    if (credits[component] === 0) continue;
-    const criteria = input.rubrics[component] ?? {};
-    components[component] = addedUp(RUBRICS[component].map((key) => criteria[key]));
-    max += rubricMax(policy, component);
-  }
-  const values = Object.values(components);
-  const complete = values.length > 0 && values.every((value) => value !== null && value !== undefined);
-  const total = addedUp(values);
+  const { credits, rules, attendance } = input;
+  const has = componentsOf(credits);
+  const own = partsOf(rules, credits);
+  const parts = own.map((part) => ({
+    component: part.component,
+    key: part.key,
+    max: part.max,
+    ...earned(part, input),
+  }));
+  const components: ComponentMarks = Object.fromEntries(
+    has.map((component) => [
+      component,
+      addedUp(parts.filter((part) => part.component === component).map((part) => part.marks)),
+    ]),
+  );
+  const total = addedUp(has.map((component) => components[component]));
+  const complete = has.length > 0 && total !== null;
+  const max = parts.reduce((sum, part) => sum + part.max, 0);
   return {
     parts,
-    attendancePct: credits.theory > 0 ? attendancePct(attendance.attended, attendance.held) : null,
+    // Only where marks are given for it.
+    attendancePct: own.some((part) => part.source === 'attendance')
+      ? attendancePct(attendance.attended, attendance.held)
+      : null,
     components,
     complete,
-    internalPct: complete && total !== null && max > 0 ? roundHalfUp((100 * total) / max, 2) : null,
+    internalPct: complete ? roundHalfUp((100 * total) / max, 2) : null,
   };
 }
 
-// M07 decision 2: a student's project criteria from their reviews — per criterion, the mean of the reviews that
-// marked it; a criterion no review marked stays out (so the project internal stays open).
-export function reviewAverages(reviews: readonly RubricCriteria[]): RubricCriteria {
-  const averages: RubricCriteria = {};
-  for (const key of RUBRICS.project) {
-    const marks = reviews.flatMap((review) => {
-      const mark = review[key];
-      return mark === undefined ? [] : [mark];
-    });
+// One page of a grid of marks as it is posted: its parts, its students, and each student's marks part by part, null for a
+// blank box.
+type Grid = { 'part[]': readonly string[]; 'student[]': readonly string[]; 'mark[]': readonly (number | null)[] };
+
+// What each student of the page has once it is saved: the marks they had, with that of each box in its place, or taken
+// away where the box is blank. Refused: a page that shows other parts than the class has now, and a mark above what its
+// part is out of, which is said at its `box`.
+export function savedGrid(
+  { 'part[]': keys, 'student[]': students, 'mark[]': marks }: Grid,
+  parts: readonly Pick<ClassPart, 'key' | 'name' | 'max'>[],
+  before: ReadonlyMap<string, PartValues>,
+): { rows: { studentId: string; criteria: PartValues }[] } | { refused: string; box?: string } {
+  const columns = keys.flatMap((key) => parts.find((part) => part.key === key) ?? []);
+  if (
+    columns.length === 0 ||
+    columns.length !== keys.length ||
+    new Set(keys).size !== keys.length ||
+    new Set(students).size !== students.length ||
+    marks.length !== students.length * keys.length
+  ) {
+    return { refused: 'This class’s marks have changed since you opened the page. Reload it and try again.' };
+  }
+  const rows = students.map((studentId, i) => ({
+    studentId,
+    typed: columns.map((part, n) => ({ ...part, mark: marks[i * columns.length + n] })),
+  }));
+  for (const { studentId, typed } of rows) {
+    const over = typed.find(({ mark, max }) => mark !== null && mark > max);
+    if (over) return { refused: `${over.name} is out of ${over.max}.`, box: `mark-${studentId}-${over.key}` };
+  }
+  return {
+    rows: rows.map(({ studentId, typed }) => {
+      const kept = Object.entries(before.get(studentId) ?? {}).filter(([key]) => !keys.includes(key));
+      const given = typed.flatMap(({ key, mark }) => (mark === null ? [] : [[key, mark] as const]));
+      return { studentId, criteria: Object.fromEntries([...kept, ...given]) };
+    }),
+  };
+}
+
+// A student's project marks from its reviews: for each part, the mean of the reviews that marked it. One that no review
+// marked stays out, so their internal marks stay open.
+export function reviewAverages(reviews: readonly PartValues[], keys: readonly string[]): PartValues {
+  const averages: PartValues = {};
+  for (const key of keys) {
+    const marks = reviews.flatMap((review) => review[key] ?? []);
     if (marks.length > 0) averages[key] = marks.reduce((sum, mark) => sum + mark, 0) / marks.length;
   }
   return averages;

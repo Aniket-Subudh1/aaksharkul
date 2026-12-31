@@ -513,7 +513,7 @@ function Reviews({
     <Section
       icon={<PageIcon name="evaluation" className="size-8" />}
       title="Reviews"
-      description="Marked on the marking policy’s project rubric. Each member’s project internal is the average of their reviews."
+      description="Each member is marked in every review. Their project marks are the average of them."
       action={
         view.canTeach && (
           <Button asChild size="sm" variant="outline">

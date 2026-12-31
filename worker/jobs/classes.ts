@@ -1,7 +1,7 @@
 import mongoose, { type ClientSession, type Types } from 'mongoose';
 import { writeAudit } from '@/lib/audit';
 import { cacheTags, expireTags } from '@/lib/cache-tags';
-import { makeClass, policyNow, removeClass, studentsOf, termBatches } from '@/lib/data/classes';
+import { makeClass, policiesNow, removeClass, studentsOf, termBatches } from '@/lib/data/classes';
 import { assertUnlocked, enrol, noRoom } from '@/lib/data/enrolment';
 import { assertHandRoom, byHand } from '@/lib/data/hand-limit';
 import { rolesGranting } from '@/lib/data/members';
@@ -40,12 +40,12 @@ async function makeSteps(run: Run, { batches: picks, departments }: TermClassesJ
   const missing = batches.flatMap(({ intake, program, missing }) =>
     missing(semesterOf.get(String(intake._id)) ?? 0).map((one) => ({ ...one, intake, program })),
   );
-  const [courses, policy] = await Promise.all([
+  const [courses, marking] = await Promise.all([
     Course.find(
       { _id: { $in: missing.map((one) => one.courseId) } },
       { code: 1, title: 1, credits: 1, 'modules.title': 1 },
     ).lean(),
-    policyNow(),
+    policiesNow(),
   ]);
   const courseOf = new Map(courses.map((course) => [String(course._id), course]));
   return missing.flatMap(({ courseId, section, elective, intake, program: { departmentId } }) => {
@@ -55,7 +55,7 @@ async function makeSteps(run: Run, { batches: picks, departments }: TermClassesJ
       const students = elective ? [] : await studentsOf(intake._id, section);
       await assertHandRoom(students);
       await mongoose.connection.transaction(async (session) => {
-        const made = { course, term: run.term, intake, departmentId, section, elective, policy, students };
+        const made = { course, term: run.term, intake, departmentId, section, elective, marking, students };
         await makeClass(made, run.by, session);
         await SyncRun.updateOne({ _id: run._id }, { $inc: { 'stats.applied': 1 } }, { session });
       });

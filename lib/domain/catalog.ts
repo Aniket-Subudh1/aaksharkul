@@ -1,4 +1,5 @@
 import { roundHalfUp } from '@/lib/domain/round';
+import { COMPONENTS, type Component } from '@/lib/schemas/exams';
 import type { BLOOM_LEVELS, SESSION_KINDS } from '@/lib/schemas/structure';
 
 export type Credits = { theory: number; practice: number; project: number };
@@ -6,6 +7,9 @@ export type BloomLevel = (typeof BLOOM_LEVELS)[number];
 export type SessionKind = (typeof SESSION_KINDS)[number];
 
 export const creditTotal = (c: Credits) => c.theory + c.practice + c.project;
+
+// What a course is taught and marked in.
+export const componentsOf = (c: Credits): Component[] => COMPONENTS.filter((component) => c[component] > 0);
 
 // "3-0-1": theory, practice and project credits, as a syllabus prints them.
 export const formatCredits = (c: Credits) => `${c.theory}-${c.practice}-${c.project}`;

@@ -38,19 +38,6 @@ describe('Settings', () => {
     expect(words.join(' ')).not.toMatch(/skill-course|CE report|university/i);
   });
 
-  it('reads the grades’ check box: a hidden "no", and "yes" after it when ticked', async () => {
-    await signInAs(await makeUser({ presets: ['owner'] }));
-    const save = (...showSgpa: string[]) => {
-      const body = form({ key: 'grading', scale: 'A | 50 | 10\nF | 0 | 0', absentGrade: 'Ab', absentPoints: '0' });
-      for (const value of showSgpa) body.append('showSgpa', value);
-      return saveSettings(body);
-    };
-    expect(await save('no')).toMatchObject({ ok: true });
-    expect((await getSettingsPage('grading')).value.showSgpa).toBe(false);
-    expect(await save('no', 'yes')).toMatchObject({ ok: true });
-    expect((await getSettingsPage('grading')).value.showSgpa).toBe(true);
-  });
-
   // M22 (VID-01, VID-05).
   it('keeps how videos play: two devices without 720p until changed, and never more than five', async () => {
     await signInAs(await makeUser({ presets: ['owner'] }));
@@ -86,15 +73,14 @@ describe('Settings', () => {
     });
   });
 
-  it('keeps what a modal does not send: a part of the marking policy, the grades without their scale', async () => {
+  it('keeps what a modal does not send', async () => {
     await signInAs(await makeUser({ presets: ['owner'] }));
-    const policy = (await getSettingsPage('evaluation')).value;
-    expect(await saveSettings(form({ key: 'evaluation', band1Pct: '95' }))).toMatchObject({ ok: true });
-    expect((await getSettingsPage('evaluation')).value).toEqual({ ...policy, band1Pct: 95 });
-
-    const grades = (await getSettingsPage('grading')).value;
-    expect(await saveSettings(form({ key: 'grading', absentGrade: 'AB' }))).toMatchObject({ ok: true });
-    expect((await getSettingsPage('grading')).value).toEqual({ ...grades, absentGrade: 'AB' });
+    const before = (await getSettingsPage('attainment')).value;
+    expect(await saveSettings(form({ key: 'attainment', targetPct: '65' }))).toMatchObject({ ok: true });
+    expect((await getSettingsPage('attainment')).value).toEqual({ ...before, targetPct: 65 });
+    expect(await saveSettings(form({ key: 'attainment', targetPct: String(before.targetPct) }))).toMatchObject({
+      ok: true,
+    });
   });
 
   it('has no least attendance until one is set, and none again when it is cleared (UNI-05)', async () => {

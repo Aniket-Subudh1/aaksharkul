@@ -14,7 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
-import { getRecordsGrid, listOfferingAssessments, type RecordCell } from '@/lib/data/assessments';
+import { getRecordsGrid, listOfferingAssessments, listTestParts, type RecordCell } from '@/lib/data/assessments';
 import { getClassroom } from '@/lib/data/classroom';
 import { formatDateTime, MODE_LABEL } from '@/lib/format';
 import { RECORD_MODES } from '@/lib/schemas/assessment';
@@ -69,7 +69,7 @@ async function Records({
       </Section>
     );
   }
-  const grid = await getRecordsGrid(offeringId, page, q);
+  const [grid, parts] = await Promise.all([getRecordsGrid(offeringId, page, q), listTestParts(offeringId)]);
   const assessments = `/courses/${offeringId}/assessments`;
   const cell = (value: RecordCell | undefined, recordId: string) => {
     if (!value || value.kind === 'not_yet') return <span className="text-muted-foreground">—</span>;
@@ -162,13 +162,7 @@ async function Records({
       </Section>
       {grid.canTeach &&
         RECORD_MODES.map((kind) => (
-          <NewAssessmentDialog
-            key={kind}
-            offeringId={offeringId}
-            mode={kind}
-            modules={modules}
-            theory={classroom.category === 'ugc' && classroom.credits.theory > 0}
-          />
+          <NewAssessmentDialog key={kind} offeringId={offeringId} mode={kind} modules={modules} parts={parts} />
         ))}
     </>
   );

@@ -5,7 +5,14 @@ import type { External } from '@/lib/domain/grades';
 import { roundHalfUp } from '@/lib/domain/round';
 import { istDayKey } from '@/lib/domain/time';
 import { BANK_CSV_COLUMNS, BANK_LIMITS, BankCsvRow } from '@/lib/schemas/bank';
-import { COMPONENTS, EndSemCsvRow, EXAM_CSV_COLUMNS, EXAM_LIMITS, type Component } from '@/lib/schemas/exams';
+import {
+  COMPONENT_WORD,
+  COMPONENTS,
+  EndSemCsvRow,
+  EXAM_CSV_COLUMNS,
+  EXAM_LIMITS,
+  type Component,
+} from '@/lib/schemas/exams';
 import { EnrollmentCsvRow } from '@/lib/schemas/structure';
 import { MemberCsvRow, PersonCsvRow } from '@/lib/schemas/workspace';
 
@@ -290,24 +297,27 @@ export function parseEndSemCsv(text: string): CsvResult<EndSemRow> {
   return errors.length > 0 ? { ok: false, errors } : { ok: true, rows };
 }
 
-// One row against its course: a mark (or AB) for each component the course has, within its maximum, and nothing for
-// one it lacks.
+// One row against its course: a mark (or AB) for each exam the course has, within what its paper is marked out of, and
+// nothing for a component it lacks or one without an exam (a maximum of 0). Whoever may not sit the exam (`barred`) may
+// be left blank.
 export function checkEndSemRow(
   row: EndSemRow,
-  course: { code: string; credits: Credits; maxima: Record<Component, number> },
+  course: { code: string; credits: Credits; maxima: Record<Component, number>; barred: boolean },
 ): { ok: true; externals: External[] } | { ok: false; message: string } {
   const problems: string[] = [];
   const externals: External[] = [];
   for (const component of COMPONENTS) {
     const value = row[component];
     const column = `${component}external`;
-    if (course.credits[component] === 0) {
-      if (value !== null) problems.push(`${column} has a mark, but ${course.code} has no ${component}.`);
+    const max = course.maxima[component];
+    if (course.credits[component] === 0 || max === 0) {
+      const lacks = `${COMPONENT_WORD[component]} ${max === 0 ? 'exam' : 'part'}`;
+      if (value !== null) problems.push(`${column} has a mark, but ${course.code} has no ${lacks}.`);
       continue;
     }
-    const max = course.maxima[component];
-    if (value === null) problems.push(`${column} is empty: give the mark, or AB.`);
-    else if (value === 'AB') externals.push({ component, marks: null, max, absent: true });
+    if (value === null) {
+      if (!course.barred) problems.push(`${column} is empty: give the mark, or AB.`);
+    } else if (value === 'AB') externals.push({ component, marks: null, max, absent: true });
     else if (value > max) problems.push(`${column} ${value} is more than ${max}.`);
     else externals.push({ component, marks: value, max, absent: false });
   }

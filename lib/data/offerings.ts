@@ -468,8 +468,6 @@ export type ClassFacts = OfferingRow & {
   planPublished: boolean;
   // Whether the viewer runs it, or only looks at it, as a dean.
   runs: boolean;
-  // M06: a class with credits whose marks are not locked, so whoever keeps the marking policy may give it today's.
-  refreshable: boolean;
 };
 
 // One class, for its side panel. Null for one that is not here, or that the viewer does not reach.
@@ -489,7 +487,6 @@ export async function getOfferingFacts(offeringId: string): Promise<ClassFacts |
     credits: formatCredits(found.credits),
     planPublished: Boolean(found.plan.publishedAt),
     runs: viewer.permissions.has('courses.manage'),
-    refreshable: viewer.permissions.has('evaluation.manage') && found.category === 'ugc' && !found.lockedAt,
   };
 }
 

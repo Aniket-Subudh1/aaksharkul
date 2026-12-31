@@ -25,6 +25,7 @@ import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
 import { User } from '@/lib/models/user';
 import { computeQueue, mailQueue, redis } from '@/lib/queue';
+import type { MarkingRules } from '@/lib/schemas/marking';
 import { SETTINGS } from '@/lib/schemas/settings';
 import { startComputeWorker } from '@/worker/jobs/compute';
 import {
@@ -35,15 +36,24 @@ import {
   makeOffering,
   makeProgram,
   makeUser,
+  markedBy,
   newId,
   paperFields,
+  RULES,
   signInAs,
 } from '../factories';
 
 // M09: attainment worked out by the real compute worker from real tests, attempts and end-semester rows.
 const NOT_FOUND = 'NEXT_HTTP_ERROR_FALLBACK;404';
 // The worked example has the theory external out of 50: the other theory parts make up the rest of 100.
-const POLICY = SETTINGS.evaluation.schema.parse({ theoryMidTerm1: 20, theoryMidTerm2: 20, theoryEndSem: 50 });
+const HALF: MarkingRules = {
+  ...RULES,
+  theory: {
+    ...RULES.theory,
+    parts: RULES.theory.parts.map((part) => (part.max === 15 ? { ...part, max: 20 } : part)),
+    externalMax: 50,
+  },
+};
 const doc = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
 // The worked example's marks: q1 (CO1, 5), q2 (CO2, 5), a1 (CO2, 10), a2 (CO3, 10), end-sem /50 (null: AB).
 const MARKS: [number, number, number, number, number | null][] = [
@@ -115,7 +125,6 @@ async function world(size = MARKS.length) {
     academicYear: '2026-27',
     startsOn: new Date(Date.UTC(2026, 6, i)),
     endsOn: new Date(Date.UTC(2026, 11, 15)),
-    status: 'current',
   });
   const intake = await Intake.create({
     programId: program._id,
@@ -163,7 +172,7 @@ async function world(size = MARKS.length) {
     programId: program._id,
     departmentId,
     credits: { theory: 3, practice: 0, project: 0 },
-    evaluation: POLICY,
+    policy: markedBy(HALF),
     facultyIds: [faculty._id],
   });
   await Promise.all(students.map((s) => enroll(offering._id, s._id)));

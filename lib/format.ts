@@ -1,8 +1,8 @@
 import type { AssessmentMode, ItemType, ProctorEvent } from '@/lib/schemas/assessment';
 import type { EngagementBand, EngagementSignal, EngagementTrend } from '@/lib/schemas/engagement';
-import type { RUBRICS } from '@/lib/domain/evaluation';
 import { roundHalfUp } from '@/lib/domain/round';
-import type { RubricComponent, TheoryPart, Trend } from '@/lib/schemas/marks';
+import type { Component } from '@/lib/schemas/exams';
+import type { Trend } from '@/lib/schemas/marks';
 import type { ClassState, OFFERING_STATUSES } from '@/lib/schemas/structure';
 
 const IST = 'Asia/Kolkata';
@@ -257,27 +257,14 @@ export const keptBy = (coordinator: { name: string } | null) =>
     ? `Kept by ${coordinator.name}, the course coordinator.`
     : 'Kept by the administrators until the course has a coordinator.';
 
-// M06: the marking policy's theory parts, the internal rubrics' criteria, and a student's trend.
-export const PART_LABEL: Record<TheoryPart, string> = {
-  midTerm1: 'Mid-term I',
-  midTerm2: 'Mid-term II',
-  assignment: 'Assignment',
-  attendance: 'Attendance',
+// What a course has credits in, as its marks name them.
+export const COMPONENT_LABEL: Record<Component, string> = {
+  theory: 'Theory',
+  practice: 'Practical',
+  project: 'Project',
 };
-export const CRITERION_LABEL: Record<(typeof RUBRICS)[RubricComponent][number], string> = {
-  practiceConcept: 'Concept',
-  practicePlanning: 'Planning and execution',
-  practiceResult: 'Result and interpretation',
-  practiceRecord: 'Record',
-  practiceConduct: 'Conduct',
-  practiceViva: 'Viva',
-  projectRelevance: 'Relevance',
-  projectLiterature: 'Literature',
-  projectMethodology: 'Methodology',
-  projectAnalysis: 'Analysis and results',
-  projectInterpretation: 'Interpretation',
-  projectReport: 'Report',
-};
+
+// M06: a student's trend.
 export const TREND_LABEL: Record<Trend, string> = {
   rising: 'Rising',
   dropping: 'Dropping',

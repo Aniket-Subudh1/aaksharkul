@@ -41,7 +41,7 @@ Write it to help the person who walks the checklist, not to look complete.
 
 ## 3. Open questions
 
-`@owner`: the owner decides. `@dev`: the developer settles and records. Product-wide questions are `Q-P`. Each milestone file's §19 holds its own questions with a recommendation and what each blocks; those of M19 and the ones that block M20, M20b and M21 are copied here. Count on 17 Dec 2026: M19 14, M19b 4, M20 17, M20b 6, M20c 5, M21 33, M22 12, M23 12, M24 22, M25 13, M26 17.
+`@owner`: the owner decides. `@dev`: the developer settles and records. Product-wide questions are `Q-P`. Each milestone file's §19 holds its own questions with a recommendation and what each blocks; those of M19 and the ones that block M20, M20b and M21 are copied here. Count on 17 Dec 2026: M19 14, M19b 4, M20 17, M20b 6, M20c 5, M21 33, M22 12, M23 12, M24 25, M25 13, M26 17.
 
 | Id | Question | For | Recommendation | Blocks |
 |---|---|---|---|---|
@@ -121,6 +121,8 @@ Write it to help the person who walks the checklist, not to look complete.
 | Q-P15 | Two people who edit the same record at once: the later save wins everywhere but where rows are changed one at a time (a programme's courses, its baskets). Tell the second one that it changed meanwhile? | @owner | Yes, with M26's hardening, for the records that matter: a person, a programme, a batch, a course | — |
 | M24 T5 | The mock-ups of Part 1 (https://claude.ai/artifact/FfricjWHK6GYx7qJE1q8sw), with six points: the menu says "Academic structure" and "Classes" in place of five items; a long list scrolls inside its window; the set-up list goes once its seven steps are done; people are short cards on a phone, in every workspace; one file box in the four places that take a file; a class is No teacher, Not open yet, No students, No course plan, Ready or Closed | @owner | Settled 30 Dec 2026: "Yes continue". Approved as drawn, with all six points | — |
 | M24 Q23 | A student without an e-mail who was removed and is added again starts anew: nothing but the roll number ties them to their marks and attendance here. Offer the old record by it? | @owner | Yes, offered at their row and never taken by itself: a college may give a roll number again | — |
+| M24 Q24 | What a term's SGPA counts. Of the five rule books read, two count every course, with 0 points for one that is failed or missed; two leave out those the student did not sit; one gives none until every course is passed | @owner | Every course, as until now and as the UGC's formula has it, until a university asks for another. Shown with the mock-ups of Part 2 | — |
+| M24 Q25 | Two things UNI-09 did not have, found in the rule books: a marking policy for single courses (four of the five mark an internship, a mini-project or a seminar in a way of its own), and an exam's paper marked out of another number than it counts for (100 that count 50) | @owner | Keep both: without them those universities cannot be marked here. Shown with the mock-ups of Part 2 | — |
 
 ## 4. Assumptions
 
@@ -5927,3 +5929,46 @@ In Vitest 5.0.4 a bare regular expression inside `toMatchObject` passes whatever
 - The sign-in page was asked for every three seconds from the push until the switch was over: 196 times, answered each time, the slowest in 1.9 s.
 - From outside: both sign-in pages and every file they name answer 200, `/api/health` is `"ok":true`, `live.` answers `OK`, the test service refuses a stranger; `/structure`, `/classes` and `/people` ask one to sign in.
 - "edge not set up: nothing cleared" in the deploy's log is as it should be: since D32 (27 Dec 2026) the pages go straight to the server, and no copy of them is kept elsewhere.
+
+### 2026-12-31 · M24/T6 and the first half of T8, marks by a university's own rules · Claude Code
+
+One change, as the arithmetic and what is marked by it cannot be told apart: T6 with the marks, locks and grade sheets of T8. The Dean's and the Head of department's part of the exam section, the other half of T8, comes on its own. The rule books of five universities and colleges, left unnamed, were read again for it, and each is a set of worked examples in the tests.
+
+**Created**
+
+- `lib/schemas/marking.ts` and its test: what a policy may say, with each mistake at the box that must change; what a new university starts from (`FIRST_RULES`); how the editor's boxes become rules.
+- `lib/domain/marking.ts` and its test: which policy a class belongs to, which parts a class has, what its tests can count toward. The five rule books are the vectors E10 to E14.
+- `lib/models/marking-policy.ts` (collection `markingPolicies`), `lib/data/marking-policies.ts`, `app/(app)/settings/marking-policy/actions.ts`, `tests/integration/marking-policies.test.ts`.
+
+**Changed**
+
+- **A class keeps a copy of its policy** (`offerings.policy`), taken when it is made, by hand or with its term (`lib/data/classes.ts`, `worker/jobs/classes.ts`, `app/(app)/classes/actions.ts`). Where marks are kept, a class with credits is refused while no policy covers its batch, and the message names the batch.
+- **The arithmetic** (`lib/domain/{evaluation,grades,csv,attainment}.ts`): parts of a university's own in every kind of course, the best of the tests, a paper marked out of another number than it counts for, the least marks to pass, the rounding, the grades. Whoever is below a least gets the last grade with the reason on the sheet: until now 40 of 40 internal marks and 0 of 60 in the exam was a pass. Whoever is below the least internal marks sits no exam, and none is waited for. A course without an exam waits for no exam mark.
+- **What is marked by it**: internal marks, the Marks tab and its page for typed marks, locks, the exam section's two files, grade sheets, a project's reviews, what a test counts toward, copied lessons, the report of internal marks (`lib/data/{internal-marks,marks,locks,exams,grade-sheets,projects,assessments,attainment}.ts` and the actions and pages of marks, exams, projects, assessments and content; `components/{assessment-builder,new-assessment-dialog,grade-sheet}.tsx`; `lib/format.ts`). The part names of one university are gone from the code.
+- A second file of exam marks that replaces a student's marks writes `endsem.changed` with both values; until now the log had one line for the whole file.
+- **Settings loses "Marking policy" and "Grades"** (`lib/schemas/{settings,modules}.ts`, `lib/data/settings.ts`, `app/(app)/settings/{page,forms}.tsx`; `app/(app)/settings/policy-section.tsx` and `components/settings-tables.tsx` deleted), and a class's panel "Use today's marking policy". The editor of policies is T9's, after its mock-ups; until it is there a policy can be read and saved by the server alone, so none of this goes live before T9.
+- `scripts/{seed,seed-load}.ts`, `tests/{setup,factories}.ts` and the tests of what is above.
+- Documents: `docs/01-PRODUCT.md` (UNI-09), `docs/02-ARCHITECTURE.md`, `docs/03-ENGINEERING.md` (§3.10, §4.7, §4.8, §5.5, §6), `docs/04-UX.md` (UX-06), the milestone (§5.7, §5.8, §8.3, §10.1, §14, §15, §18, §19), this file (§3).
+
+**For the student app's team** — `/api/mobile/v1/courses/<id>/marks` keeps its fields. `parts` holds theory's parts and `rubrics` those of the practical and the project, each with its label, as before; `parts[].key` is no longer one of four words but whatever the university's policy made it. In `/results` a kind of course without an exam is sent as 0 of 0. The least marks someone did not reach are not sent.
+
+**Not done**
+
+- The classes that exist have no policy yet: T7 gives them theirs. The two commits go live together.
+- A change to a policy reaches no class that exists: the button that gives it to them comes next.
+- No weights within a part: every test in it counts the same, whatever it is marked out of. The editor says so beside "Counts toward".
+
+**Assumptions**
+
+- A least is compared at two decimals, as the marks are shown, and the least of both together after the course's rounding: 34.5 % in the exam does not go up to 35, while 39.33 % in all passes as 40 where a university rounds up.
+- Of two policies that cover a class, one that names its course goes before one that names its programme, that before one for all, and then the one that begins last. Two that nobody could choose between are refused.
+- A class without a policy has no internal marks, and its course is named on a sheet as "no marking policy yet". Its projects are still reviewed, on the six points the platform has had since M07.
+- A part whose marks come from attendance counts live classes alone: a university that teaches in rooms has it typed.
+
+**Open questions** — M24 Q24 (what an SGPA counts) and Q25 (policies for single courses, and a paper of 100 that counts for less), both in §3.
+
+**Verification**
+
+- `npm test` → 2,140 pass. The whole integration suite, in six parts → 1,470 of 1,471 pass; the one, which still asked for the old parts, was put right and passes (`module-fields`, 4). Both runs were with T7 in the tree. This commit alone: `npm test` → 2,138 pass, the five integration files closest to it → 79 pass. Types and lint clean.
+- The same 60,000 made-up classes, worked out by the live release's own code and by this one → no internal mark, no percentage and no grade differs where a kind of course has an exam. In 87 classes an old policy gives an exam 0 marks: this release reads that as no exam.
+- No browser test was run: those that read the old names of the parts change with the screens (T9).

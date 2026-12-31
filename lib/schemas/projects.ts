@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { istDate, istTime, objectId, richText } from '@/lib/schemas/common';
+import { marksGrid } from '@/lib/schemas/marks';
 
 // M07.
 export const PROJECT_STATUSES = ['active', 'completed'] as const;
@@ -70,18 +71,4 @@ export const SaveReview = z.object({
 });
 export const ReviewRef = z.object({ reviewId: objectId });
 
-// One review's marks: the members in order, then each member's six criteria in the policy's order (blank: not marked).
-export const SaveReviewMarks = z.object({
-  reviewId: objectId,
-  'student[]': list(objectId, PROJECT_LIMITS.members),
-  'mark[]': list(
-    z.union([
-      z.literal('').transform(() => null),
-      z.coerce
-        .number({ error: 'Enter a number.' })
-        .min(0, 'Marks cannot be negative.')
-        .multipleOf(0.01, 'Use at most two decimals.'),
-    ]),
-    PROJECT_LIMITS.members * 6,
-  ),
-});
+export const SaveReviewMarks = z.object({ reviewId: objectId, ...marksGrid(PROJECT_LIMITS.members) });

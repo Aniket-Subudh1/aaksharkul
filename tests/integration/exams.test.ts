@@ -11,7 +11,6 @@ import {
   unlockOffering,
   unpublishGradeSheets,
 } from '@/app/(app)/admin/exams/actions';
-import { refreshEvaluation } from '@/app/(app)/classes/actions';
 import { GET as exportInternalMarks } from '@/app/api/exports/internal-marks/route';
 import { getExamIntake, getMyResults } from '@/lib/data/exams';
 import { db } from '@/lib/db';
@@ -32,11 +31,21 @@ import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
 import { User } from '@/lib/models/user';
 import { computeQueue, mailQueue, redis } from '@/lib/queue';
-import { SETTINGS } from '@/lib/schemas/settings';
+import type { MarkingRules } from '@/lib/schemas/marking';
 import { startComputeWorker } from '@/worker/jobs/compute';
-import { enroll, form, makeAssessment, makeCourse, makeOffering, makeUser, newId, signInAs } from '../factories';
+import {
+  enroll,
+  form,
+  makeAssessment,
+  makeCourse,
+  makeOffering,
+  makeUser,
+  markedBy,
+  newId,
+  RULES,
+  signInAs,
+} from '../factories';
 
-const POLICY = SETTINGS.evaluation.schema.parse({});
 const FULL = {
   practiceConcept: 4,
   practicePlanning: 8,
@@ -95,7 +104,6 @@ async function world() {
     academicYear: '2026-27',
     startsOn: new Date(Date.UTC(2026, 6, i)),
     endsOn: new Date(Date.UTC(2026, 11, 15)),
-    status: 'current',
   });
   const programId = newId();
   const intake = await Intake.create({
@@ -113,8 +121,8 @@ async function world() {
 }
 type World = Awaited<ReturnType<typeof world>>;
 
-// A credit course of the batch this term with every student enrolled.
-async function course(w: World, credits: ReturnType<typeof c>, code?: string) {
+// A credit course of the batch this term with every student enrolled, marked by these rules (null: by none yet).
+async function course(w: World, credits: ReturnType<typeof c>, code?: string, rules: MarkingRules | null = RULES) {
   const made = await makeCourse({ credits, ...(code ? { code } : {}) });
   const offering = await makeOffering({
     courseId: made._id,
@@ -122,7 +130,7 @@ async function course(w: World, credits: ReturnType<typeof c>, code?: string) {
     intakeId: w.intake._id,
     programId: w.intake.programId,
     credits,
-    evaluation: POLICY,
+    policy: rules && markedBy(rules),
   });
   await Promise.all(w.students.map((s) => enroll(offering._id, s._id)));
   return { code: made.code ?? '', offering, id: String(offering._id) };
@@ -160,7 +168,7 @@ describe('locking (T3, CE-12, AC-M08-01)', () => {
     expect(listed.courses[0]).toMatchObject({
       students: 3,
       complete: 2,
-      incomplete: [{ rollNo: w.students[2].rollNo, why: 'Practice internal missing: rubric not filled' }],
+      incomplete: [{ rollNo: w.students[2].rollNo, why: 'Practical internal missing: Viva' }],
       locked: null,
     });
     expect(await lockOffering(form({ offeringId: id, overrideReason: 'too short' }))).toMatchObject({
@@ -176,7 +184,6 @@ describe('locking (T3, CE-12, AC-M08-01)', () => {
       after: { incomplete: 1 },
     });
     expect(await lockOffering(form({ offeringId: id }))).toMatchObject({ code: 'CONFLICT' });
-    expect(await refreshEvaluation(form({ offeringId: id }))).toMatchObject({ code: 'LOCKED' });
   });
 
   it('locks a complete course without a reason; a student or teacher cannot lock', async () => {
@@ -302,7 +309,7 @@ describe('the exam section’s file (T4, T5, AC-M08-02, AC-M08-03)', () => {
     ];
     const lacking = await importEndSem(form({ ...w.ids, file: csvFile(extra.join('\n')) }));
     expect(!lacking.ok && lacking.fieldErrors?.file).toEqual([
-      `Row 3: projectexternal has a mark, but ${code} has no project.`,
+      `Row 3: projectexternal has a mark, but ${code} has no project part.`,
     ]);
     expect(
       await SyncRun.findOne({ kind: 'exam_pull_csv', intakeId: w.intake._id, status: 'failed' })
@@ -472,5 +479,181 @@ describe('grade sheets (T6, AC-M08-04, AC-M08-05)', () => {
       missing: [`${dect.code} was unlocked after these were worked out.`],
     });
     expect(await publishGradeSheets(w.ids)).toMatchObject({ code: 'CONFLICT' });
+  });
+});
+
+describe('classes marked by rules of their own (M24, UNI-09)', () => {
+  const rulesWith = (change: (rules: MarkingRules) => void) => {
+    const rules = structuredClone(RULES);
+    change(rules);
+    return rules;
+  };
+  const HEAD = 'rollno,coursecode,termcode,theoryexternal,practiceexternal,projectexternal';
+  const send = (w: World, rows: [student: number, code: string, practice: string | number][]) => {
+    const lines = rows.map(([i, code, practice]) => `${w.students[i].rollNo},${code},${w.term.code},,${practice},`);
+    return importEndSem(form({ ...w.ids, file: csvFile([HEAD, ...lines].join('\n')) }));
+  };
+  const refusedFor = async (sent: ReturnType<typeof send>) => {
+    const result = await sent;
+    return result.ok ? [] : (result.fieldErrors?.file ?? []);
+  };
+  const sheetsNow = async (w: World) => {
+    expect(await computeGradeSheets(w.ids)).toMatchObject({ ok: true, data: { started: true } });
+    const run = await SyncRun.findOne({ kind: 'grade_sheets', intakeId: w.intake._id }).sort({ startedAt: -1 }).lean();
+    await finished(`gs-${String(run?._id)}`);
+    return Promise.all(w.students.map((s) => GradeSheet.findOne({ termId: w.term._id, studentId: s._id }).lean()));
+  };
+
+  it('take marks out of what the exam’s paper is, and none where there is no exam', async () => {
+    const w = await world();
+    const papers = rulesWith((rules) => (rules.practice.paperMax = 100));
+    const noExam = rulesWith(({ practice }) => {
+      practice.externalMax = 0;
+      practice.parts = practice.parts.map((part) => ({ ...part, max: 2 * part.max }));
+    });
+    const big = await course(w, c(0, 2, 0), undefined, papers);
+    const lab = await course(w, c(0, 2, 0), undefined, noExam);
+    for (const { offering } of [big, lab]) {
+      await Promise.all(w.students.map((s) => rubric(offering._id, s._id, FULL)));
+    }
+    await signInAs(w.admin);
+    await lockOffering(form({ offeringId: lab.id }));
+    const nothing = await exported(w);
+    expect([nothing.status, await nothing.text()]).toEqual([
+      400,
+      'None of the locked courses has an exam, so there is nothing to send.',
+    ]);
+    await lockOffering(form({ offeringId: big.id }));
+    const file = await (await exported(w)).text();
+    expect(file).toContain(big.code);
+    expect(file).not.toContain(lab.code);
+    expect((await getExamIntake(w.ids.intakeId, { termId: w.ids.termId, page: 1 })).courses).toMatchObject(
+      [big, lab]
+        .toSorted((a, b) => a.code.localeCompare(b.code))
+        .map(({ code }) => ({ code, exam: code === big.code })),
+    );
+
+    expect(await refusedFor(send(w, [[0, big.code, 101]]))).toEqual(['Row 2: practiceexternal 101 is more than 100.']);
+    expect(await refusedFor(send(w, [[0, lab.code, 40]]))).toEqual([
+      `Row 2: practiceexternal has a mark, but ${lab.code} has no practical exam.`,
+    ]);
+    const all = [0, 1, 2].map((i): [number, string, number] => [i, big.code, 71]);
+    expect(await send(w, all)).toMatchObject({ ok: true, data: { rows: 3 } });
+    // 40.5 + 71 of 100 brought down to 50, 35.5, are 76; the laboratory’s 40.5 of 100 are its whole mark.
+    const [sheet] = await sheetsNow(w);
+    expect(sheet).toMatchObject({ status: 'draft', credits: 4, sgpa: 6 });
+    const rowOf = (code: string) => sheet?.rows.find((row) => row.courseCode === code);
+    expect(rowOf(big.code)).toMatchObject({
+      pct: 76,
+      grade: 'A',
+      components: [{ internal: 40.5, internalMax: 50, external: 35.5, externalMax: 50, marks: 76 }],
+    });
+    expect(rowOf(lab.code)).toMatchObject({
+      pct: 41,
+      grade: 'P',
+      components: [{ internal: 40.5, internalMax: 100, external: null, externalMax: 0, absent: false }],
+    });
+  });
+
+  it('ask no exam of whoever is below the least internal marks, whose sheet says so', async () => {
+    const w = await world();
+    const rules = rulesWith((own) => (own.practice.pass = { internal: 40, exam: 35, together: 40 }));
+    const { offering, id, code } = await course(w, c(0, 2, 0), undefined, rules);
+    const [a, b, low] = w.students;
+    await Promise.all([a, b].map((s) => rubric(offering._id, s._id, FULL)));
+    // 19 of 50; the least is 20.
+    await rubric(offering._id, low._id, { ...FULL, practicePlanning: 2, practiceRecord: 0.5, practiceResult: 0.5 });
+    await signInAs(w.admin);
+    expect(await lockOffering(form({ offeringId: id }))).toMatchObject({ ok: true, data: { incomplete: 0 } });
+    expect((await InternalMark.findOne({ offeringId: id, studentId: low._id }).lean())?.components).toMatchObject({
+      practice: 19,
+    });
+    const blank = (i: number): [number, string, string] => [i, code, ''];
+    expect(await refusedFor(send(w, [[0, code, 45], blank(1), blank(2)]))).toEqual([
+      'Row 3: practiceexternal is empty: give the mark, or AB.',
+    ]);
+    expect(await send(w, [[0, code, 45], [1, code, 17], blank(2)])).toMatchObject({ ok: true, data: { rows: 3 } });
+    const page = await getExamIntake(w.ids.intakeId, { termId: w.ids.termId, page: 1 });
+    expect(page.courses).toMatchObject([{ students: 3, endSem: 3 }]);
+    const rows = (await sheetsNow(w)).map((sheet) => sheet?.rows.at(0));
+    expect(rows).toMatchObject([
+      { pct: 86, grade: 'A+', below: [] },
+      // 40.5 + 17 are 58, a B, but 35 % of the exam’s 50 are 17.5.
+      { pct: 58, grade: 'F', gradePoint: 0, below: [{ component: 'practice', on: 'exam', least: 17.5 }] },
+      { pct: 19, grade: 'F', gradePoint: 0, below: [{ component: 'practice', on: 'internal', least: 20 }] },
+    ]);
+  });
+
+  it('keep what a mark was when a file puts another in its place', async () => {
+    const w = await world();
+    const { offering, code } = await course(w, c(0, 2, 0));
+    await signInAs(w.admin);
+    const given = (first: number): [number, string, number][] => [
+      [0, code, first],
+      [1, code, 40],
+      [2, code, 41],
+    ];
+    const told = async () =>
+      (await AuditLog.find({ action: 'endsem.imported', entityId: w.ids.intakeId }).sort({ _id: 1 }).lean()).map(
+        ({ after }) => Object(after).replaced,
+      );
+    const changed = () => AuditLog.find({ action: 'endsem.changed', offeringId: offering._id }).lean();
+    await send(w, given(45));
+    await send(w, given(45));
+    expect(await changed()).toEqual([]);
+    await send(w, given(47));
+    expect(await told()).toEqual([0, 0, 1]);
+    const mark = (marks: number) => ({ externals: [{ component: 'practice', marks, max: 50, absent: false }] });
+    expect(await changed()).toMatchObject([
+      { actorId: w.admin._id, entity: 'student', entityId: w.students[0]._id, before: mark(45), after: mark(47) },
+    ]);
+  });
+
+  it('wait while the batch’s grade sheets are worked out', async () => {
+    const w = await world();
+    const { id, code } = await course(w, c(0, 2, 0));
+    await Offering.updateOne({ _id: id }, { $set: { lockedAt: new Date() } });
+    const run = await SyncRun.create({
+      kind: 'grade_sheets',
+      termId: w.term._id,
+      intakeId: w.intake._id,
+      status: 'running',
+      actorId: w.admin._id,
+      startedAt: new Date(),
+    });
+    await signInAs(w.admin);
+    const wait = {
+      code: 'CONFLICT',
+      message: 'The grade sheets are being worked out. Try again when that has finished.',
+    };
+    const unlock = () => unlockOffering(form({ offeringId: id, reason: 'A mark needs a correction.' }));
+    expect(await send(w, [[0, code, 45]])).toMatchObject(wait);
+    expect(await unlock()).toMatchObject(wait);
+    expect(await publishGradeSheets(w.ids)).toMatchObject(wait);
+    await SyncRun.updateOne({ _id: run._id }, { $set: { status: 'succeeded', finishedAt: new Date() } });
+    expect(await send(w, [[0, code, 45]])).toMatchObject({ ok: true });
+    expect(await unlock()).toMatchObject({ ok: true });
+  });
+
+  it('have nothing to lock, to take or to grade before they have any', async () => {
+    const w = await world();
+    const { id, code } = await course(w, c(0, 2, 0), undefined, null);
+    await signInAs(w.admin);
+    const why = 'This class has no marking policy yet, so it has no marks to lock.';
+    expect(await lockOffering(form({ offeringId: id, overrideReason: REASON }))).toMatchObject({
+      code: 'CONFLICT',
+      message: why,
+    });
+    expect(await lockCompleteCourses(w.ids)).toMatchObject({ ok: true, data: { queued: 1 } });
+    const run = await SyncRun.findOne({ kind: 'marks_lock', intakeId: w.intake._id }).lean();
+    await finished(`lock-${String(run?._id)}-${id}`);
+    expect(await SyncRun.findById(run?._id).lean()).toMatchObject({ failures: [{ message: why }] });
+    expect((await Offering.findById(id).lean())?.lockedAt).toBeUndefined();
+    expect(await refusedFor(send(w, [[0, code, 45]]))).toEqual([
+      `Row 2: ${code} has no marking policy yet, so nothing says what its exam is out of.`,
+    ]);
+    for (const sheet of await sheetsNow(w)) {
+      expect(sheet).toMatchObject({ status: 'incomplete', missing: [`${code}: no marking policy yet`] });
+    }
   });
 });

@@ -30,6 +30,18 @@ const planSchema = new Schema(
   { _id: false },
 );
 
+// M24 (UNI-09): the marking policy a class with credits is marked by, as it was when the class got it.
+const policySchema = new Schema(
+  {
+    // Null: made from what the workspace had before it had policies.
+    policyId: { type: Schema.Types.ObjectId, default: null },
+    name: { type: String, required: true },
+    version: { type: Number, required: true },
+    rules: { type: Schema.Types.Mixed, required: true },
+  },
+  { _id: false },
+);
+
 const offeringSchema = new Schema(
   {
     workspaceId: workspaceKey,
@@ -60,6 +72,7 @@ const offeringSchema = new Schema(
     // non-credit course). Later edits to either leave this offering's marks alone.
     credits: { type: creditsSchema, required: true },
     evaluation: { type: Schema.Types.Mixed, default: null },
+    policy: { type: policySchema, default: null },
     projectMode: { type: String, enum: PROJECT_MODES, default: null },
     modules: { type: [moduleSchema], default: [] },
     plan: { type: planSchema, default: () => ({ version: 0 }) },

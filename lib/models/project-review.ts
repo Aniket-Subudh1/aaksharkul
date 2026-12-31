@@ -1,8 +1,8 @@
 import mongoose, { Schema, type FlattenMaps, type InferSchemaType, type Model } from 'mongoose';
 import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 
-// M07 decision 2: one review of a project, marked on the evaluation policy's six internal project criteria for
-// each member. A student's project internal is the reviews' average per criterion.
+// M07 decision 2: one review of a project, each member marked on the parts of the class's rules that come from reviews.
+// What a student has in such a part is the mean of the reviews that marked it.
 const projectReviewSchema = new Schema(
   {
     workspaceId: workspaceKey,

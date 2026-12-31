@@ -1,18 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { externalMaxima, gradeFor, gradeSheet, gradeSheetRow, internalMaxima, sgpa, type CourseMarks } from './grades';
-import { SETTINGS } from '@/lib/schemas/settings';
+import {
+  externalMaxima,
+  gradeFor,
+  gradeSheet,
+  gradeSheetRow,
+  internalMaxima,
+  paperMaxima,
+  sgpa,
+  type CourseMarks,
+} from './grades';
+import type { Component } from '@/lib/schemas/exams';
+import { FIRST_RULES, type MarkingRules } from '@/lib/schemas/marking';
 
-const policy = SETTINGS.evaluation.schema.parse({});
-const grading = SETTINGS.grading.schema.parse({});
 const c = (theory: number, practice: number, project: number) => ({ theory, practice, project });
-const ext = (component: 'theory' | 'practice' | 'project', marks: number | 'AB') => ({
+const ext = (component: Component, marks: number | 'AB', max = component === 'theory' ? 60 : 50) => ({
   component,
   marks: marks === 'AB' ? null : marks,
-  max: component === 'theory' ? 60 : 50,
+  max,
   absent: marks === 'AB',
 });
+// 40 + 60, 50 + 50 and 50 + 50, rounded up, with 35 % asked in each exam.
+const RULES: MarkingRules = { ...FIRST_RULES, rounding: 'up' };
 const course = (over: Partial<CourseMarks> & Pick<CourseMarks, 'courseCode' | 'credits'>): CourseMarks => ({
-  policy,
+  rules: RULES,
   locked: true,
   internals: {},
   externals: [],
@@ -40,9 +50,12 @@ const DEMO1014 = course({
 });
 
 describe('maxima', () => {
-  it('splits each component of the default policy into its internal and external parts', () => {
-    expect(internalMaxima(policy)).toEqual({ theory: 40, practice: 50, project: 50 });
-    expect(externalMaxima(policy)).toEqual({ theory: 60, practice: 50, project: 50 });
+  it('splits each component into what its parts and its exam count for', () => {
+    expect(internalMaxima(RULES)).toEqual({ theory: 40, practice: 50, project: 50 });
+    expect(externalMaxima(RULES)).toEqual({ theory: 60, practice: 50, project: 50 });
+    expect(paperMaxima(RULES)).toEqual({ theory: 60, practice: 50, project: 50 });
+    const hundred = { ...RULES, theory: { ...RULES.theory, paperMax: 100 } };
+    expect([externalMaxima(hundred).theory, paperMaxima(hundred).theory]).toEqual([60, 100]);
   });
 });
 
@@ -57,7 +70,7 @@ describe('gradeFor', () => {
     [39, 'F', 0],
     [0, 'F', 0],
   ])('%d %% → %s (%d)', (pct, grade, points) => {
-    expect(gradeFor(pct, grading.scale)).toEqual({ grade, points });
+    expect(gradeFor(pct, RULES.grades.scale)).toEqual({ grade, points });
   });
 });
 
@@ -67,17 +80,27 @@ describe('gradeSheet', () => {
     [DEMO1535, 76, 'A', 8],
     [DEMO1014, 61, 'B+', 7],
   ])('%s', (marks, pct, grade, gradePoint) => {
-    const result = gradeSheetRow(marks, grading);
-    expect(result).toMatchObject({ ok: true, row: { pct, grade, gradePoint } });
+    expect(gradeSheetRow(marks)).toMatchObject({ ok: true, row: { pct, grade, gradePoint, below: [] } });
   });
 
   it('gives the worked example SGPA 103 / 12 = 8.58', () => {
-    const sheet = gradeSheet([DECT0901, DEMO1535, DEMO1014], grading);
+    const sheet = gradeSheet([DECT0901, DEMO1535, DEMO1014]);
     expect(sheet).toMatchObject({ status: 'draft', credits: 12, sgpa: 8.58 });
   });
 
+  it('grades a new university’s first class: 28 and 45 are 73, an A (E1)', () => {
+    const first = course({
+      courseCode: 'C1',
+      credits: c(3, 0, 0),
+      rules: FIRST_RULES,
+      internals: { theory: 28 },
+      externals: [ext('theory', 45)],
+    });
+    expect(gradeSheetRow(first)).toMatchObject({ ok: true, row: { pct: 73, grade: 'A', gradePoint: 8 } });
+  });
+
   it('keeps each component as internal + external out of 100', () => {
-    const result = gradeSheetRow(DEMO1535, grading);
+    const result = gradeSheetRow(DEMO1535);
     expect(result.ok && result.row.components).toEqual([
       { component: 'theory', internal: 30, internalMax: 40, external: 44, externalMax: 60, absent: false, marks: 74 },
       { component: 'project', internal: 40, internalMax: 50, external: 40, externalMax: 50, absent: false, marks: 80 },
@@ -87,41 +110,187 @@ describe('gradeSheet', () => {
   it('gives Ab, 0 points, for AB in practice only; its credits stay in the SGPA (4.42)', () => {
     const absent = course({ ...DECT0901, internals: { theory: 30, practice: 45, project: 47 } });
     absent.externals = [ext('theory', 57), ext('practice', 'AB'), ext('project', 45)];
-    expect(gradeSheetRow(absent, grading)).toMatchObject({
-      ok: true,
-      row: { pct: 73, grade: 'Ab', gradePoint: 0 },
-    });
-    expect(gradeSheet([absent, DEMO1535, DEMO1014], grading)).toMatchObject({ credits: 12, sgpa: 4.42 });
+    expect(gradeSheetRow(absent)).toMatchObject({ ok: true, row: { pct: 73, grade: 'Ab', gradePoint: 0, below: [] } });
+    expect(gradeSheet([absent, DEMO1535, DEMO1014])).toMatchObject({ credits: 12, sgpa: 4.42 });
   });
 
-  it('leaves the SGPA out when the settings hide it', () => {
-    expect(gradeSheet([DECT0901], { ...grading, showSgpa: false })).toMatchObject({ status: 'draft', sgpa: null });
+  it('leaves the SGPA out when the rules of one of its courses hide it', () => {
+    const hidden = { ...RULES, grades: { ...RULES.grades, showSgpa: false } };
+    expect(gradeSheet([DECT0901, { ...DEMO1535, rules: hidden }])).toMatchObject({ status: 'draft', sgpa: null });
   });
 
   it('guesses nothing: an unlocked course, a missing internal and a missing end-sem row are listed', () => {
-    const sheet = gradeSheet(
-      [
-        { ...DEMO1535, locked: false },
-        { ...DEMO1014, internals: { theory: null, project: 30 }, notes: { theory: 'attendance' } },
-        { ...DECT0901, externals: null },
-      ],
-      grading,
-    );
+    const sheet = gradeSheet([
+      { ...DEMO1535, locked: false },
+      { ...DEMO1014, internals: { theory: null, project: 30 }, notes: { theory: 'Attendance' } },
+      { ...DECT0901, externals: null },
+      { ...DEMO1535, externals: [ext('theory', 44)] },
+    ]);
     expect(sheet).toEqual({
       status: 'incomplete',
       missing: [
         'DEMO1535: marks not locked yet',
-        'DEMO1014: theory internal missing (attendance)',
+        'DEMO1014: theory internal missing (Attendance)',
         'DECT0901: no end-semester marks',
+        'DEMO1535: no project external mark',
       ],
+    });
+  });
+
+  it('waits for the marking policy of a class that has none, and says nothing else of it', () => {
+    expect(gradeSheet([DECT0901, { ...DEMO1535, rules: null, locked: false, externals: null }])).toEqual({
+      status: 'incomplete',
+      missing: ['DEMO1535: no marking policy yet'],
     });
   });
 
   it('keeps at most 20 reasons', () => {
     const courses = Array.from({ length: 25 }, (_, i) => ({ ...DEMO1535, courseCode: `C${i}`, externals: null }));
-    const sheet = gradeSheet(courses, grading);
+    const sheet = gradeSheet(courses);
     expect(sheet.status === 'incomplete' && sheet.missing).toHaveLength(20);
     expect(sheet.status === 'incomplete' && sheet.missing.at(-1)).toBe('and 6 more');
+  });
+});
+
+describe('the least marks to pass', () => {
+  const theory = (internal: number, exam: number | 'AB' | null, pass: Partial<MarkingRules['theory']['pass']>) => {
+    const least = { internal: null, exam: null, together: null, ...pass };
+    return gradeSheetRow(
+      course({
+        courseCode: 'C1',
+        credits: c(3, 0, 0),
+        rules: { ...FIRST_RULES, theory: { ...FIRST_RULES.theory, pass: least } },
+        internals: { theory: internal },
+        externals: exam === null ? null : [ext('theory', exam)],
+      }),
+    );
+  };
+
+  it('full internal marks and nothing in the exam was a pass before there were any, and is none with 35 %', () => {
+    expect(theory(40, 0, {})).toMatchObject({ ok: true, row: { pct: 40, grade: 'P', gradePoint: 4, below: [] } });
+    expect(theory(40, 0, { exam: 35 })).toMatchObject({
+      ok: true,
+      row: { pct: 40, grade: 'F', gradePoint: 0, below: [{ component: 'theory', on: 'exam', least: 21 }] },
+    });
+  });
+
+  it('counts a mark as it is shown, so one that only binary sums keep below is reached', () => {
+    // 35 % of 40 is 14; 10 × (0 + 0.72 + 0.04) + 3 and the like come out as 13.999999999999998.
+    expect(theory(13.999999999999998, 30, { internal: 35 })).toMatchObject({ ok: true, row: { below: [] } });
+    expect(theory(13.99, 30, { internal: 35 })).toMatchObject({
+      ok: true,
+      row: { grade: 'F', below: [{ component: 'theory', on: 'internal', least: 14 }] },
+    });
+  });
+
+  it('asks for both together after the rounding', () => {
+    expect(theory(15.5, 24, { together: 40 })).toMatchObject({ ok: true, row: { pct: 40, grade: 'P', below: [] } });
+    expect(theory(15.4, 24, { together: 40 })).toMatchObject({
+      ok: true,
+      row: { pct: 39, grade: 'F', below: [{ component: 'theory', on: 'together', least: 40 }] },
+    });
+  });
+
+  it('waits for no exam of whoever may not sit it, and says the internal marks before an AB', () => {
+    const below = [{ component: 'theory', on: 'internal', least: 16 }];
+    expect(theory(12, null, { internal: 40, exam: 35 })).toMatchObject({
+      ok: true,
+      row: { pct: 12, grade: 'F', below, components: [{ external: null, absent: false }] },
+    });
+    expect(theory(12, 'AB', { internal: 40, exam: 35 })).toMatchObject({ ok: true, row: { grade: 'F', below } });
+    expect(theory(16, 'AB', { internal: 40, exam: 35 })).toMatchObject({ ok: true, row: { grade: 'Ab', below: [] } });
+    // One whose internal marks are not known yet is not taken for one below them.
+    const open = course({ courseCode: 'C1', credits: c(3, 0, 0), internals: { theory: null }, externals: null });
+    open.rules = {
+      ...FIRST_RULES,
+      theory: { ...FIRST_RULES.theory, pass: { internal: 40, exam: null, together: null } },
+    };
+    expect(gradeSheetRow(open)).toEqual({
+      ok: false,
+      missing: ['C1: theory internal missing', 'C1: no end-semester marks'],
+    });
+  });
+});
+
+describe('a component without an exam', () => {
+  const rules: MarkingRules = {
+    ...FIRST_RULES,
+    practice: {
+      parts: [{ ...FIRST_RULES.practice.parts[0], max: 100 }],
+      externalMax: 0,
+      paperMax: null,
+      pass: { internal: null, exam: null, together: 50 },
+    },
+  };
+  it('is graded by its internal marks alone, and nothing is asked of the exam section', () => {
+    const lab = course({ courseCode: 'L1', credits: c(0, 2, 0), rules, internals: { practice: 50 }, externals: null });
+    expect(gradeSheetRow(lab)).toEqual({
+      ok: true,
+      row: {
+        components: [
+          {
+            component: 'practice',
+            internal: 50,
+            internalMax: 100,
+            external: null,
+            externalMax: 0,
+            absent: false,
+            marks: 50,
+          },
+        ],
+        pct: 50,
+        grade: 'B',
+        gradePoint: 6,
+        below: [],
+      },
+    });
+    expect(gradeSheetRow({ ...lab, internals: { practice: 49.4 } })).toMatchObject({
+      ok: true,
+      row: { pct: 49, grade: 'F', below: [{ component: 'practice', on: 'together', least: 50 }] },
+    });
+  });
+  it('still waits for the exam of its other component', () => {
+    const both = course({
+      courseCode: 'C2',
+      credits: c(3, 1, 0),
+      rules,
+      internals: { theory: 30, practice: 80 },
+      externals: null,
+    });
+    expect(gradeSheetRow(both)).toEqual({ ok: false, missing: ['C2: no end-semester marks'] });
+    expect(gradeSheetRow({ ...both, externals: [ext('theory', 45)] })).toMatchObject({ ok: true, row: { pct: 76 } });
+  });
+});
+
+describe('a paper marked out of more than it counts', () => {
+  const rules: MarkingRules = { ...FIRST_RULES, theory: { ...FIRST_RULES.theory, paperMax: 100 } };
+  const marked = (marks: number, max: number) =>
+    gradeSheetRow(
+      course({
+        courseCode: 'C1',
+        credits: c(3, 0, 0),
+        rules,
+        internals: { theory: 30 },
+        externals: [ext('theory', marks, max)],
+      }),
+    );
+  it('is brought down to what it counts: 71 of 100 are 42.6 of 60', () => {
+    expect(marked(71, 100)).toMatchObject({
+      ok: true,
+      row: { components: [{ external: 42.6, externalMax: 60, marks: 72.6 }], pct: 73, grade: 'A', below: [] },
+    });
+    // 35 % of the paper is 35 % of what it counts.
+    expect(marked(35, 100)).toMatchObject({ ok: true, row: { below: [] } });
+    expect(marked(34, 100)).toMatchObject({
+      ok: true,
+      row: { below: [{ component: 'theory', on: 'exam', least: 21 }] },
+    });
+  });
+  it('is not taken for marks brought in while its policy said otherwise', () => {
+    expect(marked(42, 60)).toEqual({
+      ok: false,
+      missing: ['C1: the theory exam was marked out of 60, and its marking policy says 100'],
+    });
   });
 });
 

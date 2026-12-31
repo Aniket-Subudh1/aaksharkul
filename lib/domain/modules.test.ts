@@ -35,7 +35,7 @@ describe('the module rules', () => {
     ['tabOn(content, [core, courses])', tabOn('content', ['core', 'courses']), true],
     ['tabOn(live, university)', tabOn('live', KIND_MODULES.university), false],
     ['settingsOn(lessons, individual)', settingsOn('lessons', KIND_MODULES.individual), true],
-    ['settingsOn(grading, individual)', settingsOn('grading', KIND_MODULES.individual), false],
+    ['settingsOn(attainment, individual)', settingsOn('attainment', KIND_MODULES.individual), false],
     ['jobRuns(testStats, [core, tests])', jobRuns('testStats', ['core', 'tests']), true],
     ['jobRuns(testStats, [core])', jobRuns('testStats', ['core']), false],
     ['jobRuns(proctorRetention, [core]), M20 §6.4', jobRuns('proctorRetention', ['core']), true],

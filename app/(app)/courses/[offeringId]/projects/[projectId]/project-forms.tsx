@@ -80,7 +80,7 @@ export function ReviewDialog({
       openParam={openParam}
       icon={<PageIcon name="evaluation" className="size-8" />}
       title={review ? 'Edit the review' : 'New review'}
-      description="Marked on the marking policy’s project rubric. The project internal is the average of the reviews."
+      description="Its members are marked in it. A student’s project marks are the average of their reviews."
       action={saveReview}
       submitLabel={review ? 'Save changes' : 'Add review'}
       successMessage={review ? 'Review saved.' : 'Review added.'}

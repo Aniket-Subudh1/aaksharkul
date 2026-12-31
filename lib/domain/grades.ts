@@ -1,36 +1,29 @@
-import { creditTotal, type Credits } from '@/lib/domain/catalog';
-import { coursePercentage, rubricMax, type ComponentMarks } from '@/lib/domain/evaluation';
-import { roundHalfUp } from '@/lib/domain/round';
-import { COMPONENTS, EXAM_LIMITS, type Component } from '@/lib/schemas/exams';
-import type { SettingsValue } from '@/lib/schemas/settings';
+import { componentsOf, creditTotal, type Credits } from '@/lib/domain/catalog';
+import { coursePercentage, roundedBy, type ComponentMarks } from '@/lib/domain/evaluation';
+import { paperOf } from '@/lib/domain/marking';
+import { ceilTo, roundHalfUp } from '@/lib/domain/round';
+import { BELOW, COMPONENT_WORD, EXAM_LIMITS, type Component } from '@/lib/schemas/exams';
+import type { MarkingRules } from '@/lib/schemas/marking';
 
 // (M08): a student's grade sheet for a term, from the locked internal marks and the exam section's marks.
 
-type Policy = SettingsValue<'evaluation'>;
-type Grading = SettingsValue<'grading'>;
 type Maxima = Record<Component, number>;
 
-// Each component is out of 100: the internal is what the policy's parts or rubric add up to.
-export function internalMaxima(policy: Policy): Maxima {
-  return {
-    theory: policy.theoryMidTerm1 + policy.theoryMidTerm2 + policy.theoryAssignment + policy.theoryAttendance,
-    practice: rubricMax(policy, 'practice'),
-    project: rubricMax(policy, 'project'),
-  };
-}
+// Each component is out of 100: what its internal parts add up to, and the exam's or the examiner's marks.
+export const internalMaxima = (rules: MarkingRules): Maxima =>
+  ofEach((component) => rules[component].parts.reduce((sum, part) => sum + part.max, 0));
+export const externalMaxima = (rules: MarkingRules): Maxima => ofEach((component) => rules[component].externalMax);
+// What the exam section's marks are out of.
+export const paperMaxima = (rules: MarkingRules): Maxima => ofEach((component) => paperOf(rules[component]));
+const ofEach = (value: (component: Component) => number): Maxima => ({
+  theory: value('theory'),
+  practice: value('practice'),
+  project: value('project'),
+});
 
-// The external part: the end-semester exam, the practice examiner (the rest of 100) and the external project rubric.
-export function externalMaxima(policy: Policy): Maxima {
-  return {
-    theory: policy.theoryEndSem,
-    practice: 100 - rubricMax(policy, 'practice'),
-    project: policy.projectExtRelevance + policy.projectExtReport + policy.projectExtDefence,
-  };
-}
-
-// The first grade, highest first, that the course percentage (already rounded up once) reaches. The settings rules
-// keep a grade from 0 %, so every percentage has one.
-export function gradeFor(pct: number, scale: Grading['scale']): { grade: string; points: number } {
+// The first grade, highest first, that the course percentage (already rounded) reaches. The rules keep a grade from 0 %,
+// so every percentage has one.
+export function gradeFor(pct: number, scale: MarkingRules['grades']['scale']): { grade: string; points: number } {
   for (const entry of [...scale].sort((a, b) => b.minPct - a.minPct)) {
     if (pct >= entry.minPct) return { grade: entry.grade, points: entry.points };
   }
@@ -42,14 +35,18 @@ export type External = { component: Component; marks: number | null; max: number
 export type CourseMarks = {
   courseCode: string;
   credits: Credits;
-  policy: Policy;
+  // Null: its class has no marking policy yet.
+  rules: MarkingRules | null;
   locked: boolean;
   // The student's internal marks (null: none worked out), and why a missing one is missing, from its parts.
   internals: ComponentMarks | null;
   notes?: Partial<Record<Component, string>>;
-  // The exam section's marks (null: no row for the student yet).
+  // The exam section's marks, out of what the paper is marked out of (null: no row for the student yet).
   externals: readonly External[] | null;
 };
+
+// The least marks someone did not reach: in the internal marks, in the exam, or in both together.
+export type Below = { component: Component; on: (typeof BELOW)[number]; least: number };
 
 export type GradeSheetRow = {
   components: {
@@ -64,57 +61,110 @@ export type GradeSheetRow = {
   pct: number;
   grade: string;
   gradePoint: number;
+  below: Below[];
 };
 
 type RowResult = { ok: true; row: GradeSheetRow } | { ok: false; missing: string[] };
 
-// One credit course on the sheet. Nothing is guessed (M08 decision 2): a course that is not locked, a missing
-// internal or a missing external leaves the row out and says why. AB in any external part gives the absent grade
-// (decision 3); the absent part counts 0 in the % shown.
-export function gradeSheetRow(course: CourseMarks, grading: Grading): RowResult {
-  const code = course.courseCode;
-  const has = COMPONENTS.filter((component) => course.credits[component] > 0);
-  const missing: string[] = [];
-  if (!course.locked) missing.push(`${code}: marks not locked yet`);
-  for (const component of has) {
-    if (course.internals?.[component] === null || course.internals?.[component] === undefined) {
-      const note = course.notes?.[component];
-      missing.push(`${code}: ${component} internal missing${note ? ` (${note})` : ''}`);
-    }
-  }
-  if (!course.externals) missing.push(`${code}: no end-semester marks`);
-  else {
-    for (const component of has) {
-      if (!course.externals.some((e) => e.component === component)) {
-        missing.push(`${code}: no ${component} external mark`);
-      }
-    }
-  }
-  if (missing.length > 0) return { ok: false, missing };
+// The least marks someone falls short of, `pct` of `max`; null when they have them, or none are asked for.
+const shortOf = (got: number, pct: number | null, max: number): number | null => {
+  const least = ceilTo(((pct ?? 0) * max) / 100, 2);
+  return got < least ? least : null;
+};
 
-  const internalMax = internalMaxima(course.policy);
+// The internal and the exam's marks are compared as they are shown, at 2 decimals; both together as the course's
+// percentage is, after it is rounded. Of an exam nobody sat, nothing is asked.
+function belowLeast(marked: GradeSheetRow['components'][number], rules: MarkingRules): Below[] {
+  const { component, internal, internalMax, external, externalMax, marks } = marked;
+  const { pass } = rules[component];
+  const sat = externalMax === 0 || external !== null;
+  const least: Record<Below['on'], number | null> = {
+    internal: shortOf(roundHalfUp(internal, 2), pass.internal, internalMax),
+    exam: sat ? shortOf(roundHalfUp(external ?? 0, 2), pass.exam, externalMax) : null,
+    together: sat ? shortOf(roundedBy(rules.rounding, marks), pass.together, 100) : null,
+  };
+  return BELOW.flatMap((on) => {
+    const asked = least[on];
+    return asked === null ? [] : [{ component, on, least: asked }];
+  });
+}
+
+// Whoever has all their internal marks, and less than the least of them in one component, may not sit the course's exam.
+export function barred(credits: Credits, rules: MarkingRules, internals: ComponentMarks | null): boolean {
+  const maxima = internalMaxima(rules);
+  const marks = componentsOf(credits).map((component) => ({ component, mark: internals?.[component] ?? null }));
+  return (
+    marks.every(({ mark }) => mark !== null) &&
+    marks.some(
+      ({ component, mark }) =>
+        shortOf(roundHalfUp(mark ?? 0, 2), rules[component].pass.internal, maxima[component]) !== null,
+    )
+  );
+}
+
+// One credit course on the sheet. Nothing is guessed (M08 decision 2): a course that is not locked, a missing internal
+// or a missing external leaves the row out and says why. A component without an exam asks for no mark of one, and
+// neither does a course whose least internal marks someone did not reach, as they may not sit it: their grade is the
+// scale's last. AB in any other exam gives the absent grade (decision 3), and counts 0 in the % shown. Below any other
+// least mark the grade is the scale's last too, whatever the percentage.
+export function gradeSheetRow(course: CourseMarks): RowResult {
+  const { courseCode: code, rules, internals, externals } = course;
+  if (!rules) return { ok: false, missing: [`${code}: no marking policy yet`] };
+  const { grades } = rules;
+  const has = componentsOf(course.credits);
+  const [internalMax, externalMax, paperMax] = [internalMaxima(rules), externalMaxima(rules), paperMaxima(rules)];
+  const examOf = (component: Component) => externals?.find((one) => one.component === component);
   const components = has.map((component) => {
-    const internal = course.internals?.[component] ?? 0;
-    const external = course.externals?.find((e) => e.component === component);
-    const absent = external?.absent ?? false;
-    const marks = absent ? null : (external?.marks ?? null);
+    const internal = internals?.[component] ?? 0;
+    const [max, paper] = [externalMax[component], paperMax[component]];
+    const exam = max > 0 ? examOf(component) : undefined;
+    const absent = exam?.absent ?? false;
+    const got = absent ? null : (exam?.marks ?? null);
+    const external = got === null || paper === max ? got : (got * max) / paper;
     return {
       component,
       internal,
       internalMax: internalMax[component],
-      external: marks,
-      externalMax: external?.max ?? 0,
+      external,
+      externalMax: max,
       absent,
-      marks: internal + (marks ?? 0),
+      marks: internal + (external ?? 0),
     };
   });
-  const pct = coursePercentage(course.credits, Object.fromEntries(components.map((c) => [c.component, c.marks])));
-  // A credit course with every part present always has a percentage.
-  if (pct === null) return { ok: false, missing: [`${code}: has no credits to grade`] };
-  const { grade, points } = components.some((c) => c.absent)
-    ? { grade: grading.absentGrade, points: grading.absentPoints }
-    : gradeFor(pct, grading.scale);
-  return { ok: true, row: { components, pct, grade, gradePoint: points } };
+  const open = has.filter((component) => (internals?.[component] ?? null) === null);
+  const below = components.flatMap((component) => belowLeast(component, rules));
+  const kept = barred(course.credits, rules, internals);
+  const examined = has.filter((component) => externalMax[component] > 0);
+  const waited = kept ? [] : examined;
+  const missing = [
+    ...(course.locked ? [] : ['marks not locked yet']),
+    ...open.map((component) => {
+      const note = course.notes?.[component];
+      return `${COMPONENT_WORD[component]} internal missing${note ? ` (${note})` : ''}`;
+    }),
+    ...(waited.length > 0 && !externals
+      ? ['no end-semester marks']
+      : waited.flatMap((component) => (examOf(component) ? [] : [`no ${COMPONENT_WORD[component]} external mark`]))),
+    ...examined.flatMap((component) => {
+      const [max, paper] = [examOf(component)?.max, paperMax[component]];
+      return max === undefined || max === paper
+        ? []
+        : [`the ${COMPONENT_WORD[component]} exam was marked out of ${max}, and its marking policy says ${paper}`];
+    }),
+  ];
+  const pct = coursePercentage(
+    course.credits,
+    Object.fromEntries(components.map((one) => [one.component, one.marks])),
+    rules.rounding,
+  );
+  if (pct === null) missing.push('has no credits to grade');
+  if (pct === null || missing.length > 0) return { ok: false, missing: missing.map((why) => `${code}: ${why}`) };
+  if (!kept && components.some((one) => one.absent)) {
+    const { absentGrade: grade, absentPoints: gradePoint } = grades;
+    return { ok: true, row: { components, pct, grade, gradePoint, below: [] } };
+  }
+  const { grade, points } = gradeFor(below.length > 0 ? 0 : pct, grades.scale);
+  return { ok: true, row: { components, pct, grade, gradePoint: points, below } };
 }
 
 // Credit-weighted grade points over every graded course, absent ones included, at 2 dp.
@@ -140,8 +190,8 @@ export type SheetResult =
   | { status: 'incomplete'; missing: string[] };
 
 // The whole sheet: every credit course of the term graded, or the sheet is incomplete with every reason (at most 20).
-export function gradeSheet(courses: readonly CourseMarks[], grading: Grading): SheetResult {
-  const results = courses.map((course) => ({ course, result: gradeSheetRow(course, grading) }));
+export function gradeSheet(courses: readonly CourseMarks[]): SheetResult {
+  const results = courses.map((course) => ({ course, result: gradeSheetRow(course) }));
   const missing = results.flatMap(({ result }) => (result.ok ? [] : result.missing));
   if (missing.length > 0) {
     return {
@@ -159,6 +209,6 @@ export function gradeSheet(courses: readonly CourseMarks[], grading: Grading): S
     status: 'draft',
     rows,
     credits: rows.reduce((sum, row) => sum + creditTotal(row.credits), 0),
-    sgpa: grading.showSgpa ? sgpa(rows) : null,
+    sgpa: courses.every((course) => course.rules?.grades.showSgpa) ? sgpa(rows) : null,
   };
 }

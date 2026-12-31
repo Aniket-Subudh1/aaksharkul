@@ -71,7 +71,6 @@ async function world() {
     academicYear: '2026-27',
     startsOn: new Date(),
     endsOn: new Date(),
-    status: 'current',
   });
   const intake = await Intake.create({
     programId: newId(),

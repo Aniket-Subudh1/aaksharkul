@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeftIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import { saveRubricMarks } from '../actions';
+import { saveEnteredMarks } from '../actions';
 import { ActionForm, FieldErrors } from '@/components/action-form';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
@@ -13,13 +13,13 @@ import { PageIcon } from '@/components/page-icon';
 import { Section } from '@/components/section';
 import { Button } from '@/components/ui/button';
 import { requireModule } from '@/lib/auth/modules';
-import { getRubricSheet, type RubricSheet } from '@/lib/data/marks';
+import { getMarksSheet, type MarkedIn, type MarksSheet } from '@/lib/data/marks';
 import { addedUp } from '@/lib/domain/evaluation';
-import { formatMarks, formatPct } from '@/lib/format';
+import { COMPONENT_LABEL, formatMarks, formatPct } from '@/lib/format';
 import { page as pageParam, pageSize } from '@/lib/schemas/common';
-import { RUBRIC_COMPONENTS } from '@/lib/schemas/marks';
+import { COMPONENTS } from '@/lib/schemas/exams';
 
-export const metadata: Metadata = { title: 'Rubric' };
+export const metadata: Metadata = { title: 'Marks' };
 
 const Search = z.object({
   page: pageParam.catch(1),
@@ -28,19 +28,13 @@ const Search = z.object({
   edit: z.literal('1').optional().catch(undefined),
 });
 
-export default function RubricPage({ params, searchParams }: PageProps<'/courses/[offeringId]/marks/[component]'>) {
-  return <Rubric params={params} searchParams={searchParams} />;
+export default function EnterMarksPage({ params, searchParams }: PageProps<'/courses/[offeringId]/marks/[component]'>) {
+  return <EnterMarks params={params} searchParams={searchParams} />;
 }
 
-const TITLE = { practice: 'Practice rubric', project: 'Project rubric' } as const;
-const EXTERNAL = {
-  practice: 'The examiner’s marks come from the exam section with the end-semester marks.',
-  project: 'The external relevance, report and defence marks come from the exam section.',
-} as const;
-
-// M06 T4 (Q-41, mock-up M2 A): the policy's internal rubric for ten students a page, saved together. A head of
-// department, or anyone once marks are locked, reads it.
-async function Rubric({
+// M06 T4 (Q-41, mock-up M2 A): the parts of a component that people fill in, for ten students a page, saved together. A
+// head of department, or anyone once marks are locked, reads them.
+async function EnterMarks({
   params,
   searchParams,
 }: {
@@ -50,15 +44,20 @@ async function Rubric({
   await connection();
   await requireModule('evaluation');
   const { offeringId, component: raw } = await params;
-  const component = z.enum(RUBRIC_COMPONENTS).safeParse(raw);
+  const component = z.enum(COMPONENTS).safeParse(raw);
   if (!component.success) notFound();
   const { page, q, edit } = Search.parse(await searchParams);
-  const sheet = await getRubricSheet(offeringId, component.data, q, page);
+  const sheet = await getMarksSheet(offeringId, { q, enter: component.data }, page);
+  const kind = sheet?.components.find(({ key }) => key === component.data);
+  const parts = kind?.parts.filter(({ source }) => source === 'entered' || source === 'reviews') ?? [];
+  if (!sheet || parts.length === 0) notFound();
+  const typed = parts.filter(({ source }) => source === 'entered');
   const base = `/courses/${offeringId}/marks/${component.data}`;
-  const editing = edit === '1' && sheet.canEdit && sheet.rows.length > 0;
+  const canEdit = sheet.canTeach && !sheet.locked && typed.length > 0 && sheet.rows.length > 0;
+  const editing = edit === '1' && canEdit;
   const query = { ...(q && { q }), ...(editing && { edit: '1' }) };
   const here = (more: Record<string, string>) => `${base}?${new URLSearchParams({ ...more, page: String(page) })}`;
-  const table = <Grid sheet={sheet} base={base} page={page} query={query} editing={editing} />;
+  const table = <Grid sheet={sheet} parts={parts} base={base} page={page} query={query} editing={editing} />;
   return (
     <>
       <Button asChild variant="ghost" size="sm" className="mb-3 -ml-2">
@@ -68,11 +67,10 @@ async function Rubric({
       </Button>
       <Section
         icon={<PageIcon name={component.data === 'practice' ? 'lab' : 'projects'} className="size-8" />}
-        title={TITLE[component.data]}
-        description={`Out of ${formatMarks(sheet.max)}, by the marking policy. ${EXTERNAL[component.data]}`}
+        title={`${COMPONENT_LABEL[component.data]} marks`}
+        description={`Out of ${formatMarks(outOf(parts))}, by the class’s marking policy.`}
         action={
-          sheet.canEdit &&
-          sheet.rows.length > 0 &&
+          canEdit &&
           !editing && (
             <Button asChild>
               <Link href={here({ ...query, edit: '1' })} scroll={false}>
@@ -87,9 +85,15 @@ async function Rubric({
           submitLabel="Search"
           search={{ name: 'q', label: 'Search students', placeholder: 'Search roll number or name', defaultValue: q }}
         />
-        {sheet.fromReviews && (
+        {parts.length > typed.length && (
           <p className="text-muted-foreground text-[0.8125rem]">
-            Each criterion is the average of the student’s project reviews. Mark a review on the{' '}
+            {typed.length > 0
+              ? `${parts
+                  .filter(({ source }) => source === 'reviews')
+                  .map(({ name }) => name)
+                  .join(', ')}: the average`
+              : 'Each part is the average'}{' '}
+            of the student’s project reviews. Mark a review on the{' '}
             <Link href={`/courses/${offeringId}/projects`} className="text-primary font-medium hover:underline">
               Projects
             </Link>{' '}
@@ -98,14 +102,14 @@ async function Rubric({
         )}
         {sheet.locked && (
           <p className="text-muted-foreground flex items-center gap-1.5 text-[0.8125rem]">
-            <PageIcon name="locked" className="size-4" /> The marks of this class are locked, so the rubric cannot
+            <PageIcon name="locked" className="size-4" /> The marks of this class are locked, so nothing here can
             change.
           </p>
         )}
         {editing ? (
           <ActionForm
             stickyFooter
-            action={saveRubricMarks}
+            action={saveEnteredMarks}
             submitLabel="Save changes"
             successMessage="Saved. The internal marks follow within a minute."
             secondary={
@@ -118,8 +122,11 @@ async function Rubric({
           >
             <input type="hidden" name="offeringId" value={offeringId} />
             <input type="hidden" name="component" value={component.data} />
+            {typed.map((part) => (
+              <input key={part.key} type="hidden" name="part[]" value={part.key} />
+            ))}
             <p className="text-muted-foreground -mb-2 text-xs">
-              A blank box keeps that student’s {component.data} mark open. Marks take up to two decimals.
+              A blank box keeps that student’s mark open. Marks take up to two decimals.
             </p>
             {table}
           </ActionForm>
@@ -131,14 +138,18 @@ async function Rubric({
   );
 }
 
+const outOf = (parts: MarkedIn['parts']) => parts.reduce((sum, part) => sum + part.max, 0);
+
 function Grid({
   sheet,
+  parts,
   base,
   page,
   query,
   editing,
 }: {
-  sheet: RubricSheet;
+  sheet: MarksSheet;
+  parts: MarkedIn['parts'];
   base: string;
   page: number;
   query: Record<string, string>;
@@ -153,41 +164,39 @@ function Grid({
           cell: (row) => (
             <span className="grid min-w-36">
               <span className="font-semibold">{row.name}</span>
-              <span className="text-muted-foreground text-xs tabular-nums">{row.rollNo}</span>
+              <span className="text-muted-foreground text-xs tabular-nums">
+                {row.rollNo}
+                {row.labRecordPct !== null && ` · Lab records ${formatPct(Math.round(row.labRecordPct))}`}
+              </span>
               {editing && <input type="hidden" name="student[]" value={row.id} />}
             </span>
           ),
         },
-        ...sheet.criteria.map((criterion) => ({
-          header: `${criterion.label} · ${formatMarks(criterion.max)}`,
-          // Long criteria wrap onto two lines, so the whole grid fits a laptop screen.
+        ...parts.map((part) => ({
+          header: `${part.name} · ${formatMarks(part.max)}`,
+          // Long names wrap onto two lines, so the whole grid fits a laptop screen.
           className: 'min-w-24 whitespace-normal',
-          cell: (row: RubricSheet['rows'][number]) => {
-            const value = row.marks[criterion.key];
-            const box = `mark-${row.id}-${criterion.key}`;
+          cell: (row: MarksSheet['rows'][number]) => {
+            const value = row.parts[part.key] ?? null;
+            const box = `mark-${row.id}-${part.key}`;
             return (
               <span data-field={box} className="grid gap-1">
-                {editing ? (
+                {editing && part.source === 'entered' ? (
                   <>
                     <NumberInput
                       name="mark[]"
                       min={0}
-                      max={criterion.max}
+                      max={part.max}
                       step={0.01}
                       defaultValue={value ?? ''}
-                      aria-label={`${row.name}, ${criterion.label}, out of ${formatMarks(criterion.max)}`}
+                      aria-label={`${row.name}, ${part.name}, out of ${formatMarks(part.max)}`}
                       className="w-18 text-right"
                     />
                     <FieldErrors name={box} />
                   </>
                 ) : (
                   <span className="tabular-nums">
-                    {value === undefined ? <span className="text-muted-foreground">—</span> : formatMarks(value)}
-                  </span>
-                )}
-                {criterion.key === 'practiceRecord' && row.labRecordPct !== null && (
-                  <span className="text-muted-foreground text-[0.6875rem] whitespace-nowrap">
-                    Lab records {formatPct(Math.round(row.labRecordPct))}
+                    {value === null ? <span className="text-muted-foreground">—</span> : formatMarks(value)}
                   </span>
                 )}
               </span>
@@ -195,9 +204,9 @@ function Grid({
           },
         })),
         {
-          header: `Total · ${formatMarks(sheet.max)}`,
+          header: `Total · ${formatMarks(outOf(parts))}`,
           cell: (row) => {
-            const total = addedUp(sheet.criteria.map((c) => row.marks[c.key]));
+            const total = addedUp(parts.map((part) => row.parts[part.key]));
             return <b className="tabular-nums">{total === null ? '—' : formatMarks(total)}</b>;
           },
         },

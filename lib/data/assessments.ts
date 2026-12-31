@@ -39,6 +39,7 @@ import { asPerson, countTakers } from '@/lib/data/members';
 import { queuePack, queuePublished, queueTestGiven } from '@/lib/queue';
 import { db } from '@/lib/db';
 import { rubricTotal } from '@/lib/domain/grading';
+import { markingOf, partChoices, testParts } from '@/lib/domain/marking';
 import { openOn } from '@/lib/domain/membership';
 import { AppError } from '@/lib/errors';
 import { aiConfigured } from '@/lib/integrations/ai';
@@ -70,7 +71,7 @@ import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Lesson } from '@/lib/models/lesson';
 import { Membership } from '@/lib/models/membership';
-import { Offering } from '@/lib/models/offering';
+import { Offering, type OfferingDoc } from '@/lib/models/offering';
 import { Submission, type SubmissionDoc } from '@/lib/models/submission';
 import { TestGrant } from '@/lib/models/test-grant';
 import { TestSeries } from '@/lib/models/test-series';
@@ -84,7 +85,6 @@ import {
   type CorrectionKind,
   type AssessmentState,
   type AttemptPolicy,
-  type CountsToward,
   type Difficulty,
   type DrawFrom,
   type ItemType,
@@ -784,8 +784,8 @@ export type Builder = {
   // Students have started, so the questions are fixed.
   locked: boolean;
   credit: boolean;
-  // M06: a credit course with theory credits, whose assessments may count toward a theory part.
-  theory: boolean;
+  // M06: the parts of the class's marks that it may count toward; none where marks are not worked out.
+  parts: { value: string; label: string }[];
   // M20 (SMP-04): the parts of the builder that are a module's, shown only where the workspace has it.
   has: { outcomes: boolean; lab: boolean; proctoring: boolean; ai: boolean };
   offeringTitle: string | null;
@@ -794,7 +794,7 @@ export type Builder = {
   aiReady: boolean;
   assessment: AssessmentSummary & {
     status: AssessmentDoc['status'];
-    countsToward: CountsToward | null;
+    countsToward: string | null;
     instructions: RichTextDoc | null;
     items: TeacherItem[];
   };
@@ -820,6 +820,23 @@ export type Builder = {
   corrections: { itemId: string; kind: CorrectionKind; reason: string; at: Date }[];
 };
 
+// The parts of a class's marks that its tests may count toward, as a teacher chooses them.
+const countedParts = (
+  viewer: Viewer,
+  offering: Pick<OfferingDoc, 'category' | 'credits' | 'policy'> | null,
+): { value: string; label: string }[] =>
+  viewerHas(viewer, 'evaluation') && offering?.category === 'ugc'
+    ? partChoices(testParts(markingOf(offering), offering.credits))
+    : [];
+
+// The same for whoever sets a new one for the class.
+export async function listTestParts(offeringId: string): Promise<{ value: string; label: string }[]> {
+  const { viewer, canTeach } = await viewerAccess(offeringId);
+  if (!canTeach) return [];
+  await db();
+  return countedParts(viewer, await Offering.findById(offeringId, { category: 1, credits: 1, policy: 1 }).lean());
+}
+
 // T4: the builder for whoever teaches the class; a head of department reads it with no controls.
 export async function getBuilder(assessmentId: string): Promise<Builder> {
   const { viewer, access, offeringId } = await testAccess(assessmentId);
@@ -833,7 +850,9 @@ export async function getBuilder(assessmentId: string): Promise<Builder> {
   await db();
   const [doc, offering] = await Promise.all([
     readAssessment(assessmentId),
-    offeringId ? Offering.findById(offeringId, { courseId: 1, category: 1, credits: 1, title: 1 }).lean() : null,
+    offeringId
+      ? Offering.findById(offeringId, { courseId: 1, category: 1, credits: 1, title: 1, policy: 1 }).lean()
+      : null,
   ]);
   const [course, statuses, pools, people, runner, topics, step, out] = await Promise.all([
     offering ? Course.findById(offering.courseId, { 'cos._id': 1, 'cos.code': 1, 'cos.statement': 1 }).lean() : null,
@@ -880,7 +899,7 @@ export async function getBuilder(assessmentId: string): Promise<Builder> {
     // An open test whose room does not answer may have been begun.
     locked: statuses.length > 0 || out === 'unheard' || (out !== null && out.started > 0),
     credit,
-    theory: viewerHas(viewer, 'evaluation') && offering?.category === 'ugc' && offering.credits.theory > 0,
+    parts: countedParts(viewer, offering),
     has,
     offeringTitle: offering?.title ?? null,
     cos: has.outcomes

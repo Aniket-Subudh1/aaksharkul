@@ -7,7 +7,6 @@ import { DialogStep, FormDialog } from '@/components/form-dialog';
 import { NumberInput } from '@/components/number-input';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
 import { Section } from '@/components/section';
-import { GradeScaleEditor } from '@/components/settings-tables';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -17,9 +16,7 @@ import { languageNames } from '@/lib/domain/runner';
 import { RUNNER_LANGUAGES } from '@/lib/schemas/runner';
 import type { SettingsKey, SettingsValue } from '@/lib/schemas/settings';
 
-// The marking policy has a section of its own (policy-section.tsx); every other one is shown as text and changed in a
-// modal from this table.
-export type FormKey = Exclude<SettingsKey, 'evaluation'>;
+// Every section is shown as text and changed in a modal from this table.
 
 type Item<K extends SettingsKey> = {
   name: keyof SettingsValue<K> & string;
@@ -37,7 +34,7 @@ type Item<K extends SettingsKey> = {
 };
 type Form<K extends SettingsKey> = { saved: string; wide?: true; items: readonly Item<K>[] };
 
-const FORMS: { [K in FormKey]: Form<K> } = {
+const FORMS: { [K in SettingsKey]: Form<K> } = {
   lessons: {
     saved: 'Saved. New progress follows this.',
     items: [{ name: 'completePct', label: 'Watched share that completes a video', unit: '%', range: [1, 100, 'any'] }],
@@ -118,46 +115,6 @@ const FORMS: { [K in FormKey]: Form<K> } = {
   proctoring: {
     saved: 'Saved. The nightly clean-up follows this from now on.',
     items: [{ name: 'snapshotRetentionDays', label: 'Keep camera snapshots for', unit: 'days', range: [7, 365] }],
-  },
-  grading: {
-    saved: 'Saved. Grade sheets worked out from now on follow this.',
-    wide: true,
-    items: [
-      {
-        name: 'scale',
-        label: 'Grade scale',
-        text: (v) => listed(v.scale.map((g) => `${g.grade} from ${g.minPct} %`)),
-        control: (page) => (
-          <GradeScaleEditor
-            name="scale"
-            initial={page.value.scale}
-            recommended={page.defaults.scale}
-            hint={page.fieldHelp.scale}
-          />
-        ),
-      },
-      {
-        name: 'absentGrade',
-        step: 2,
-        label: 'Grade for an absence',
-        text: (v) => v.absentGrade,
-        control: (page) => (
-          <Field name="absentGrade" label="Grade for an absence" hint={page.fieldHelp.absentGrade}>
-            <Input name="absentGrade" required maxLength={4} defaultValue={page.value.absentGrade} className="w-28" />
-          </Field>
-        ),
-      },
-      { name: 'absentPoints', label: 'Points for an absence', unit: 'points', range: [0, 10, 0.5], step: 2 },
-      {
-        name: 'showSgpa',
-        step: 2,
-        label: 'Show SGPA',
-        text: (v) => (v.showSgpa ? 'Yes' : 'No'),
-        control: (page) => (
-          <TickBox name="showSgpa" label="Show SGPA" on={page.value.showSgpa} hint={page.fieldHelp.showSgpa} />
-        ),
-      },
-    ],
   },
   ceTrend: {
     saved: 'Saved. Marks follow this the next time they are worked out.',
@@ -246,7 +203,7 @@ const inUnit = (value: unknown, unit?: string) =>
     ? `${value.toLocaleString('en-IN')}${unit ? `\u00a0${value === 1 ? unit.replace(/s$/, '') : unit}` : ''}`
     : null;
 
-export async function SettingsSection<K extends FormKey>({ name, icon }: { name: K; icon: PageIconName }) {
+export async function SettingsSection<K extends SettingsKey>({ name, icon }: { name: K; icon: PageIconName }) {
   const page = await getSettingsPage(name);
   const form: Form<K> = FORMS[name];
   const steps = form.items.some((item) => item.step) ? 2 : 1;
@@ -320,7 +277,7 @@ export async function SettingsSection<K extends FormKey>({ name, icon }: { name:
   );
 }
 
-function NumberField<K extends FormKey>({ page, item }: { page: SettingsPage<K>; item: Item<K> }) {
+function NumberField<K extends SettingsKey>({ page, item }: { page: SettingsPage<K>; item: Item<K> }) {
   const help: Partial<Record<string, string>> = page.fieldHelp;
   const [min, max, step] = item.range ?? [];
   return (

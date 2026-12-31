@@ -7,7 +7,6 @@ import { z } from 'zod';
 import {
   createOfferings,
   deleteOffering,
-  refreshEvaluation,
   removeTermClasses,
   setOfferingStatus,
   setTeachers,
@@ -880,21 +879,6 @@ function ClassPanel({ one }: { one: ClassFacts }) {
       </dl>
       {one.runs && (
         <div className="flex flex-wrap gap-2 border-t pt-5 empty:hidden">
-          {one.refreshable && (
-            <ActionForm
-              action={refreshEvaluation}
-              submitLabel="Use today’s marking policy"
-              submitVariant="outline"
-              submitSize="sm"
-              confirm={{
-                title: 'Use today’s marking policy?',
-                message:
-                  'This class takes the policy as it is in Settings now, and its internal marks are worked out again with it.',
-              }}
-            >
-              {id}
-            </ActionForm>
-          )}
           {one.status === 'active' && (
             <ActionForm
               action={setOfferingStatus}

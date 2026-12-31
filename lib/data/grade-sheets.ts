@@ -2,9 +2,9 @@ import 'server-only';
 import { Types, type AnyBulkWriteOperation } from 'mongoose';
 import { asPerson } from '@/lib/data/members';
 import { db } from '@/lib/db';
-import { policyOf } from '@/lib/data/internal-marks';
 import { notesOf } from '@/lib/data/locks';
 import { gradeSheet, type CourseMarks } from '@/lib/domain/grades';
+import { markingOf } from '@/lib/domain/marking';
 import { log } from '@/lib/log';
 import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
@@ -13,11 +13,9 @@ import { Enrollment } from '@/lib/models/enrollment';
 import { GradeSheet, type GradeSheetDoc } from '@/lib/models/grade-sheet';
 import { InternalMark } from '@/lib/models/internal-mark';
 import { Offering } from '@/lib/models/offering';
-import { Setting } from '@/lib/models/setting';
 import { SyncRun } from '@/lib/models/sync-run';
 import { Membership } from '@/lib/models/membership';
 import type { GradeSheetsJob } from '@/lib/schemas/jobs';
-import { SETTINGS } from '@/lib/schemas/settings';
 
 const CHUNK = 200;
 
@@ -36,9 +34,6 @@ export async function workOutGradeSheets(job: GradeSheetsJob, now: Date, lastTry
     const termId = new Types.ObjectId(job.termId);
     const intake = await Intake.findById(job.intakeId, { programId: 1 }).lean();
     if (!intake) throw new Error(`Batch ${job.intakeId} not found.`);
-    const grading = SETTINGS.grading.schema.parse(
-      (await Setting.findOne({ key: 'grading' }, { value: 1 }).lean())?.value ?? {},
-    );
     const students = await Membership.find({ intakeId: intake._id, status: 'active' }, { userId: 1 })
       .lean()
       .then((members) => members.map(asPerson));
@@ -99,11 +94,10 @@ export async function workOutGradeSheets(job: GradeSheetsJob, now: Date, lastTry
             return {
               ...course,
               internals: internal?.components ?? null,
-              notes: internal ? notesOf(internal) : undefined,
+              notes: internal ? notesOf(course.rules, internal) : undefined,
               externals: externalOf.get(key(course.offeringId, studentId)) ?? null,
             };
           }),
-          grading,
         );
         const base = { termId, studentId, programId: intake.programId, intakeId: intake._id, computedAt: now };
         if (sheet.status === 'incomplete') stats.failed++;
@@ -151,7 +145,7 @@ export async function workOutGradeSheets(job: GradeSheetsJob, now: Date, lastTry
   }
 }
 
-// Reads the offerings not met yet: a credit course of this term (not a draft) with its course and policy copy.
+// Reads the offerings not met yet: a credit course of this term (not a draft) with its course and its own marking rules.
 async function learnCourses(
   courses: Map<string, TermCourse | null>,
   offeringIds: readonly string[],
@@ -161,7 +155,7 @@ async function learnCourses(
   if (unknown.length === 0) return;
   const offerings = await Offering.find(
     { _id: { $in: unknown }, termId, category: 'ugc', status: { $ne: 'draft' } },
-    { courseId: 1, credits: 1, evaluation: 1, lockedAt: 1 },
+    { courseId: 1, credits: 1, policy: 1, lockedAt: 1 },
   ).lean();
   const titles = await Course.find({ _id: { $in: offerings.map((o) => o.courseId) } }, { code: 1, title: 1 }).lean();
   const courseOf = new Map(titles.map((c) => [String(c._id), c]));
@@ -173,7 +167,7 @@ async function learnCourses(
       courseCode: course?.code ?? '—',
       courseTitle: course?.title ?? '',
       credits: offering.credits,
-      policy: await policyOf(offering.evaluation),
+      rules: markingOf(offering),
       locked: Boolean(offering.lockedAt),
     });
   }

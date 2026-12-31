@@ -1,7 +1,7 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { creditsSchema } from '@/lib/models/course';
-import { COMPONENTS, EXAM_LIMITS, GRADE_SHEET_STATUSES } from '@/lib/schemas/exams';
+import { BELOW, COMPONENTS, EXAM_LIMITS, GRADE_SHEET_STATUSES } from '@/lib/schemas/exams';
 
 // M08: one student's grade sheet for a term. Written by the `gradeSheets` job, which never touches a
 // published one; an `incomplete` sheet has no rows and says in `missing` what keeps it from being worked out.
@@ -39,6 +39,18 @@ const gradeSheetSchema = new Schema(
           pct: { type: Number, required: true },
           grade: { type: String, required: true },
           gradePoint: { type: Number, required: true },
+          // M24 (UNI-09): the least marks not reached, which is why the grade is the scale's last.
+          below: {
+            type: [
+              {
+                _id: false,
+                component: { type: String, enum: COMPONENTS, required: true },
+                on: { type: String, enum: BELOW, required: true },
+                least: { type: Number, required: true },
+              },
+            ],
+            default: [],
+          },
         },
       ],
       default: [],
@@ -48,7 +60,7 @@ const gradeSheetSchema = new Schema(
     sgpa: { type: Number, default: null },
     status: { type: String, enum: GRADE_SHEET_STATUSES, required: true },
     missing: {
-      type: [{ type: String, maxlength: 200 }],
+      type: [{ type: String, maxlength: 500 }],
       default: [],
       validate: (missing: unknown[]) => missing.length <= EXAM_LIMITS.missing,
     },

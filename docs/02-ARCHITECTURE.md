@@ -672,7 +672,7 @@ What keeps us low on the ladder: a test never touches the database while it is t
 ## 16. Conventions
 
 - **Time:** stored as UTC `Date`; shown in `Asia/Kolkata` through `lib/format.ts`. A day for engagement counters is the IST date `YYYY-MM-DD`. Domain functions never call `Date.now()`; callers pass `now`.
-- **Numbers:** marks are JavaScript numbers, rounded only where the domain function says, with `roundHalfUp` (`lib/domain/round.ts`); never `toFixed` for anything stored or compared. **Money is integer paise** (M21).
+- **Numbers:** marks are JavaScript numbers, rounded only where the domain function says, with `roundHalfUp`, or `ceilTo` where a rule rounds up (`lib/domain/round.ts`); never `toFixed` for anything stored or compared. **Money is integer paise** (M21).
 - **Ids:** `ObjectId` in the database; 24-hex strings everywhere else (objects returned by the DAL, URLs, forms, job payloads).
 - **Words:** the code keeps one name for a thing (`Offering`, `faculty`); the screen shows the word for the workspace's kind (01 §6.4, M20).
 - **Text:** English. Messages shown to people come from `AppError` messages written for a learner or teacher, never from a raw exception or a vendor's reply.
@@ -705,7 +705,7 @@ Numbers are kept from the first build so that older references stay true. A deci
 | ADR-18 | Live classes on self-hosted LiveKit | No per-minute fees; only a browser needed; two-way audio; signed webhooks give attendance; scales by nodes; the same code runs on LiveKit Cloud by configuration | Per-minute streaming APIs that need RTMP software and are one-way |
 | ADR-19 | Recorded video as MP4 on R2 with a 480p copy | No egress charge; native playback | **Superseded by ADR-30 (M22)** |
 | ADR-20 | A catalogue built from one university's own course data | **Withdrawn (M19):** made for one customer (D4) | — |
-| ADR-21 | The marking policy is one settings form, copied onto each run | A copy per run keeps old marks stable when the policy changes; now inside the `evaluation` module (M24) | A scheme builder per combination of components |
+| ADR-21 | **A university has several marking policies, and each class keeps a copy of its own** (M24) | Two or three rule books run side by side, as their rules change with the year a batch begins; a copy keeps a class's marks as they are when its policy changes | One settings form for the whole workspace (until M24); reading today's policy when marks are worked out; a scheme builder per combination of components |
 | ADR-22 | A parser for one university's courseware pages | **Withdrawn (M19):** made for one customer (D4) | — |
 | ADR-23 | **Pages are fast by being in the browser before the click** (M18): the session read and pre-loadable regions have a browser-only lifetime, stay out of the shared shell and load on intent; records stay live | Measured with the database 44 ms away: a click on a pre-loaded page completes in 39–52 ms where it took 348–480 ms; nothing stored on a server can drift between processes | Caching per-person data on the server; per-session prefetched shells; turning prefetch off |
 | ADR-24 | **Server cache entries in each process's memory, tag expiry shared through Redis** (M18) | Processes cannot drift, because each hears every expiry; a hit costs no network | Entries in Redis; reading tag state on every request; caching per-person data |

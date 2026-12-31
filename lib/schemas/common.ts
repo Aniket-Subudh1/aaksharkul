@@ -1,6 +1,11 @@
 import { z } from 'zod';
 
 export const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid id');
+
+// M24: the key that marks of one part of a marking policy are kept under. `none` is a form's word for no part, and the
+// names every object has already would be found in one that holds no marks at all.
+const PART_KEY = /^[a-z][a-zA-Z0-9]{0,23}$/;
+export const isPartKey = (key: string) => PART_KEY.test(key) && key !== 'none' && !(key in {});
 // The last page a list opens; what stands after it is found by searching (`PageNav` offers no page beyond it).
 export const LAST_PAGE = 10_000;
 export const page = z.coerce.number().int().min(1).max(LAST_PAGE).default(1);

@@ -4,8 +4,10 @@ import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import { Redis } from 'ioredis';
 import './next-request';
 import { db } from '@/lib/db';
+import { MarkingPolicy } from '@/lib/models/marking-policy';
 import { Role } from '@/lib/models/role';
 import { Workspace } from '@/lib/models/workspace';
+import { FIRST_RULES } from '@/lib/schemas/marking';
 import { KIND_MODULES } from '@/lib/schemas/modules';
 import { PRESET_KEYS, PRESETS } from '@/lib/schemas/permissions';
 import { setFallbackWorkspace } from '@/lib/tenancy';
@@ -79,6 +81,8 @@ beforeAll(async () => {
     createdBy: TEST_WORKSPACE_ID,
   });
   setFallbackWorkspace(TEST_WORKSPACE_ID);
+  // How it marks: what a new university starts from, for every batch, as no class with credits is made without a policy.
+  await MarkingPolicy.create({ name: 'Rules for all', rules: FIRST_RULES, updatedBy: TEST_WORKSPACE_ID });
   // Its roles: every preset (tests/factories.ts makeUser gives them by name).
   await Role.insertMany(
     PRESET_KEYS.map((preset) => ({

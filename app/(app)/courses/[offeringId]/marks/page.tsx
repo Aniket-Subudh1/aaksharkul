@@ -18,8 +18,9 @@ import { requireModule } from '@/lib/auth/modules';
 import { getMarksSheet, getMyMarks, type MarksSheet, type MyMarks } from '@/lib/data/marks';
 import { getClassroom } from '@/lib/data/classroom';
 import { cn } from '@/lib/cn';
-import { formatDateTime, formatMarks, formatPct, MODE_LABEL, TREND_LABEL } from '@/lib/format';
+import { COMPONENT_LABEL, formatDateTime, formatMarks, formatPct, MODE_LABEL, TREND_LABEL } from '@/lib/format';
 import { page as pageParam, pageSize } from '@/lib/schemas/common';
+import type { PartSource } from '@/lib/schemas/marking';
 import type { Trend } from '@/lib/schemas/marks';
 
 export const metadata: Metadata = { title: 'Marks' };
@@ -47,11 +48,27 @@ async function Marks({
   await requireModule('evaluation');
   const { offeringId } = await params;
   const classroom = await getClassroom(offeringId);
-  if (classroom.access === 'learn') return <MyMarksView marks={await getMyMarks(offeringId)} />;
+  if (classroom.access === 'learn') {
+    const mine = await getMyMarks(offeringId);
+    return mine ? <MyMarksView marks={mine} /> : <NoPolicy />;
+  }
   const { page, q, show } = Search.parse(await searchParams);
   const sheet = await getMarksSheet(offeringId, { q, show }, page);
+  if (!sheet) return <NoPolicy />;
   return <ClassMarks offeringId={offeringId} sheet={sheet} page={page} q={q} show={show} />;
 }
+
+const NoPolicy = () => (
+  <Section
+    icon={<PageIcon name="marks" className="size-8" />}
+    title="Internal marks"
+    description="By the class’s marking policy, which says what its marks are made of."
+  >
+    <p className="text-muted-foreground text-sm">
+      This class has no marking policy yet, so its marks are not worked out.
+    </p>
+  </Section>
+);
 
 const TONE: Record<Trend, string> = {
   rising: 'text-success',
@@ -72,6 +89,11 @@ function TrendBadge({ trend }: { trend: Trend }) {
     </span>
   );
 }
+
+// What a teacher or a review fills in by hand stands on a page of its own; the rest is worked out.
+const byHand = ({ source }: { source: PartSource }) => source === 'entered' || source === 'reviews';
+const workedOut = (sheet: MarksSheet) =>
+  sheet.components.flatMap((component) => component.parts.filter((part) => !byHand(part)));
 
 const marksOrDash = (value: number | null | undefined) =>
   value === null || value === undefined ? <span className="text-muted-foreground">—</span> : formatMarks(value);
@@ -111,17 +133,18 @@ function ClassMarks({
       label: 'Average internal',
     },
   ];
-  const rubrics = sheet.components.filter((c) => c.key !== 'theory');
+  const filledIn = sheet.components.filter((component) => component.parts.some(byHand));
+  const parts = workedOut(sheet);
   return (
     <Section
       icon={<PageIcon name="marks" className="size-8" />}
       title="Internal marks"
-      description="By the marking policy, from published results, live-class attendance and the rubrics."
+      description="By the class’s marking policy: from published results and live classes, and what teachers fill in."
       action={
         <>
-          {rubrics.map((c) => (
+          {filledIn.map((c) => (
             <Button key={c.key} asChild variant="outline" size="sm">
-              <Link href={`${base}/${c.key}`}>{c.key === 'practice' ? 'Practice rubric' : 'Project rubric'}</Link>
+              <Link href={`${base}/${c.key}`}>{COMPONENT_LABEL[c.key]} marks</Link>
             </Button>
           ))}
           {sheet.canTeach && !sheet.locked && (
@@ -140,8 +163,8 @@ function ClassMarks({
     >
       <p className="text-muted-foreground -mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         {sheet.computedAt
-          ? `Worked out ${formatDateTime(sheet.computedAt)}. They follow every published result, class and rubric within a minute.`
-          : 'Not worked out yet. They appear within a minute of the first published result, class or rubric.'}
+          ? `Worked out ${formatDateTime(sheet.computedAt)}. They follow every published result, class and mark filled in within a minute.`
+          : 'Not worked out yet. They appear within a minute of the first published result, class or mark filled in.'}
         {sheet.locked && (
           <span className="text-foreground inline-flex items-center gap-1 font-medium">
             <PageIcon name="locked" className="size-3.5" /> Locked: nothing here changes.
@@ -166,7 +189,7 @@ function ClassMarks({
           </div>
         ))}
       </dl>
-      {sheet.parts.length > 0 && <WhatCounts sheet={sheet} />}
+      {parts.length > 0 && <WhatCounts sheet={sheet} />}
       <FilterForm
         action={base}
         submitLabel="Search"
@@ -195,14 +218,14 @@ function ClassMarks({
               </span>
             ),
           },
-          ...sheet.parts.map((part) => ({
-            header: `${part.label} · ${part.max}`,
+          ...parts.map((part) => ({
+            header: `${part.name} · ${formatMarks(part.max)}`,
             cell: (row: MarksSheet['rows'][number]) => (
               <span className="tabular-nums">{marksOrDash(row.parts[part.key])}</span>
             ),
           })),
           ...sheet.components.map((c) => ({
-            header: `${c.key === 'theory' ? 'Theory' : c.key === 'practice' ? 'Practice' : 'Project'} · ${c.max}`,
+            header: `${COMPONENT_LABEL[c.key]} · ${formatMarks(c.max)}`,
             cell: (row: MarksSheet['rows'][number]) => (
               <b className="tabular-nums">{marksOrDash(row.components[c.key])}</b>
             ),
@@ -235,10 +258,12 @@ function ClassMarks({
   );
 }
 
-// What feeds each theory part (Q-41): the assessments set to count toward it, and the classes behind attendance.
+// What feeds each part that is worked out (Q-41): the assessments set to count toward it, or the classes behind
+// attendance.
 function WhatCounts({ sheet }: { sheet: MarksSheet }) {
   const notCounted = sheet.notCounted;
-  const empty = sheet.parts.filter((p) => p.key !== 'attendance' && sheet.counting[p.key].length === 0).length;
+  const parts = workedOut(sheet).map((part) => ({ ...part, counting: sheet.counting[part.key] ?? [] }));
+  const empty = parts.filter((part) => part.source === 'assessments' && part.counting.length === 0).length;
   return (
     <details data-slot="fold" className="group/fold">
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-[0.8125rem] font-medium sm:hidden [&::-webkit-details-marker]:hidden">
@@ -258,33 +283,38 @@ function WhatCounts({ sheet }: { sheet: MarksSheet }) {
       </summary>
       <div className="grid gap-2">
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {sheet.parts.map((part) => (
+          {parts.map((part) => (
             <div key={part.key} className="ring-border/70 grid content-start gap-1.5 rounded-md p-3 ring-1">
               <p className="flex items-baseline justify-between gap-2">
-                <b className="text-[0.8125rem] font-semibold">{part.label}</b>
-                <span className="text-muted-foreground text-xs tabular-nums">out of {part.max}</span>
+                <b className="text-[0.8125rem] font-semibold">{part.name}</b>
+                <span className="text-muted-foreground text-xs tabular-nums">out of {formatMarks(part.max)}</span>
               </p>
-              {part.key === 'attendance' ? (
+              {part.source === 'attendance' ? (
                 <p className="text-muted-foreground text-xs leading-relaxed">
                   {sheet.classesHeld === 0
                     ? 'No live class held yet.'
                     : `${sheet.classesHeld} live class${sheet.classesHeld === 1 ? '' : 'es'} held.`}{' '}
-                  {sheet.bands.map((b) => `${formatPct(b.minPct)} → ${formatMarks(b.marks)}`).join(', ')}.
+                  {part.bands.map((b) => `${formatPct(b.minPct)} → ${formatMarks(b.marks)}`).join(', ')}.
                 </p>
-              ) : sheet.counting[part.key].length === 0 ? (
+              ) : part.counting.length === 0 ? (
                 <p className="text-warning flex gap-1.5 text-xs leading-relaxed">
                   <WarningIcon className="mt-0.5 size-3.5 shrink-0" />
                   Nothing counts toward it yet. Choose it in an assessment’s settings.
                 </p>
               ) : (
                 <ul className="text-muted-foreground grid gap-0.5 text-xs">
-                  {sheet.counting[part.key].map((a) => (
+                  {part.counting.map((a) => (
                     <li key={a.id}>
                       {a.title} · {MODE_LABEL[a.mode].toLowerCase()} · {formatMarks(a.maxMarks)} marks
                       {a.state === 'draft' ? ' · draft' : a.state === 'published' ? ' · results not out' : ''}
                     </li>
                   ))}
                 </ul>
+              )}
+              {part.best !== null && (
+                <p className="text-muted-foreground text-xs">
+                  {part.best === 1 ? 'A student’s best one counts.' : `A student’s best ${part.best} count.`}
+                </p>
               )}
             </div>
           ))}
@@ -318,80 +348,64 @@ function Bar({ label, note, marks, max }: { label: string; note?: string; marks:
   );
 }
 
-const COMPONENT_LABEL = { theory: 'Theory', practice: 'Practice', project: 'Project' } as const;
-const EXTERNAL = {
-  theory: 'The end-semester exam adds the rest from the exam section.',
-  practice: 'Your teacher’s rubric. The examiner’s marks come from the exam section.',
-  project: 'The average of your project reviews. The external marks come from the exam section.',
-} as const;
+const COMPONENT_ICON = { theory: 'evaluation', practice: 'lab', project: 'projects' } as const;
+type MyPart = MyMarks['components'][number]['parts'][number];
 
-// M3: a student's own marks — each part with the assessments and classes behind it, the rubrics, the total so far and
-// their trend. Nothing about classmates.
+// What stands behind a part of a student's marks.
+function behind({ source, assessments, best }: MyPart, attendance: MyMarks['attendance']): string {
+  if (source === 'entered') return 'marked by your teacher';
+  if (source === 'reviews') return 'the average of your project reviews';
+  if (source === 'attendance') {
+    const { attended, held, pct } = attendance;
+    return held === 0
+      ? 'no live class held yet'
+      : `${attended} of ${held} classes${pct === null ? '' : ` · ${formatPct(pct)}`}`;
+  }
+  if (assessments.length === 0) return 'nothing published counts toward it yet';
+  return [
+    ...assessments.map(
+      (a) => `${a.title} ${a.counted === null ? 'missed' : `${formatMarks(a.counted)} / ${formatMarks(a.maxMarks)}`}`,
+    ),
+    ...(best !== null && best < assessments.length ? [`the best ${best === 1 ? 'one counts' : `${best} count`}`] : []),
+  ].join(' · ');
+}
+
+// M3: a student's own marks: each part with what stands behind it, the total so far and their trend. Nothing about
+// classmates.
 function MyMarksView({ marks }: { marks: MyMarks }) {
   const total = marks.components.reduce((sum, c) => sum + (c.marks ?? 0), 0);
   const max = marks.components.reduce((sum, c) => sum + c.max, 0);
-  const theory = marks.components.find((c) => c.key === 'theory');
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="grid gap-4">
-        {theory && (
+        {marks.components.map((component) => (
           <Section
-            icon={<PageIcon name="evaluation" className="size-8" />}
-            title={`Theory · ${theory.marks === null ? 'not complete yet' : `${formatMarks(theory.marks)} of ${formatMarks(theory.max)}`}`}
-            description={EXTERNAL.theory}
+            key={component.key}
+            icon={<PageIcon name={COMPONENT_ICON[component.key]} className="size-8" />}
+            title={`${COMPONENT_LABEL[component.key]} · ${
+              component.marks === null
+                ? 'not complete yet'
+                : `${formatMarks(component.marks)} of ${formatMarks(component.max)}`
+            }`}
+            description={
+              component.externalMax === 0
+                ? 'There is no exam in it.'
+                : `The exam adds the other ${formatMarks(component.externalMax)}, from the exam section.`
+            }
           >
             <div className="grid gap-4">
-              {marks.parts.map((part) => (
+              {component.parts.map((part) => (
                 <Bar
                   key={part.key}
-                  label={part.label}
+                  label={part.name}
                   marks={part.marks}
                   max={part.max}
-                  note={
-                    part.key === 'attendance'
-                      ? marks.attendance.held === 0
-                        ? 'no live class held yet'
-                        : `${marks.attendance.attended} of ${marks.attendance.held} classes${marks.attendance.pct === null ? '' : ` · ${formatPct(marks.attendance.pct)}`}`
-                      : part.assessments.length === 0
-                        ? 'nothing published counts toward it yet'
-                        : part.assessments
-                            .map(
-                              (a) =>
-                                `${a.title} ${a.counted === null ? 'missed' : `${formatMarks(a.counted)} / ${formatMarks(a.maxMarks)}`}`,
-                            )
-                            .join(' · ')
-                  }
+                  note={behind(part, marks.attendance)}
                 />
               ))}
             </div>
           </Section>
-        )}
-        {marks.rubrics.map((rubric) => {
-          const component = marks.components.find((c) => c.key === rubric.component);
-          const filled = rubric.criteria.some((c) => c.marks !== null);
-          return (
-            <Section
-              key={rubric.component}
-              icon={<PageIcon name={rubric.component === 'practice' ? 'lab' : 'projects'} className="size-8" />}
-              title={`${COMPONENT_LABEL[rubric.component]} · ${
-                component?.marks === null || component?.marks === undefined
-                  ? filled
-                    ? 'not complete yet'
-                    : 'not filled yet'
-                  : `${formatMarks(component.marks)} of ${formatMarks(component.max)}`
-              }`}
-              description={EXTERNAL[rubric.component]}
-            >
-              {filled && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  {rubric.criteria.map((c) => (
-                    <Bar key={c.label} label={c.label} marks={c.marks} max={c.max} />
-                  ))}
-                </div>
-              )}
-            </Section>
-          );
-        })}
+        ))}
       </div>
       <div className="grid gap-4">
         <section className="surface grid gap-2 p-4 sm:p-5">
@@ -403,7 +417,7 @@ function MyMarksView({ marks }: { marks: MyMarks }) {
           <p className="text-muted-foreground text-[0.8125rem]">
             {marks.complete
               ? `Complete: ${marks.internalPct === null ? '' : formatPct(marks.internalPct)} of the internal marks.`
-              : 'Some parts are still open; they fill in as results are published and rubrics are marked.'}
+              : 'Some parts are still open; they fill in as results are published and your teacher marks them.'}
           </p>
           {marks.computedAt && (
             <p className="text-muted-foreground text-xs">Worked out {formatDateTime(marks.computedAt)}.</p>

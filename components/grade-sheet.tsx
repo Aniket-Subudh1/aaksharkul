@@ -2,11 +2,15 @@ import { PrintButton } from '@/components/print-button';
 import { Progress } from '@/components/ui/progress';
 import type { SheetView } from '@/lib/data/exams';
 import { cn } from '@/lib/cn';
-import { formatDate, formatMarks } from '@/lib/format';
-import type { Component } from '@/lib/schemas/exams';
+import { COMPONENT_LABEL, formatDate, formatMarks } from '@/lib/format';
 import { BRAND } from '@/lib/schemas/common';
+import { COMPONENT_WORD } from '@/lib/schemas/exams';
 
-const PART: Record<Component, string> = { theory: 'Theory', practice: 'Practice', project: 'Project' };
+type Row = SheetView['rows'][number];
+
+// "24 of 60 in the theory exam": what someone below a least mark needed, and in what.
+const needed = ({ component, on, least }: Row['below'][number]) =>
+  `${formatMarks(least)} in the ${COMPONENT_WORD[component]} ${on === 'internal' ? 'internal marks' : on === 'exam' ? 'exam' : 'part'}`;
 
 // M08 (mock-up E5 B, picked 23 Oct 2026): one term's grade sheet, a card per course with the grade large and
 // each part as a bar, its internal + external out of 100. A student sees their published sheets; an admin sees any
@@ -75,25 +79,29 @@ export function GradeSheetCard({ sheet }: { sheet: SheetView }) {
               <dl className="grid gap-1.5 text-[0.8125rem]">
                 {row.components.map((c) => (
                   <div key={c.component} className="grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-3">
-                    <dt className="text-muted-foreground">{PART[c.component]}</dt>
+                    <dt className="text-muted-foreground">{COMPONENT_LABEL[c.component]}</dt>
                     <dd className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
                       <Progress value={c.marks} className="w-20 shrink-0" aria-hidden />
                       <span className="text-muted-foreground text-xs whitespace-nowrap tabular-nums">
-                        {formatMarks(c.internal)}/{c.internalMax} +{' '}
-                        {c.absent || c.external === null ? 'AB' : formatMarks(c.external)}/{c.externalMax}
+                        {formatMarks(c.internal)}/{formatMarks(c.internalMax)}
+                        {c.externalMax > 0 &&
+                          ` + ${c.absent ? 'AB' : c.external === null ? '—' : formatMarks(c.external)}/${formatMarks(c.externalMax)}`}
                       </span>
                     </dd>
                     <dd className="font-medium tabular-nums">{formatMarks(c.marks)}</dd>
                   </div>
                 ))}
               </dl>
+              {row.below.length > 0 && (
+                <p className="text-destructive text-xs">Needed at least {row.below.map(needed).join(', and ')}.</p>
+              )}
             </article>
           ))}
         </div>
       )}
       <p className="text-muted-foreground text-xs">
-        Each part is its internal + external marks, out of 100. The course % weighs the parts by their credits and
-        rounds up once. AB means absent.
+        Each part is its internal marks and those of its exam, out of 100. The course % weighs the parts by their
+        credits. AB means absent.
       </p>
     </section>
   );

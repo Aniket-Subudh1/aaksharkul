@@ -603,7 +603,7 @@ One line per requirement; the milestone file holds the detail and the acceptance
 | UNI-06 | The APAAR id on a student's membership | Should |
 | UNI-07 | Exports of outcomes, attainment, marks, attendance and grade sheets as CSV and Excel, assuming no accreditation format | Must |
 | UNI-08 | Credits earned through SWAYAM recorded against a programme, within the 40 % cap | Could |
-| UNI-09 | Several marking policies, each from a starting year and for chosen programmes, with least marks to pass for internal marks, the exam and both together, and the best of a part's tests | Must |
+| UNI-09 | Several marking policies, each from a starting year and for chosen programmes or single courses, with least marks to pass for internal marks, the exam and both together, the best of a part's tests, and an exam whose paper is marked out of more than it counts for | Must |
 | UNI-10 | A term in one go: a semester for each course of a programme; the term's classes made with their students; their teachers chosen batch by batch; classes opened, closed or taken away together; who comes later joins their section's classes by themselves | Must |
 
 ### 12.7 Own domain and site builder (M25)
