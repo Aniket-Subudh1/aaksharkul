@@ -346,3 +346,4 @@ export const SaveMarkingPolicy = z.looseObject({}).transform((raw, ctx) => {
   return { ...rest, programIds: [...new Set(programIds)], courseIds: [...new Set(courseIds)], ...read };
 });
 export const MarkingPolicyRef = z.object({ policyId: objectId });
+export const GiveMarkingPolicy = z.object({ policyId: objectId, termId: objectId });

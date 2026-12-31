@@ -171,8 +171,11 @@ export const RunInviteJob = z.object({
 });
 export type RunInviteJob = z.infer<typeof RunInviteJob>;
 
-// `compute/termClasses` (M24, UNI-10): a term's classes made, or those that were never opened taken away, as its run says
-// (`SyncRun`). `departments` is the part of the university that whoever asked looks after; null for all of it.
+// `compute/termClasses` (M24, UNI-10): what its run (`SyncRun`) says is done to a term's classes: they are made, those
+// that were never opened taken away, or (UNI-09) those a marking policy counts for given its copy. `departments` is the
+// part of the university that whoever asked looks after; null for all of it.
+export const CLASS_RUNS = ['classes_make', 'classes_remove', 'policy_give'] as const;
+export type ClassRunKind = (typeof CLASS_RUNS)[number];
 export const TermClassesJob = z.object({
   runId: objectId,
   departments: z.array(objectId).nullable(),

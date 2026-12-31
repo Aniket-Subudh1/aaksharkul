@@ -4,9 +4,11 @@ import {
   attendancePoints,
   computeInternalMarks,
   coursePercentage,
+  inTheWay,
   partMarks,
   reviewAverages,
   savedGrid,
+  type HeldMarks,
   type InternalMarksInput,
 } from './evaluation';
 import { roundHalfUp } from './round';
@@ -283,5 +285,120 @@ describe('reviewAverages', () => {
     const result = reviewAverages(reviews, KEYS);
     expect(KEYS.map((key) => result[key])).toEqual(averages);
     expect(addedUp(KEYS.map((key) => result[key]))).toBe(internal);
+  });
+});
+
+// A class of theory and practical by its own rules: a mid-term with tests, an assignment nothing counts toward yet, a
+// record of 9 at most and lab work of 31.5 at most.
+describe('inTheWay', () => {
+  const credits = c(3, 1, 0);
+  const held = (over: Partial<HeldMarks> = {}): HeldMarks => ({
+    tests: ['midTerm1', null],
+    given: [
+      { entered: { practice: { record: 9, lab: 20 } }, reviews: [] },
+      { entered: { practice: { record: 6, lab: 31.5 } }, reviews: [] },
+    ],
+    exams: [
+      { component: 'theory', max: 60 },
+      { component: 'practice', max: 50 },
+    ],
+    ...over,
+  });
+  const nothing = { gone: [], over: [], exams: [] };
+  const rulesWith = (change: (rules: MarkingRules) => void) => {
+    const rules = structuredClone(RULES);
+    change(rules);
+    return rules;
+  };
+  const way = (now: MarkingRules, over?: Partial<HeldMarks>, renamed = true) =>
+    inTheWay(held(over), RULES, now, credits, renamed);
+
+  it('is nothing where each part in use is still there, whatever it gives or is called now', () => {
+    expect(way(RULES)).toEqual(nothing);
+    const now = rulesWith(({ theory, practice }) => {
+      theory.parts[0] = { ...theory.parts[0], name: 'First mid-term', max: 10, best: 2 };
+      // Nothing counts toward these yet, and attendance is worked out from the classes each time.
+      theory.parts = [theory.parts[0], part('quiz', 30, 'assessments')];
+      // The most anyone has, and not a half more.
+      practice.parts = [part('lab', 31.5, 'entered'), part('record', 9, 'entered')];
+    });
+    expect(way(now)).toEqual(nothing);
+  });
+
+  it('is a part with tests or marks that is gone, or whose marks come from somewhere else now', () => {
+    const typed = rulesWith(({ theory, practice }) => {
+      theory.parts[0].source = 'entered';
+      practice.parts = [part('lab', 50, 'entered')];
+    });
+    expect(way(typed)).toEqual({ ...nothing, gone: ['midTerm1', 'record'] });
+    // The same part of another kind of teaching is not the one the marks are kept under.
+    const moved = rulesWith(({ theory, practice }) => {
+      theory.parts.push(part('record', 10, 'entered'));
+      practice.parts = [part('lab', 50, 'entered')];
+    });
+    expect(way(moved)).toEqual({ ...nothing, gone: ['record'] });
+    expect(way(typed, { tests: [], given: [] })).toEqual(nothing);
+  });
+
+  it('is a part whose name another has now: two names exchanged would exchange their marks', () => {
+    const exchanged = rulesWith(({ practice }) => {
+      practice.parts[0].name = 'Record';
+      practice.parts[1].name = 'Lab';
+    });
+    expect(way(exchanged)).toEqual({ ...nothing, gone: ['lab', 'record'] });
+  });
+
+  it('is a part of another policy that is not called the same', () => {
+    const other = rulesWith(({ theory, practice }) => {
+      theory.parts[0].name = 'Internal assessment';
+      practice.parts[1].name = 'RECORD';
+    });
+    expect(way(other, {}, false)).toEqual({ ...nothing, gone: ['midTerm1'] });
+    expect(way(other)).toEqual(nothing);
+  });
+
+  it('is a mark above what its part gives now', () => {
+    const less = rulesWith(({ practice }) => {
+      practice.parts = [part('lab', 31, 'entered'), { ...part('record', 8.5, 'entered'), name: 'Lab record' }];
+    });
+    expect(way(less)).toEqual({
+      ...nothing,
+      over: [
+        { name: 'lab', max: 31 },
+        { name: 'Lab record', max: 8.5 },
+      ],
+    });
+  });
+
+  it('is an exam marked out of another number than it is now, not one that counts for more or less', () => {
+    const counts = rulesWith(({ theory }) => (theory.externalMax = 50));
+    expect(way({ ...counts, theory: { ...counts.theory, paperMax: 60 } })).toEqual(nothing);
+    const papers = rulesWith(({ theory, practice }) => {
+      theory.paperMax = 100;
+      practice.externalMax = 0;
+    });
+    expect(way(papers)).toEqual({
+      ...nothing,
+      exams: [
+        { component: 'theory', max: 60, paper: 100 },
+        { component: 'practice', max: 50, paper: 0 },
+      ],
+    });
+    expect(way(papers, { exams: [] })).toEqual(nothing);
+  });
+
+  it('is what a project’s reviews gave, also in a class that had no rules yet', () => {
+    const reviewed = (key: string, name: string) =>
+      rulesWith(({ project }) => (project.parts = [{ ...part(key, 10, 'reviews'), name }]));
+    const project = { tests: [], given: [{ entered: {}, reviews: [{ panel: 7 }, { panel: 9.5 }] }], exams: [] };
+    const now = reviewed('panel', 'Panel');
+    expect(inTheWay(project, now, now, c(0, 0, 2), true)).toEqual(nothing);
+    const less = structuredClone(now);
+    less.project.parts[0].max = 9;
+    expect(inTheWay(project, now, less, c(0, 0, 2), true)).toEqual({ ...nothing, over: [{ name: 'Panel', max: 9 }] });
+    // The usual six, until it has rules of its own.
+    const usual = { ...project, given: [{ entered: {}, reviews: [{ projectReport: 8 }] }] };
+    expect(inTheWay(usual, null, reviewed('projectReport', 'Report'), c(0, 0, 2), true)).toEqual(nothing);
+    expect(inTheWay(usual, null, now, c(0, 0, 2), true)).toEqual({ ...nothing, gone: ['Report'] });
   });
 });

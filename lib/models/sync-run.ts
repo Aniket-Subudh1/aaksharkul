@@ -3,8 +3,8 @@ import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 
 // One import or export run (M07, M08). M08's `marks_lock` (locking several offerings) and `grade_sheets` (a batch's
 // grade sheets) are runs of the same shape, kept per batch and term. So are M24's: a term's classes made
-// (`classes_make`) or taken away (`classes_remove`), and the students who could not change classes with their section
-// (`classes_seat`, kept only when there are some).
+// (`classes_make`), taken away (`classes_remove`) or given a marking policy (`policy_give`, of `policyId`), and the
+// students who could not change classes with their section (`classes_seat`, kept only when there are some).
 const syncRunSchema = new Schema(
   {
     workspaceId: workspaceKey,
@@ -21,6 +21,7 @@ const syncRunSchema = new Schema(
         'classes_make',
         'classes_remove',
         'classes_seat',
+        'policy_give',
       ],
       required: true,
     },
@@ -28,6 +29,7 @@ const syncRunSchema = new Schema(
     termId: { type: Schema.Types.ObjectId, default: null },
     intakeId: { type: Schema.Types.ObjectId, default: null },
     projectId: { type: Schema.Types.ObjectId, default: null },
+    policyId: { type: Schema.Types.ObjectId, default: null },
     status: { type: String, enum: ['running', 'succeeded', 'partial', 'failed'], required: true, default: 'running' },
     actorId: { type: Schema.Types.ObjectId, default: null },
     startedAt: { type: Date, required: true },

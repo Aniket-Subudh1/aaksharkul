@@ -7,19 +7,27 @@ import type { ClassRun } from '@/lib/data/offerings';
 const n = (count: number) => count.toLocaleString('en-IN');
 const classes = (count: number) => `${n(count)} ${count === 1 ? 'class' : 'classes'}`;
 
-const underWay = ({ kind, rows }: ClassRun) =>
-  `${kind === 'classes_make' ? 'Making' : 'Taking away'} ${rows === null ? 'the classes' : classes(rows)}`;
+// What a run does to the classes, what it has done to them, and what the others are.
+function words(kind: ClassRun['kind']) {
+  if (kind === 'classes_make') return { doing: 'Making', done: 'made', not: 'not' };
+  if (kind === 'policy_give') {
+    return { doing: 'Giving the policy to', done: 'marked by it now', not: 'kept their own' };
+  }
+  return { doing: 'Taking away', done: 'taken away', not: 'kept' };
+}
+
+const underWay = ({ kind, rows }: ClassRun) => `${words(kind).doing} ${rows === null ? 'the classes' : classes(rows)}`;
 
 function outcome({ kind, applied, failed }: ClassRun): string {
-  const [done, not] = kind === 'classes_make' ? ['made', 'not'] : ['taken away', 'kept'];
+  const { done, not } = words(kind);
   return `${classes(applied)} ${done}${failed > 0 ? `, ${n(failed)} ${not}` : ''}.`;
 }
 
 // The run in a few words, for whoever hears the page: that it is on, and what it came to.
 export const runSays = (run: ClassRun) => (run.status === 'running' ? `${underWay(run)}.` : outcome(run));
 
-// How the run that makes or takes away a term's classes stands (M24): in one line with a bar while the worker is at it,
-// then what it could not do. `children` is the way to that.
+// How the run that makes a term's classes, takes them away or gives them a marking policy stands (M24): in one line with a
+// bar while the worker is at it, then what it could not do. `children` is the way to that.
 export function RunLine({ run, children }: { run: ClassRun; children?: ReactNode }) {
   const done = run.applied + run.failed;
   if (run.status === 'running') {

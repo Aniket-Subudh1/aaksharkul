@@ -1,7 +1,15 @@
 import mongoose, { type ClientSession, type Types } from 'mongoose';
 import { writeAudit } from '@/lib/audit';
 import { cacheTags, expireTags } from '@/lib/cache-tags';
-import { makeClass, policiesNow, removeClass, studentsOf, termBatches } from '@/lib/data/classes';
+import {
+  classesUnder,
+  givePolicy,
+  makeClass,
+  policiesNow,
+  removeClass,
+  studentsOf,
+  termBatches,
+} from '@/lib/data/classes';
 import { assertUnlocked, enrol, noRoom } from '@/lib/data/enrolment';
 import { assertHandRoom, byHand } from '@/lib/data/hand-limit';
 import { rolesGranting } from '@/lib/data/members';
@@ -24,10 +32,10 @@ import { Submission } from '@/lib/models/submission';
 import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
 import { queueInternalMarks, queueSeats } from '@/lib/queue';
-import type { SeatStudentsJob, TermClassesJob } from '@/lib/schemas/jobs';
+import { CLASS_RUNS, type ClassRunKind, type SeatStudentsJob, type TermClassesJob } from '@/lib/schemas/jobs';
 
 type Step = { title: string; work: () => Promise<void> };
-type Run = { _id: Types.ObjectId; by: string; term: { _id: Types.ObjectId; code: string } };
+type Run = { _id: Types.ObjectId; by: string; term: { _id: Types.ObjectId; code: string }; policyId: string };
 
 const FAILURES_KEPT = 500;
 const count = (n: number) => n.toLocaleString('en-IN');
@@ -84,19 +92,70 @@ async function removeSteps(run: Run, { departments }: TermClassesJob): Promise<S
   }));
 }
 
-// `compute/termClasses` (M24, UNI-10; §8.2): a term's classes made, or those that were never opened taken away. What is
-// done already is not done again, so a run that stopped halfway goes on where it was. What refuses one class (more
-// students than it holds, lessons in one to take away) is said on the run, and the next is still tried.
+// Those that a marking policy counts for and that are marked by other rules (M24, UNI-09), unless their marks are locked.
+async function giveSteps(run: Run): Promise<Step[]> {
+  const found = await classesUnder(run.policyId, [run.term._id]);
+  if (!found) return [];
+  const { policy, classes } = found;
+  return classes
+    .filter((one) => !one.same && !one.locked)
+    .map(({ id, title }) => ({
+      title,
+      work: async () => {
+        await givePolicy(id, policy, run.by);
+        await SyncRun.updateOne({ _id: run._id }, { $inc: { 'stats.applied': 1 } });
+      },
+    }));
+}
+
+// What each kind of run does to a class, and how whoever asked is told of it: what became of `n` classes, and of those
+// left as they were.
+type Doing = {
+  steps: (run: Run, job: TermClassesJob) => Promise<Step[]>;
+  logged: string;
+  done: (n: number) => string;
+  left: (n: number) => string;
+};
+const is = (n: number) => (n === 1 ? 'is' : 'are');
+const was = (n: number) => (n === 1 ? 'was' : 'were');
+const DOING: Record<ClassRunKind, Doing> = {
+  classes_make: {
+    steps: makeSteps,
+    logged: 'classes made',
+    done: (n) => `${is(n)} made`,
+    left: (n) => `${was(n)} not made`,
+  },
+  classes_remove: {
+    steps: removeSteps,
+    logged: 'classes taken away',
+    done: (n) => `${is(n)} taken away`,
+    left: (n) => `${was(n)} kept`,
+  },
+  policy_give: {
+    steps: giveSteps,
+    logged: 'marking policy given',
+    done: (n) => `${n === 1 ? 'has' : 'have'} the marking policy now`,
+    left: () => 'kept their own',
+  },
+};
+
+// `compute/termClasses` (M24, UNI-10; §8.2): a term's classes made, those that were never opened taken away, or a marking
+// policy given to those it counts for. What is done already is not done again, so a run that stopped halfway goes on
+// where it was. What refuses one class (more students than it holds, lessons in one to take away, marks a policy has no
+// place for) is said on the run, and the next is still tried.
 export async function termClasses(job: TermClassesJob, lastTry: boolean): Promise<void> {
   const found = await SyncRun.findOne({ _id: job.runId, status: 'running' }).lean();
+  const kind = CLASS_RUNS.find((one) => one === found?.kind);
   const term = found && (await Term.findById(found.termId, { code: 1, name: 1 }).lean());
-  if (!found?.actorId || !term) return;
-  const run = { _id: found._id, by: String(found.actorId), term };
-  const making = found.kind === 'classes_make';
-  const tell = (title: string) =>
-    notify([run.by], { kind: 'classes.done', title, href: `/classes?term=${String(term._id)}` });
+  if (!found?.actorId || !term || !kind) return;
+  const run = { _id: found._id, by: String(found.actorId), term, policyId: String(found.policyId) };
+  const doing = DOING[kind];
+  const making = kind === 'classes_make';
+  const href =
+    kind === 'policy_give' ? `/settings/marking-policy?policy=${run.policyId}` : `/classes?term=${String(term._id)}`;
+  const tell = (title: string) => notify([run.by], { kind: 'classes.done', title, href });
   try {
-    const steps = await (making ? makeSteps : removeSteps)(run, job);
+    const steps = await doing.steps(run, job);
     const { applied } = found.stats;
     await SyncRun.updateOne(
       { _id: run._id },
@@ -136,17 +195,16 @@ export async function termClasses(job: TermClassesJob, lastTry: boolean): Promis
     ).lean();
     if (!ended) return;
     const { applied: done, failed } = ended.stats;
-    log.info(making ? 'classes made' : 'classes taken away', { runId: job.runId, classes: done, failed });
+    log.info(doing.logged, { runId: job.runId, classes: done, failed });
     if (making) {
       // Whoever was given a batch or section while this ran may have missed the class made at that moment.
       const intakeId = { $in: job.batches.map((batch) => batch.intakeId) };
       const late = await Membership.distinct('userId', { intakeId, updatedAt: { $gte: found.startedAt } });
       await queueSeats(late.map(String), run.by);
     }
-    const [is, was, them] = [done === 1 ? 'is' : 'are', failed === 1 ? 'was' : 'were', done === 1 ? 'it' : 'them'];
-    const missed = failed > 0 && `${count(failed)} ${was} ${making ? 'not made' : 'kept'}: open to see why.`;
-    const next = making && done > 0 && `Now choose who teaches ${them}.`;
-    const title = `${classes(done)} of ${term.name} ${is} ${making ? 'made' : 'taken away'}.`;
+    const missed = failed > 0 && `${count(failed)} ${doing.left(failed)}: open to see why.`;
+    const next = making && done > 0 && `Now choose who teaches ${done === 1 ? 'it' : 'them'}.`;
+    const title = `${classes(done)} of ${term.name} ${doing.done(done)}.`;
     await tell([title, missed || next].filter(Boolean).join(' '));
   } catch (error) {
     if (lastTry) {

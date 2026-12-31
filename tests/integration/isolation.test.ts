@@ -244,6 +244,14 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       actorId: teacher._id,
       failures: [{ key: 'CS101 · Programming · C', message: 'A class holds at most 1,000 students.' }],
     });
+    await SyncRun.create({
+      ...partly,
+      kind: 'policy_give',
+      termId: term._id,
+      policyId: policy._id,
+      actorId: owner._id,
+      failures: [{ key: 'CS101 · Programming · A', message: 'Someone has more than this policy gives.' }],
+    });
     const seatRun = await SyncRun.create({
       ...partly,
       kind: 'classes_seat',
@@ -832,6 +840,10 @@ const TABLE: Record<string, Entry> = {
     a: (c) => markingPolicies.getMarkingPolicy(id(c.A.policy)),
     b: (c) => markingPolicies.getMarkingPolicy(id(c.B.policy)),
   },
+  'marking-policies.getPolicyClasses': {
+    a: (c) => markingPolicies.getPolicyClasses(id(c.A.policy)),
+    b: (c) => markingPolicies.getPolicyClasses(id(c.B.policy)),
+  },
   'marks.getMyMarks': {
     a: (c) => marks.getMyMarks(id(c.A.offering)),
     b: (c) => marks.getMyMarks(id(c.B.offering)),
@@ -956,6 +968,8 @@ const TABLE: Record<string, Entry> = {
     a: (c) => offerings.getSeatRun(id(c.A.seatRun)),
     b: (c) => offerings.getSeatRun(id(c.B.seatRun)),
   },
+  'offerings.startClassRun': { skip: 'writes a run of a term its caller has read in scope (classes.test.ts)' },
+  'offerings.runView': { skip: pure },
   'offerings.getTeacherGrid': {
     a: (c) => offerings.getTeacherGrid(id(c.A.term)),
     b: (c) => offerings.getTeacherGrid(id(c.B.term), id(c.B.intake)),
@@ -972,6 +986,16 @@ const TABLE: Record<string, Entry> = {
   'classes.noPolicy': { skip: pure },
   'classes.makeClass': { skip: 'writes a class of records its caller has read in scope (classes.test.ts)' },
   'classes.removeClass': { b: (c) => classes.removeClass(id(c.B.draft), id(c.shared)) },
+  'classes.classesUnder': {
+    a: (c) => classes.classesUnder(id(c.A.policy), [c.A.term._id]),
+    b: (c) => classes.classesUnder(id(c.B.policy), [c.B.term._id]),
+  },
+  'classes.givePolicy': {
+    b: async (c) => {
+      const { policies } = await classes.policiesNow();
+      return classes.givePolicy(id(c.B.offering), policies[0], id(c.shared));
+    },
+  },
   'checkout.pageOnSale': { a: () => checkout.pageOnSale('same-page') },
   'checkout.getPayPage': {
     skip: 'the payment page’s: by a sealed link that names one order of one workspace, and shows that order alone (store-orders.test.ts)',

@@ -1,6 +1,6 @@
 import { attendancePct } from '@/lib/domain/attendance';
 import { componentsOf, type Credits } from '@/lib/domain/catalog';
-import { partsOf, type ClassPart } from '@/lib/domain/marking';
+import { paperOf, partsOf, reviewParts, type ClassPart } from '@/lib/domain/marking';
 import { ceilTo, roundHalfUp } from '@/lib/domain/round';
 import type { Component } from '@/lib/schemas/exams';
 import type { MarkingRules, Rounding } from '@/lib/schemas/marking';
@@ -174,4 +174,53 @@ export function reviewAverages(reviews: readonly PartValues[], keys: readonly st
     if (marks.length > 0) averages[key] = marks.reduce((sum, mark) => sum + mark, 0) / marks.length;
   }
   return averages;
+}
+
+// What a class has already: the parts its tests count toward, what people gave each of its students, and what its exams
+// were marked out of.
+export type HeldMarks = {
+  tests: readonly (string | null | undefined)[];
+  given: readonly { entered: InternalMarksInput['entered']; reviews: readonly PartValues[] }[];
+  exams: readonly { component: Component; max: number }[];
+};
+
+// What keeps a class from being marked by other rules than its own (`was`, null: it has none yet), as it would lose its
+// place in them. `gone`: the parts with tests or marks that are not in them. `over`: those in which someone has more than
+// they give. `exams`: marked out of another number than they say, 0 where they have no exam. `renamed`: its own are
+// earlier ones of the same policy, so a part may be called something else by now, unless another part has its name.
+export function inTheWay(
+  held: HeldMarks,
+  was: MarkingRules | null,
+  now: MarkingRules,
+  credits: Credits,
+  renamed: boolean,
+): {
+  gone: string[];
+  over: { name: string; max: number }[];
+  exams: (HeldMarks['exams'][number] & { paper: number })[];
+} {
+  const own = was
+    ? partsOf(was, credits)
+    : reviewParts(null).map((part) => ({ ...part, component: 'project' as const, source: 'reviews' as const }));
+  const named = (one: { name: string }, other: { name: string }) => one.name.toLowerCase() === other.name.toLowerCase();
+  const used = own.flatMap((part) => {
+    const { component, key, source } = part;
+    const marks = held.given
+      .flatMap(({ entered, reviews }) => (source === 'reviews' ? reviews : [entered[component] ?? {}]))
+      .flatMap((one) => one[key] ?? []);
+    if (source === 'assessments' ? !held.tests.includes(key) : marks.length === 0) return [];
+    const beside = partsOf(now, credits).filter((one) => one.component === component);
+    const same = (one: ClassPart) => named(one, part) || (renamed && !beside.some((other) => named(other, part)));
+    const place = beside.find((one) => one.key === key && one.source === source && same(one));
+    return [{ name: part.name, place, most: Math.max(0, ...marks) }];
+  });
+  return {
+    gone: used.flatMap(({ name, place }) => (place ? [] : [name])),
+    over: used.flatMap(({ place, most }) => (place && most > place.max ? [{ name: place.name, max: place.max }] : [])),
+    exams: componentsOf(credits).flatMap((component) => {
+      const paper = paperOf(now[component]);
+      const other = held.exams.find((exam) => exam.component === component && exam.max !== paper);
+      return other ? [{ ...other, paper }] : [];
+    }),
+  };
 }

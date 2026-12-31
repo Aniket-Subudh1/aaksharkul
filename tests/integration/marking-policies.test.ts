@@ -1,16 +1,24 @@
-import type { Types } from 'mongoose';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import mongoose, { type Types } from 'mongoose';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createOfferings, makeTermClasses } from '@/app/(app)/classes/actions';
-import { deleteMarkingPolicy, saveMarkingPolicy } from '@/app/(app)/settings/marking-policy/actions';
-import { getMarkingPolicies, getMarkingPolicy } from '@/lib/data/marking-policies';
+import { deleteMarkingPolicy, giveMarkingPolicy, saveMarkingPolicy } from '@/app/(app)/settings/marking-policy/actions';
+import { recomputeInternalMarks } from '@/lib/data/internal-marks';
+import { getMarkingPolicies, getMarkingPolicy, getPolicyClasses } from '@/lib/data/marking-policies';
 import { db } from '@/lib/db';
 import { istDateToDate } from '@/lib/domain/time';
 import { AuditLog } from '@/lib/models/audit-log';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Department } from '@/lib/models/department';
+import { EndSemMark } from '@/lib/models/end-sem-mark';
 import { Intake } from '@/lib/models/intake';
+import { InternalMark } from '@/lib/models/internal-mark';
 import { MarkingPolicy } from '@/lib/models/marking-policy';
-import { Offering } from '@/lib/models/offering';
+import { Membership } from '@/lib/models/membership';
+import { Notification } from '@/lib/models/notification';
+import { Offering, type OfferingDoc } from '@/lib/models/offering';
+import { ProjectReview } from '@/lib/models/project-review';
+import { RubricMark } from '@/lib/models/rubric-mark';
+import { Submission } from '@/lib/models/submission';
 import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
 import { Workspace } from '@/lib/models/workspace';
@@ -21,7 +29,19 @@ import type { ModuleKey } from '@/lib/schemas/modules';
 import { COMPONENTS } from '@/lib/schemas/exams';
 import { withWorkspace } from '@/lib/tenancy';
 import { termClasses } from '@/worker/jobs/classes';
-import { form, makeCourse, makeProgram, makeUser, newId, signInAs, TEST_WORKSPACE_ID } from '../factories';
+import {
+  enroll,
+  form,
+  makeAssessment,
+  makeCourse,
+  makeOffering,
+  makeProgram,
+  makeUser,
+  markedBy,
+  newId,
+  signInAs,
+  TEST_WORKSPACE_ID,
+} from '../factories';
 
 // M24 T6 (UNI-09): a university's marking policies, and the copy each class takes of the one that counts for it.
 
@@ -42,6 +62,7 @@ beforeEach(async () => {
   await Promise.all([MarkingPolicy.deleteMany({}), modulesAre(modules)]);
   await signInAs(keeper);
 });
+afterEach(() => vi.restoreAllMocks());
 afterAll(() => computeQueue().close());
 
 // The editor's boxes for these rules.
@@ -310,5 +331,289 @@ describe('a class made now', () => {
     const classes = await Offering.find({ termId: t.odd._id }, { policy: 1, intakeId: 1, courseId: 1 }).lean();
     expect(classes).toHaveLength(3);
     for (const { policy, intakeId } of classes) expect(Boolean(policy)).toBe(t.newer._id.equals(intakeId));
+  });
+});
+
+describe('a policy given to classes that are there', () => {
+  // Each university here has the terms of its own test alone.
+  beforeEach(() => Term.deleteMany({}));
+  const give = (policyId: string, one: Doc) => giveMarkingPolicy(form({ policyId, termId: id(one) }));
+  const runOf = (one: Doc) => SyncRun.findOne({ termId: one._id, kind: 'policy_give' }).sort({ _id: -1 }).lean();
+  const waits = (one: Doc) => computeQueue().getJob(`ce-${id(one)}`);
+
+  it('reaches each that has other rules, whose marks are worked out again; both are in the activity log', async () => {
+    const t = await term();
+    const [algebra, circuits] = await Promise.all([t.teaches(7), t.teaches(1)]);
+    await save({ name: 'Every batch' });
+    await t.make();
+    await t.work();
+    const { id: policyId } = await saved('Every batch');
+    const nobodyElse = { ok: false, code: 'CONFLICT', message: expect.stringMatching(/^Every class of this term/) };
+    expect(await give(policyId, t.odd)).toMatchObject(nobodyElse);
+
+    // Two tests of ten, with 8 and 3: 22 of 40, and 32 by the best of them.
+    const offeringId = (await Offering.findOne({ courseId: algebra._id }).lean())?._id ?? newId();
+    const student = await makeUser();
+    await enroll(offeringId, student._id);
+    for (const total of [8, 3]) {
+      const over = { offeringId, status: 'results_published' as const, maxMarks: 10, countsToward: 'internal' };
+      const { _id: assessmentId } = await makeAssessment(over);
+      const at = new Date();
+      const attempt = { assessmentId, offeringId, studentId: student._id, attemptNo: 1, startedAt: at, deadlineAt: at };
+      await Submission.create({ ...attempt, status: 'graded', total });
+    }
+    const theirs = async () => {
+      await recomputeInternalMarks(String(offeringId), new Date());
+      return (await InternalMark.findOne({ offeringId, studentId: student._id }).lean())?.components.theory;
+    };
+    expect(await theirs()).toBeCloseTo(22, 10);
+    const best = withRules((rules) => (rules.theory.parts[0].best = 1));
+    await save({ name: 'Every batch', policyId, version: '1' }, best);
+    expect(await theirs()).toBeCloseTo(22, 10);
+
+    const reach = { id: id(t.odd), name: t.odd.name, classes: 2, locked: 0 };
+    expect(await getPolicyClasses(policyId)).toEqual({ terms: [{ ...reach, waiting: 2 }], run: null });
+    const queued = await waits({ _id: offeringId });
+    await queued?.remove();
+    expect(await give(policyId, t.odd)).toEqual({
+      ok: true,
+      data: { message: 'Giving it to 2 classes. You can leave this page: it goes on by itself.' },
+    });
+    expect(await getPolicyClasses(policyId)).toMatchObject({ run: { kind: 'policy_give', status: 'running' } });
+    await t.work();
+    for (const course of [algebra, circuits]) {
+      const has = await t.policyOf(course);
+      expect(has).toMatchObject({ name: 'Every batch', version: 2, rules: best });
+      expect(String(has?.policyId)).toBe(policyId);
+    }
+    expect(await waits({ _id: offeringId })).toBeDefined();
+    expect(await computeQueue().getJob(`att-${String(offeringId)}`)).toBeDefined();
+    expect(await theirs()).toBeCloseTo(32, 10);
+    expect(await getPolicyClasses(policyId)).toMatchObject({
+      terms: [{ ...reach, waiting: 0 }],
+      run: { status: 'succeeded', rows: 2, applied: 2, failed: 0, failures: [] },
+    });
+    expect(await give(policyId, t.odd)).toMatchObject(nobodyElse);
+    const log = await AuditLog.find({ action: 'offering.policy_given', offeringId }).lean();
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({
+      before: { policy: { version: 1, rules: FIRST_RULES } },
+      after: { policy: { version: 2, rules: best } },
+    });
+    expect(String(log[0].actorId)).toBe(id(keeper));
+    expect(await Notification.findOne({ userId: keeper._id }).sort({ _id: -1 }).lean()).toMatchObject({
+      kind: 'classes.done',
+      title: `2 classes of ${t.odd.name} have the marking policy now.`,
+      href: `/settings/marking-policy?policy=${policyId}`,
+    });
+  });
+
+  // The policy: internal assessment of 40 and a paper of 100; lab work of 40 and a viva of 10, both typed; a project
+  // marked by its reviews, a panel of 50.
+  const NEW = withRules((rules) => {
+    rules.theory.paperMax = 100;
+    const [lab] = rules.practice.parts;
+    rules.practice.parts = [
+      { ...lab, max: 40 },
+      { ...lab, key: 'viva', name: 'Viva', max: 10 },
+    ];
+    rules.project.parts = [{ ...rules.project.parts[0], key: 'panel', name: 'Panel', source: 'reviews' }];
+  });
+  // Classes that hold something the policy has no place for, some that do not, one that is locked, and a course without
+  // credits.
+  async function classes() {
+    const t = await term();
+    await save({ name: 'Every batch' }, NEW);
+    const { id: policyId } = await saved('Every batch');
+    const old = withRules((rules) => {
+      const [internal] = rules.theory.parts;
+      rules.theory.parts = [
+        { ...internal, name: 'Mid-term', max: 25 },
+        { ...internal, key: 'quiz', name: 'Quizzes', max: 15 },
+      ];
+    });
+    const place = { termId: t.odd._id, intakeId: t.newer._id, programId: t.program._id };
+    const one = (title: string, over: Partial<OfferingDoc> = {}) =>
+      makeOffering({ ...place, title, policy: markedBy(old), ...over });
+    const [practical, project] = [
+      { theory: 0, practice: 2, project: 0 },
+      { theory: 0, practice: 0, project: 2 },
+    ];
+    const skill = { theory: 0, practice: 0, project: 0 };
+    const [quizzes, lab, exam, panel, free, empty, locked, another] = await Promise.all([
+      one('A quizzes'),
+      one('B lab', { credits: practical }),
+      one('C exam'),
+      one('D panel', { credits: project, policy: null }),
+      one('E free'),
+      one('F new here', { policy: null }),
+      one('G locked', { lockedAt: new Date() }),
+      one('H another’s', { policy: { ...markedBy(old), policyId: newId() } }),
+      one('I no credits', { category: 'skill', credits: skill, policy: null }),
+    ]);
+    const [studentId, by] = [newId(), keeper._id];
+    await Promise.all([
+      makeAssessment({ offeringId: quizzes._id, countsToward: 'quiz', status: 'draft' }),
+      makeAssessment({ offeringId: free._id, countsToward: 'internal' }),
+      makeAssessment({ offeringId: free._id, countsToward: null }),
+      makeAssessment({ offeringId: another._id, countsToward: 'internal' }),
+      RubricMark.create({
+        ...{ offeringId: lab._id, studentId, component: 'practice', updatedBy: by },
+        criteria: { lab: 40.5 },
+      }),
+      EndSemMark.create({
+        ...{ offeringId: exam._id, studentId, source: 'csv', syncRunId: newId(), importedAt: new Date() },
+        externals: [{ component: 'theory', marks: 41, max: 60, absent: false }],
+      }),
+      ProjectReview.create({
+        ...{ offeringId: panel._id, projectId: newId(), title: 'First review', heldOn: new Date() },
+        ...{ marks: [{ studentId, criteria: { projectReport: 8 } }], createdBy: by, updatedBy: by },
+      }),
+    ]);
+    const policyIn = async (which: Doc) => (await Offering.findById(which._id).lean())?.policy;
+    return { t, policyId, quizzes, lab, exam, panel, free, empty, locked, another, policyIn };
+  }
+
+  it('is not given where a test, a mark, a review or an exam would lose its place, which is said, nor where marks are locked', async () => {
+    const w = await classes();
+    expect(await getPolicyClasses(w.policyId)).toMatchObject({ terms: [{ classes: 8, waiting: 7, locked: 1 }] });
+    expect(await give(w.policyId, w.t.odd)).toMatchObject({
+      ok: true,
+      data: { message: expect.stringMatching(/^Giving it to 7 classes\./) },
+    });
+    const kept = [w.quizzes, w.lab, w.exam, w.panel, w.locked, w.another];
+    const before = await Promise.all(kept.map(w.policyIn));
+    await w.t.work();
+    expect(await Promise.all(kept.map(w.policyIn))).toEqual(before);
+    for (const given of [w.free, w.empty]) expect(await w.policyIn(given)).toMatchObject({ version: 1, rules: NEW });
+    expect(await runOf(w.t.odd)).toMatchObject({
+      status: 'partial',
+      stats: { rows: 7, applied: 2, failed: 5 },
+      failures: [
+        { key: 'A quizzes', message: 'Its tests or marks for Quizzes have no place in this policy.' },
+        { key: 'B lab', message: 'Someone has more than this policy gives for Lab work (out of 40).' },
+        {
+          key: 'C exam',
+          message: 'Its theory exam was marked out of 60; in this policy it is out of 100.',
+        },
+        { key: 'D panel', message: 'Its tests or marks for Report have no place in this policy.' },
+        // A part of the same policy may have another name by now; one of another policy is another part.
+        { key: 'H another’s', message: 'Its tests or marks for Mid-term have no place in this policy.' },
+      ],
+    });
+    expect(await AuditLog.countDocuments({ action: 'offering.policy_given', offeringId: w.quizzes._id })).toBe(0);
+    expect(await Notification.findOne({ userId: keeper._id }).sort({ _id: -1 }).lean()).toMatchObject({
+      title: `2 classes of ${w.t.odd.name} have the marking policy now. 5 kept their own: open to see why.`,
+    });
+    // Once nothing is in the way, the next time gives it.
+    await RubricMark.updateOne({ offeringId: w.lab._id }, { $set: { criteria: { lab: 40 } } });
+    await give(w.policyId, w.t.odd);
+    await w.t.work();
+    expect(await w.policyIn(w.lab)).toMatchObject({ rules: NEW });
+    expect(await runOf(w.t.odd)).toMatchObject({ stats: { rows: 5, applied: 1, failed: 4 } });
+  });
+
+  it('is not given to a class whose marks are locked meanwhile', async () => {
+    const w = await classes();
+    await give(w.policyId, w.t.odd);
+    const inOne = mongoose.connection.transaction.bind(mongoose.connection);
+    // The first four are refused before anything is written: this is the class in which nothing is in the way.
+    vi.spyOn(mongoose.connection, 'transaction').mockImplementationOnce(async (...args) => {
+      await Offering.updateOne({ _id: w.free._id }, { $set: { lockedAt: new Date() } });
+      return inOne(...args);
+    });
+    await w.t.work();
+    expect((await w.policyIn(w.free))?.name).toBe('Rules of the class');
+    expect((await runOf(w.t.odd))?.failures).toContainEqual(
+      expect.objectContaining({
+        key: 'E free',
+        message: 'Its marks were locked meanwhile, so it keeps its own rules.',
+      }),
+    );
+  });
+
+  it('is given to those it counts for alone, in the term asked for', async () => {
+    const t = await term();
+    const [algebra, circuits, internship] = await Promise.all([t.teaches(7), t.teaches(1), t.teaches(1)]);
+    await save({ name: 'Every batch' });
+    await t.make();
+    await t.work();
+    const first = await saved('Every batch');
+    const next = await Term.create({
+      ...{ code: `NEXT-${n}`, name: `Even ${n}`, academicYear: '2026-27' },
+      ...{ startsOn: istDateToDate('2027-01-05'), endsOn: istDateToDate('2099-12-20') },
+    });
+    const later = await makeOffering({ termId: next._id, intakeId: t.newer._id, programId: t.program._id });
+    // Another begins with 2026 and a third is for one course: theirs, though all three were made by the first.
+    await save({ name: 'From 2026', fromYear: '2026' });
+    await save({ name: 'Internship', 'courseIds[]': [id(internship)] });
+    const [from2026, forCourse] = await Promise.all(['From 2026', 'Internship'].map(saved));
+    expect(await getPolicyClasses(first.id)).toMatchObject({ terms: [{ classes: 1, waiting: 0 }] });
+    expect(await getPolicyClasses(from2026.id)).toMatchObject({
+      terms: [
+        { name: next.name, classes: 1, waiting: 1 },
+        { name: t.odd.name, classes: 1, waiting: 1 },
+      ],
+    });
+    expect(await getPolicyClasses(forCourse.id)).toMatchObject({ terms: [{ classes: 1, waiting: 1 }] });
+    await give(from2026.id, t.odd);
+    await t.work();
+    const names = await Promise.all([algebra, circuits, internship].map(async (one) => (await t.policyOf(one))?.name));
+    expect(names).toEqual(['Every batch', 'From 2026', 'Every batch']);
+    expect((await Offering.findById(later._id).lean())?.policy?.name).toBe('Rules of the class');
+    // A term that ended more than a year ago is over for good.
+    await Term.updateOne({ _id: next._id }, { $set: { endsOn: new Date(Date.now() - 366 * 86_400_000) } });
+    expect((await getPolicyClasses(from2026.id))?.terms.map((one) => one.name)).toEqual([t.odd.name]);
+  });
+
+  it('goes on where the worker stopped, and gives nobody a policy that is gone', async () => {
+    const w = await classes();
+    await give(w.policyId, w.t.odd);
+    const write = AuditLog.insertMany.bind(AuditLog);
+    let calls = 0;
+    vi.spyOn(AuditLog, 'insertMany').mockImplementation((...args) => {
+      calls += 1;
+      return calls === 2 ? Promise.reject(new Error('the database went away')) : write(...args);
+    });
+    await expect(w.t.work()).rejects.toThrow('the database went away');
+    expect(await w.policyIn(w.free)).toMatchObject({ rules: NEW });
+    expect(await w.policyIn(w.empty)).toBeNull();
+    expect(await runOf(w.t.odd)).toMatchObject({ status: 'running', stats: { applied: 1, failed: 4 } });
+    await w.t.work();
+    expect(await w.policyIn(w.empty)).toMatchObject({ rules: NEW });
+    expect(await runOf(w.t.odd)).toMatchObject({ status: 'partial', stats: { rows: 7, applied: 2, failed: 5 } });
+    expect(await AuditLog.countDocuments({ action: 'offering.policy_given', offeringId: w.free._id })).toBe(1);
+
+    await save({ name: 'Every batch', policyId: w.policyId, version: '1', rounding: 'up' }, NEW);
+    await give(w.policyId, w.t.odd);
+    await deleteMarkingPolicy(form({ policyId: w.policyId }));
+    await w.t.work();
+    expect(await w.policyIn(w.free)).toMatchObject({ version: 1 });
+    expect(await runOf(w.t.odd)).toMatchObject({ status: 'succeeded', stats: { rows: 0, applied: 0 } });
+    expect(await give(w.policyId, w.t.odd)).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+  });
+
+  it('is given by whoever keeps the marks of the whole university, one run a term', async () => {
+    const w = await classes();
+    const limited = await makeUser({ presets: ['admin'] });
+    await Membership.updateOne({ userId: limited._id }, { $set: { 'scope.departmentIds': [newId()] } });
+    const dean = await makeUser({ presets: ['dean'], schoolId: newId() });
+    for (const person of [limited, dean]) {
+      await signInAs(person);
+      expect(await getPolicyClasses(w.policyId)).toBeNull();
+      expect(await give(w.policyId, w.t.odd)).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+    }
+    await signInAs(keeper);
+    // It is for the batches of a term, which come with the academic structure.
+    await modulesAre(modules.filter((key) => key !== 'structure'));
+    expect(await getPolicyClasses(w.policyId)).toBeNull();
+    expect(await give(w.policyId, w.t.odd)).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+    await modulesAre(modules);
+    expect(await give(w.policyId, w.t.odd)).toMatchObject({ ok: true });
+    const busy = { ok: false, code: 'CONFLICT', message: expect.stringContaining('right now') };
+    expect(await give(w.policyId, w.t.odd)).toMatchObject(busy);
+    await w.t.teaches(1);
+    expect(await w.t.make()).toMatchObject(busy);
+    expect(await SyncRun.countDocuments({ termId: w.t.odd._id })).toBe(1);
   });
 });

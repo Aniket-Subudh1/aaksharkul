@@ -6029,3 +6029,34 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 
 - `exams` → 17 pass, `isolation` and `isolation-routes` → 34, `permissions` and `access` → 9, `marking-policies`, `modules` and `module-fields` → 27. `npm test` → 2,140 pass. Types and lint clean.
 - Each of the nine places that narrow or refuse was taken out in turn, in a copy: the new tests fail every time.
+
+### 2026-12-31 · M24/T8, a marking policy given to classes that are there · Claude Code
+
+**Created** — nothing.
+
+**Changed**
+
+- **One button on the policy instead of one on each class.** `giveMarkingPolicy` (`app/(app)/settings/marking-policy/actions.ts`) gives a policy to a term's classes that it counts for and that are marked by other rules: an older version of it, another policy, or none at all, as a class has that was made before its university kept marks. The worker does it one class after the other (`worker/jobs/classes.ts`, run `policy_give`), each in the activity log with both policies whole, and its internal marks and attainment are worked out again.
+- **No mark loses its place.** A class keeps its own policy where one of its parts with tests or marks is not in the other, where someone has more than a part gives there, or where its exam was marked out of another number (`inTheWay`, `lib/domain/evaluation.ts`). The run names the class and says which. Locked classes are left out from the start; one that is locked while the run goes on is named too.
+- **Two parts whose names were exchanged are not taken for each other.** Tests and marks are kept under a part's key, which stays when the part is called something else. Someone who types "Quizzes" over "Mid-term" and the other way round would have exchanged their marks in every class. Such a class keeps its own policy.
+- `lib/data/offerings.ts` (`startClassRun`): one run a term at a time, now in one place for making, taking away and this. The words of a second one are "This term's classes are being worked on right now."
+- `lib/data/marking-policies.ts` (`getPolicyClasses`): in each term that is not over, or ended less than a year ago, how many classes the policy counts for, how many wait for it and how many are locked, and how the last run went. For whoever keeps the marks of the whole university alone.
+- `components/class-run.tsx`, `lib/models/sync-run.ts` (`policyId`), `lib/schemas/{jobs,marking}.ts`.
+- Documents: the milestone (settled list, §4 J2, §5.8, §6, §7, §8.2, §8.3, AC-M24-07, §14), `docs/03-ENGINEERING.md` (§4.5, §5.5, §6.4).
+
+**Not done**
+
+- The button itself: it comes with T9's screens, after their mock-ups. Until then nothing starts such a run, and its notice leads to an address of those screens.
+- The teachers of a class are not told that it is marked by another policy. The activity log says it.
+- A mark typed in the same moment as its class takes another policy is not looked at again. It stays under the part it was typed for.
+
+**Assumptions** — A policy is given a term at a time, not to every class there ever was, so that a term long closed does not change by a slip.
+
+**Open questions** — None.
+
+**Verification**
+
+- `npx vitest run --project unit` → 2,147 pass, seven of them for what keeps a class's own policy, each worked out by hand.
+- The whole integration suite, in six parts → 1,479 pass; `marking-policies` has six new tests: classes on an older version, with none and of another policy; a test, a typed mark, a review's and an exam's that have no place; one locked before and one meanwhile; a run stopped halfway and run again; a policy deleted before its run began; who may start one, and one run a term.
+- Thirty things that guard this were taken out or turned round one by one, in a copy: a test fails every time.
+- `npx tsc --noEmit` and lint of what changed: clean.

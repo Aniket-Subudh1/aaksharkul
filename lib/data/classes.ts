@@ -3,18 +3,22 @@ import mongoose, { type ClientSession, type Types } from 'mongoose';
 import { writeAudit } from '@/lib/audit';
 import { enrol, noRoom } from '@/lib/data/enrolment';
 import { byHand } from '@/lib/data/hand-limit';
+import { givenMarks } from '@/lib/data/internal-marks';
 import { modulesOf } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { courseMode } from '@/lib/domain/catalog';
 import { classesToMake, classTitle } from '@/lib/domain/classes';
-import { policyFor } from '@/lib/domain/marking';
+import { inTheWay, type HeldMarks } from '@/lib/domain/evaluation';
+import { markingOf, policyFor } from '@/lib/domain/marking';
 import { activeOn } from '@/lib/domain/membership';
 import { AppError } from '@/lib/errors';
+import { someOf } from '@/lib/format';
 import { deleteObjects } from '@/lib/integrations/storage';
 import { Announcement } from '@/lib/models/announcement';
 import { Assessment } from '@/lib/models/assessment';
 import { Course, type CourseDoc } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
+import { EndSemMark } from '@/lib/models/end-sem-mark';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Intake } from '@/lib/models/intake';
 import { InternalMark } from '@/lib/models/internal-mark';
@@ -27,6 +31,9 @@ import { Program } from '@/lib/models/program';
 import { Project } from '@/lib/models/project';
 import { RubricMark } from '@/lib/models/rubric-mark';
 import { Term } from '@/lib/models/term';
+import { queueAttainment, queueInternalMarks } from '@/lib/queue';
+import { COMPONENT_WORD } from '@/lib/schemas/exams';
+import { KeptRules } from '@/lib/schemas/marking';
 import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
 import { workspaceInScope } from '@/lib/tenancy';
 
@@ -130,6 +137,10 @@ export async function policiesNow() {
   };
 }
 type PoliciesNow = Awaited<ReturnType<typeof policiesNow>>;
+type Policy = PoliciesNow['policies'][number];
+
+// What a class keeps of a policy.
+const copyOf = ({ _id, name, version, rules }: Policy) => ({ policyId: _id, name, version, rules });
 
 type NewClass = {
   course: Pick<CourseDoc, 'code' | 'title' | 'credits'> & {
@@ -197,7 +208,7 @@ export async function makeClass(made: NewClass, by: string, session: ClientSessi
         status: 'draft',
         category: credit ? 'ugc' : 'skill',
         credits: course.credits,
-        policy: policy && { policyId: policy._id, name: policy.name, version: policy.version, rules: policy.rules },
+        policy: policy && copyOf(policy),
         projectMode: course.credits.project > 0 ? (projectMode ?? 'tracker') : null,
         modules: course.modules
           .slice(0, LIMIT.modules)
@@ -273,4 +284,103 @@ export async function removeClass(offeringId: Id, by: string): Promise<void> {
     );
   });
   if (offering.coverKey) await deleteObjects([offering.coverKey]);
+}
+
+// The classes of these terms that a policy counts for, by name: whether each is marked by it as it is now, and whether
+// its marks are locked. Null: the policy is gone.
+export async function classesUnder(policyId: string, termIds: readonly Id[]) {
+  const { policies } = await policiesNow();
+  const policy = policies.find((one) => String(one._id) === policyId);
+  if (!policy) return null;
+  const { fromYear, programIds, courseIds, version } = policy;
+  const intakes = await Intake.find(
+    {
+      ...(fromYear !== null && { startYear: { $gte: fromYear } }),
+      ...(programIds.length > 0 && { programId: { $in: programIds } }),
+    },
+    { programId: 1, startYear: 1 },
+  ).lean();
+  const intakeOf = new Map(intakes.map((intake) => [String(intake._id), intake]));
+  const found = await Offering.find(
+    {
+      intakeId: { $in: intakes.map((intake) => intake._id) },
+      termId: { $in: termIds },
+      category: 'ugc',
+      ...(courseIds.length > 0 && { courseId: { $in: courseIds } }),
+    },
+    { title: 1, termId: 1, intakeId: 1, courseId: 1, lockedAt: 1, 'policy.policyId': 1, 'policy.version': 1 },
+  )
+    .sort({ title: 1, _id: 1 })
+    .lean();
+  const classes = found.flatMap(({ _id, title, termId, intakeId, courseId, lockedAt, policy: has }) => {
+    const intake = intakeOf.get(String(intakeId));
+    if (!intake) return [];
+    const { startYear, programId } = intake;
+    // One that names the programme or the course, or begins later, may go before it.
+    if (policyFor(policies, { startYear, programId: String(programId), courseId: String(courseId) }) !== policy)
+      return [];
+    const same = policy._id.equals(has?.policyId ?? undefined) && has?.version === version;
+    return [{ id: String(_id), title, termId: String(termId), locked: Boolean(lockedAt), same }];
+  });
+  return { policy, classes };
+}
+
+// A class that is there already marked by a policy from now on, its marks worked out again. It keeps its own rules while
+// its marks are locked, and where something of its marks would lose its place, which is said.
+export async function givePolicy(offeringId: string, policy: Policy, by: string): Promise<void> {
+  const offering = await Offering.findById(offeringId, { credits: 1, policy: 1 }).lean();
+  if (!offering) throw new AppError('NOT_FOUND', 'Class not found.');
+  const [tests, given, exams] = await Promise.all([
+    Assessment.distinct('countsToward', { offeringId, countsToward: { $ne: null } }),
+    givenMarks(offeringId),
+    EndSemMark.aggregate<HeldMarks['exams'][number]>([
+      { $match: { offeringId: offering._id } },
+      { $unwind: '$externals' },
+      { $group: { _id: { component: '$externals.component', max: '$externals.max' } } },
+      { $replaceRoot: { newRoot: '$_id' } },
+    ]),
+  ]);
+  const from = offering.policy?.policyId;
+  const way = inTheWay(
+    { tests, given: [...given.values()], exams },
+    markingOf(offering),
+    KeptRules.parse(policy.rules),
+    offering.credits,
+    !from || policy._id.equals(from),
+  );
+  const why = [
+    ...(way.gone.length > 0 ? [`Its tests or marks for ${someOf(way.gone)} have no place in this policy.`] : []),
+    ...(way.over.length > 0
+      ? [
+          `Someone has more than this policy gives for ${someOf(way.over.map(({ name, max }) => `${name} (out of ${max})`))}.`,
+        ]
+      : []),
+    ...way.exams.map(
+      ({ component, max, paper }) =>
+        `Its ${COMPONENT_WORD[component]} exam was marked out of ${max}; in this policy ${paper > 0 ? `it is out of ${paper}` : 'there is none'}.`,
+    ),
+  ];
+  if (why.length > 0) throw new AppError('CONFLICT', why.join(' '));
+  const after = copyOf(policy);
+  await mongoose.connection.transaction(async (session) => {
+    const before = await Offering.findOneAndUpdate(
+      { _id: offeringId, lockedAt: null },
+      { $set: { policy: after } },
+      { session, projection: { policy: 1 } },
+    ).lean();
+    if (!before) throw new AppError('CONFLICT', 'Its marks were locked meanwhile, so it keeps its own rules.');
+    await writeAudit(
+      {
+        actorId: by,
+        action: 'offering.policy_given',
+        entity: 'offering',
+        entityId: offeringId,
+        offeringId,
+        before: { policy: before.policy ?? null },
+        after: { policy: after },
+      },
+      session,
+    );
+  });
+  await Promise.all([queueInternalMarks(offeringId), queueAttainment(offeringId)]);
 }

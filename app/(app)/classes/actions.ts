@@ -7,10 +7,10 @@ import { canAtRun, scopeDepartments, scopeFilter } from '@/lib/auth/access';
 import type { Viewer } from '@/lib/auth/session';
 import { writeAudit, writeAudits } from '@/lib/audit';
 import { makeClass, noPolicy, policiesNow, removeClass, studentsOf, termBatches } from '@/lib/data/classes';
-import { STALE_RUN_MS } from '@/lib/data/exams';
 import { assertHandRoom } from '@/lib/data/hand-limit';
 import { rolesGranting } from '@/lib/data/members';
 import { notify } from '@/lib/data/notify';
+import { startClassRun } from '@/lib/data/offerings';
 import { db, isDuplicateKey } from '@/lib/db';
 import { courseMode } from '@/lib/domain/catalog';
 import { policyFor } from '@/lib/domain/marking';
@@ -23,10 +23,7 @@ import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
-import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
-import { queueTermClasses } from '@/lib/queue';
-import type { TermClassesJob } from '@/lib/schemas/jobs';
 import { OfferingRef } from '@/lib/schemas/marks';
 import {
   CreateOfferings,
@@ -259,37 +256,6 @@ async function classesRun(viewer: Viewer) {
   return own;
 }
 
-// A term's classes are made or taken away one run at a time, so nobody takes away what another is making.
-async function startRun(
-  kind: 'classes_make' | 'classes_remove',
-  termId: string,
-  viewer: Viewer,
-  work: Omit<TermClassesJob, 'runId'>,
-): Promise<void> {
-  const running = await SyncRun.exists({
-    kind: { $in: ['classes_make', 'classes_remove'] },
-    termId,
-    intakeId: null,
-    status: 'running',
-    updatedAt: { $gt: new Date(Date.now() - STALE_RUN_MS) },
-  });
-  if (running) {
-    throw new AppError(
-      'CONFLICT',
-      "This term's classes are being made or taken away right now. Try again in a minute.",
-    );
-  }
-  const run = await SyncRun.create({ kind, termId, actorId: viewer.id, startedAt: new Date() });
-  try {
-    await queueTermClasses({ runId: String(run._id), ...work });
-  } catch (error) {
-    // Nothing will come of this run, so it must not keep the next one waiting.
-    await SyncRun.deleteOne({ _id: run._id });
-    throw error;
-  }
-  refresh();
-}
-
 // The classes each batch has yet to get for the courses of its semester. The worker makes them, each with its section's
 // students and without a teacher.
 export const makeTermClasses = action(
@@ -326,7 +292,8 @@ export const makeTermClasses = action(
       const batchesOf = [...new Set(unmarked.map((one) => one.intake.name))];
       throw noPolicy(someOf(batchesOf), batchesOf.length === 1);
     }
-    await startRun('classes_make', termId, viewer, { departments, batches: picks });
+    await startClassRun({ kind: 'classes_make', termId }, viewer.id, { departments, batches: picks });
+    refresh();
     return { message: `Making ${classes(missing.length)}. You can leave this page: it goes on by itself.` };
   },
 );
@@ -345,7 +312,8 @@ export const removeTermClasses = action(
     });
     if (drafts === 0)
       throw new AppError('CONFLICT', 'Every class of this term has been opened, so none is taken away.');
-    await startRun('classes_remove', termId, viewer, { departments, batches: [] });
+    await startClassRun({ kind: 'classes_remove', termId }, viewer.id, { departments, batches: [] });
+    refresh();
     return { message: `Taking away ${classes(drafts)}. You can leave this page: it goes on by itself.` };
   },
 );

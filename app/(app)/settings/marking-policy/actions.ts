@@ -7,19 +7,29 @@ import { action } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
 import { requireWhole } from '@/lib/auth/access';
 import { viewerHas } from '@/lib/auth/modules';
+import { classesUnder } from '@/lib/data/classes';
+import { startClassRun } from '@/lib/data/offerings';
 import { db, isDuplicateKey } from '@/lib/db';
 import { partsOf, sameClasses } from '@/lib/domain/marking';
 import { AppError } from '@/lib/errors';
 import { Course } from '@/lib/models/course';
 import { MarkingPolicy } from '@/lib/models/marking-policy';
 import { Program } from '@/lib/models/program';
-import { MARKING_LIMITS, MarkingPolicyRef, SaveMarkingPolicy, type PartSource } from '@/lib/schemas/marking';
+import {
+  GiveMarkingPolicy,
+  MARKING_LIMITS,
+  MarkingPolicyRef,
+  SaveMarkingPolicy,
+  type PartSource,
+} from '@/lib/schemas/marking';
 import type { ModuleKey } from '@/lib/schemas/modules';
 
-// M24 (UNI-09): the university's marking policies. A change reaches no class that exists: each keeps the copy it has.
+// M24 (UNI-09): the university's marking policies. A change reaches no class that exists until someone gives it to them:
+// each keeps the copy it has.
 
 const invalid = (box: string, message: string) => new AppError('VALIDATION', message, { [box]: [message] });
 const CHANGED = 'Someone else changed this policy just now. Reload the page to see it.';
+const GONE = 'This policy is no longer there.';
 
 // Where a part's marks come from is there only with its module.
 const SOURCES: Record<PartSource, { module: ModuleKey; missing: string }> = {
@@ -41,7 +51,7 @@ export const saveMarkingPolicy = action(
       Course.countDocuments({ _id: { $in: courseIds } }),
     ]);
     const before = policies.find((one) => String(one._id) === policyId);
-    if (policyId && !before) throw new AppError('NOT_FOUND', 'This policy is no longer there.');
+    if (policyId && !before) throw new AppError('NOT_FOUND', GONE);
     if (before && before.version !== version) throw new AppError('CONFLICT', CHANGED);
     const others = policies.filter((one) => one !== before);
     if (!before && others.length >= MARKING_LIMITS.policies) {
@@ -125,7 +135,7 @@ export const deleteMarkingPolicy = action(
     await db();
     await mongoose.connection.transaction(async (session) => {
       const gone = await MarkingPolicy.findByIdAndDelete(policyId, { session }).lean();
-      if (!gone) throw new AppError('NOT_FOUND', 'This policy is no longer there.');
+      if (!gone) throw new AppError('NOT_FOUND', GONE);
       const { name, fromYear, programIds, courseIds, rules } = gone;
       await writeAudit(
         {
@@ -146,5 +156,25 @@ export const deleteMarkingPolicy = action(
     });
     refresh();
     return { message: 'The policy is gone. Classes that have it keep their copy.' };
+  },
+);
+
+// A term's classes that a policy counts for and that are marked by other rules get its copy, one after the other in the
+// worker. Those whose marks are locked keep their own, and so does one that has marks the policy has no place for.
+export const giveMarkingPolicy = action(
+  { input: GiveMarkingPolicy, can: 'evaluation.manage', module: ['structure', 'evaluation'] },
+  async ({ policyId, termId }, viewer) => {
+    requireWhole(viewer, 'change how it marks');
+    await db();
+    const found = await classesUnder(policyId, [termId]);
+    if (!found) throw new AppError('NOT_FOUND', GONE);
+    const waiting = found.classes.filter((one) => !one.same && !one.locked).length;
+    if (waiting === 0) {
+      throw new AppError('CONFLICT', 'Every class of this term that can have it is marked by it already.');
+    }
+    await startClassRun({ kind: 'policy_give', termId, policyId }, viewer.id, { departments: null, batches: [] });
+    refresh();
+    const classes = `${waiting.toLocaleString('en-IN')} class${waiting === 1 ? '' : 'es'}`;
+    return { message: `Giving it to ${classes}. You can leave this page: it goes on by itself.` };
   },
 );

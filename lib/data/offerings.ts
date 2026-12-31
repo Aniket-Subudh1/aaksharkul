@@ -26,7 +26,9 @@ import { Program } from '@/lib/models/program';
 import { SyncRun, type SyncRunDoc } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
 import { User } from '@/lib/models/user';
+import { queueTermClasses } from '@/lib/queue';
 import { pageSize } from '@/lib/schemas/common';
+import { CLASS_RUNS, type ClassRunKind, type TermClassesJob } from '@/lib/schemas/jobs';
 import {
   MAX_TERM_BATCHES,
   OFFERING_NEEDS,
@@ -555,6 +557,33 @@ export async function getTermPlan(termId: string): Promise<TermPlan | null> {
   };
 }
 
+// Something done to all of a term's classes, in the worker, one run at a time, so nobody takes away or changes what
+// another is making. The caller has checked who asks.
+export async function startClassRun(
+  run: { kind: ClassRunKind; termId: string; policyId?: string },
+  by: string,
+  work: Omit<TermClassesJob, 'runId'>,
+): Promise<void> {
+  const running = await SyncRun.exists({
+    kind: { $in: CLASS_RUNS },
+    termId: run.termId,
+    intakeId: null,
+    status: 'running',
+    updatedAt: { $gt: new Date(Date.now() - STALE_RUN_MS) },
+  });
+  if (running) {
+    throw new AppError('CONFLICT', "This term's classes are being worked on right now. Try again in a minute.");
+  }
+  const { _id } = await SyncRun.create({ ...run, actorId: by, startedAt: new Date() });
+  try {
+    await queueTermClasses({ runId: String(_id), ...work });
+  } catch (error) {
+    // Nothing will come of this run, so it must not keep the next one waiting.
+    await SyncRun.deleteOne({ _id });
+    throw error;
+  }
+}
+
 const FAILURES_SHOWN = 100;
 
 export type ClassRun = {
@@ -570,7 +599,7 @@ export type ClassRun = {
   failures: { what: string | null; why: string }[];
 };
 
-function runView(run: SyncRunDoc): ClassRun {
+export function runView(run: SyncRunDoc): ClassRun {
   const age = Date.now() - (run.finishedAt ?? run.updatedAt).getTime();
   return {
     kind: run.kind,
