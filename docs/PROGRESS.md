@@ -6444,3 +6444,28 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 - `npm run test:integration -- store-public` → 16 pass; `isolation.test` → 5 pass. Whole, in six parts → 1,549 pass.
 - Types clean, lint without an error. `npm run build:e2e` → `/robots.txt` and `/sitemap.xml` are answered for each request, not kept by the build.
 - What each host answers is in T4's entry.
+
+### 2026-12-31 · M25/T4, a shared link read as a chat app reads it · Claude Code
+
+**Created** — nothing.
+
+**Changed** — `tests/e2e/store.spec.ts`: one journey. The seller gives a course its cover; its page is then read with WhatsApp's user agent and no script, and the head it is sent has the title, the description, the canonical address and the picture, whose address leads to a JPEG. Then a page with a summary and without a cover, the workspace's page, the marketplace with and without a search, and `robots.txt` and `sitemap.xml` on the main site, on an address that sells, on one that does not and on a host nobody has.
+
+**Not done**
+
+- A link shared from a real phone: the owner's to try, once this is live. Safari and Firefox.
+- The load (`tests/load/store.js`) was not run again: the page's cost is below, and the part's load comes with the landing page.
+
+**Assumptions** — none.
+
+**Open questions** — none.
+
+**Verification**
+
+- `npm test` → 2,237 pass. `npm run test:integration`, whole, in six parts → 1,549 pass. Types clean; lint without an error, and the one old warning in `tests/integration/meetings.test.ts`. `npm run check:bundle` → 460 files, clean.
+- Browser, on a build of all of Part 1: `store` 14 pass, the new journey among them; `door` 5; the UX walks of a visitor at an address that sells and of the marketplace, 2.
+- By hand on that build, as WhatsApp's reader: the head of a page on sale is 3 KB and holds `title`, `description`, the canonical link, `og:title`, `og:description`, `og:url`, `og:site_name`, `og:image`, `og:type` and the four `twitter:` tags Next adds. A person's browser gets them further down the page, as Next's guide says.
+- With selling closed (the same build, started without the payment settings): `robots.txt` refuses everything on the main site and on an address, and both sitemaps are empty.
+- 300 asks of a page on sale, one after the other, on the laptop: median 6.7 ms for a browser, 6.4 ms for a link reader.
+- A cover against Meta's 600 KB: T1's entry (189 KB for a picture with grain; 602 KB for noise in every pixel).
+- Not run: the other browser suites, whose pages did not change.

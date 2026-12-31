@@ -22,6 +22,12 @@ const Mail = z.object({
   messages: z.array(z.object({ Subject: z.string(), To: z.array(z.object({ Address: z.string() })) })),
 });
 
+// A picture a teacher might choose for a cover: one dot, which the browser cuts to the cover's shape.
+const PHOTO = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
 const WINDOW =
   'window.Razorpay = function (options) { this.open = function () { window.payAtGateway(options.order_id).then(options.handler); }; };';
 
@@ -111,6 +117,105 @@ test('J1: a teacher puts a course on sale by typing its price alone', async ({ b
   await signInWithPassword(helper, 'helper@seed.example.test');
   await expect(helper.getByRole('link', { name: 'My courses' })).toBeVisible();
   await expect(helper.getByRole('link', { name: 'Earnings' })).toHaveCount(0);
+});
+
+test('SIT-05: a link to a page on sale carries its title, description and picture, and a search engine is told what it may read', async ({
+  browser,
+  request,
+}) => {
+  // The cover its teacher gives a course is the picture its link shows.
+  const page = await sellerPage(browser);
+  await openCourse(page, 'Physics Basics');
+  await page
+    .locator('[data-banner] input[type=file]')
+    .setInputFiles({ name: 'p.png', mimeType: 'image/png', buffer: PHOTO });
+  await expect(page.getByRole('button', { name: 'Change cover' })).toBeVisible();
+
+  // As a chat app reads a link: it runs no script, so what it shows must be in the head it is sent.
+  const head = async (address: string) => {
+    const answer = await request.get(address, { headers: { 'user-agent': 'WhatsApp/2.23.20.0' } });
+    expect(answer.status()).toBe(200);
+    const html = await answer.text();
+    return html.slice(0, html.indexOf('</head>'));
+  };
+  const tag = (html: string, name: string) =>
+    new RegExp(`<meta (?:property|name)="${name}" content="([^"]*)"`).exec(html)?.[1];
+  const known = (html: string) => /<link rel="canonical" href="([^"]*)"/.exec(html)?.[1];
+
+  const sale = await head(`${SHOP}/c/physics-basics`);
+  expect(known(sale)).toBe(`${SHOP}/c/physics-basics`);
+  expect(sale).toContain(`<title>Physics Basics · ${SHOP_NAME}</title>`);
+  expect(tag(sale, 'og:title')).toBe(`Physics Basics · ${SHOP_NAME}`);
+  expect(tag(sale, 'og:description')).toBe(`A course by ${SHOP_NAME}. ₹499.`);
+  expect(tag(sale, 'description')).toBe(`A course by ${SHOP_NAME}. ₹499.`);
+  expect(tag(sale, 'og:url')).toBe(`${SHOP}/c/physics-basics`);
+  expect(tag(sale, 'og:site_name')).toBe(SHOP_NAME);
+  expect(tag(sale, 'twitter:card')).toBe('summary_large_image');
+  const picture = tag(sale, 'og:image') ?? '';
+  expect(picture).toMatch(new RegExp(`^${SHOP}/api/covers/[0-9a-f]{24}$`));
+  const cover = await request.get(picture);
+  expect(cover.status()).toBe(200);
+  expect(cover.headers()['content-type']).toBe('image/jpeg');
+
+  // A page with words of its own says them; without a cover or a logo it shows no picture.
+  const free = await head(`${SHOP}/c/motion-in-one-dimension`);
+  expect(tag(free, 'og:description')).toBe('Distance, time and speed, from the first idea.');
+  expect(tag(free, 'og:image')).toBeUndefined();
+  expect(tag(free, 'twitter:card')).toBe('summary');
+
+  // The workspace's own page, and the marketplace: each known by one address; a search is no page of its own.
+  const shop = await head(`${SHOP}/`);
+  expect(known(shop)).toBe(`${SHOP}/`);
+  expect(tag(shop, 'og:title')).toBe(SHOP_NAME);
+  expect(tag(shop, 'og:description')).toMatch(
+    new RegExp(`^\\d+ courses and tests on sale at ${SHOP_NAME}\\. Prices include GST\\.$`),
+  );
+  const market = await head('http://localhost:3100/explore?order=rated');
+  expect(known(market)).toBe('http://localhost:3100/explore');
+  expect(tag(market, 'robots')).toBeUndefined();
+  expect(tag(await head('http://localhost:3100/explore?q=physics'), 'robots')).toBe('noindex, follow');
+
+  // What a search engine may read, host by host: the pages that are the same for everyone, and what they are drawn with.
+  const DRAWN_WITH = [
+    'Allow: /_next/',
+    'Allow: /api/covers/',
+    'Allow: /api/address/logo',
+    'Allow: /api/address/icon',
+    'Allow: /icon.png',
+    'Allow: /favicon.ico',
+  ];
+  const robots = async (origin: string) =>
+    (await (await request.get(`${origin}/robots.txt`)).text()).trim().split(/\n+/);
+  expect(await robots(SHOP)).toEqual([
+    'User-Agent: *',
+    'Allow: /$',
+    'Allow: /?page=',
+    'Allow: /c/',
+    ...DRAWN_WITH,
+    'Disallow: /',
+    'Disallow: /c/*/buy',
+    `Sitemap: ${SHOP}/sitemap.xml`,
+  ]);
+  expect(await robots('http://localhost:3100')).toEqual([
+    'User-Agent: *',
+    'Allow: /explore',
+    'Allow: /legal/',
+    ...DRAWN_WITH,
+    'Disallow: /',
+    'Sitemap: http://localhost:3100/sitemap.xml',
+  ]);
+  // A school that sells nothing, and an address nobody has.
+  for (const origin of ['http://demo-university.localhost:3100', 'http://nobody-here.localhost:3100']) {
+    expect(await robots(origin)).toEqual(['User-Agent: *', 'Disallow: /']);
+    expect(await (await request.get(`${origin}/sitemap.xml`)).text()).not.toContain('<loc>');
+  }
+  const listed = await (await request.get(`${SHOP}/sitemap.xml`)).text();
+  expect(listed).toContain(`<loc>${SHOP}/</loc>`);
+  expect(listed).toContain(`<loc>${SHOP}/c/physics-basics</loc>`);
+  expect(listed).not.toContain('/buy');
+  expect(await (await request.get('http://localhost:3100/sitemap.xml')).text()).toContain(
+    '<loc>http://localhost:3100/explore</loc>',
+  );
 });
 
 test('AC-M21-23: from signing up to a course on sale takes at most nine typed entries', async ({ browser }) => {
