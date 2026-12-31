@@ -60,11 +60,11 @@ function integrationFailure(operation: string, fields: Record<string, unknown>, 
 
 // RFC 6266. S3 answers 400 to a header it cannot say in ISO-8859-1: an accent kept as its own character (macOS names),
 // Odia, Hindi, an emoji. So `filename` is plain ASCII and `filename*` carries the real name for the browser.
-function inlineDisposition(fileName: string): string {
+function disposition(shown: 'inline' | 'attachment', fileName: string): string {
   const name = fileName.toWellFormed();
   const plain = name.normalize('NFD').replace(/[^\x20-\x7e]|["\\]/g, '') || 'file';
   const exact = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
-  return `inline; filename="${plain}"; filename*=UTF-8''${exact}`;
+  return `${shown}; filename="${plain}"; filename*=UTF-8''${exact}`;
 }
 
 export async function presignUpload(key: string, contentType: string, size: number): Promise<string> {
@@ -199,14 +199,19 @@ export async function readObject(key: string): Promise<Uint8Array<ArrayBuffer>> 
   }
 }
 
-export async function presignDownload(key: string, fileName: string): Promise<string> {
+// `attachment`: saved, and not opened in the tab, as some browsers do with a list in plain text.
+export async function presignDownload(
+  key: string,
+  fileName: string,
+  shown: 'inline' | 'attachment' = 'inline',
+): Promise<string> {
   try {
     return await getSignedUrl(
       s3(),
       new GetObjectCommand({
         Bucket: env().S3_BUCKET,
         Key: key,
-        ResponseContentDisposition: inlineDisposition(fileName),
+        ResponseContentDisposition: disposition(shown, fileName),
       }),
       { expiresIn: 600 },
     );

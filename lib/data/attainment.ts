@@ -4,9 +4,11 @@ import { db } from '@/lib/db';
 import { countedAttempt } from '@/lib/domain/attempts';
 import {
   computeOfferingAttainment,
+  computeProgramAttainment,
   externalPct,
   missedItems,
   type AssessedItem,
+  type OutcomeValue,
   type SeeResult,
 } from '@/lib/domain/attainment';
 import { creditTotal } from '@/lib/domain/catalog';
@@ -19,10 +21,12 @@ import { Course } from '@/lib/models/course';
 import { EndSemMark } from '@/lib/models/end-sem-mark';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Offering } from '@/lib/models/offering';
+import type { ProgramDoc } from '@/lib/models/program';
 import { Setting } from '@/lib/models/setting';
 import { Submission } from '@/lib/models/submission';
 import { Survey } from '@/lib/models/survey';
 import { SurveyResponse } from '@/lib/models/survey-response';
+import { Term } from '@/lib/models/term';
 import { ASSESSMENT_LIMITS, type AttemptPolicy } from '@/lib/schemas/assessment';
 import { SETTINGS, type SettingsValue } from '@/lib/schemas/settings';
 import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
@@ -275,4 +279,83 @@ export async function recomputeAttainment(
     { upsert: true },
   );
   return { students: students.length, warnings: warnings.length };
+}
+
+export type BatchAttainment = {
+  target: number;
+  // How much of the overall value the marks are.
+  directPct: number;
+  // Over 200 credit classes in the batch across every term: whoever asks has to pick a term.
+  tooMany: boolean;
+  courses: {
+    courseId: string;
+    code: string | null;
+    title: string;
+    terms: string;
+    sections: number;
+    // A class of it, for the link to its Outcomes tab.
+    offeringId: string;
+    outcomes: OutcomeValue[] | null;
+  }[];
+  outcomes: (OutcomeValue & { name: string })[];
+  // What its courses link to and it does not have.
+  warnings: string[];
+};
+
+// M09 decision 4: a programme's attainment for one batch, in one term or every term, worked out from its classes' stored
+// records whenever it is asked for: by the report, whose rights `attainment-views.ts` checks, and by the worker for a file.
+export async function programmeAttainment(
+  program: { _id: Types.ObjectId } & Partial<Pick<ProgramDoc, 'outcomes'>>,
+  intakeId: Types.ObjectId | string,
+  termId?: Types.ObjectId | string | null,
+): Promise<BatchAttainment> {
+  const offerings = await Offering.find(
+    { intakeId, ...(termId ? { termId } : {}), programId: program._id, category: 'ugc' },
+    { courseId: 1, termId: 1 },
+  )
+    .limit(201)
+    .lean();
+  const { defaultTargetLevel: target, directPct } = await attainmentSettings();
+  if (offerings.length > 200) return { target, directPct, tooMany: true, courses: [], outcomes: [], warnings: [] };
+  const [records, courses, terms] = await Promise.all([
+    Attainment.find(
+      { offeringId: { $in: offerings.map((o) => o._id) } },
+      { offeringId: 1, outcomes: 1, cells: 1 },
+    ).lean(),
+    Course.find({ _id: { $in: offerings.map((o) => o.courseId) } }, { code: 1, title: 1 }).lean(),
+    Term.find({ _id: { $in: offerings.map((o) => o.termId) } }, { code: 1 }).lean(),
+  ]);
+  const courseOf = new Map(offerings.map((o) => [String(o._id), String(o.courseId)]));
+  const named = new Map((program.outcomes ?? []).map(({ code, name }) => [code, name]));
+  const merged = computeProgramAttainment(
+    records.map((r) => ({
+      courseId: courseOf.get(String(r.offeringId)) ?? '',
+      outcomes: r.outcomes.map(({ code, value = null, indirect = null }) => ({ code, value, indirect })),
+      cells: r.cells.map(({ coId, outcome }) => ({ coId: String(coId), outcome })),
+    })),
+    [...named.keys()],
+    directPct,
+  );
+  const termCode = new Map(terms.map((t) => [String(t._id), t.code]));
+  return {
+    target,
+    directPct,
+    tooMany: false,
+    courses: courses
+      .map((c) => {
+        const mine = offerings.filter((o) => o.courseId.equals(c._id));
+        return {
+          courseId: String(c._id),
+          code: c.code ?? null,
+          title: c.title,
+          terms: [...new Set(mine.map((o) => termCode.get(String(o.termId)) ?? ''))].sort().join(', '),
+          sections: mine.length,
+          offeringId: String(mine[0]._id),
+          outcomes: merged.courses.find((m) => m.courseId === String(c._id))?.outcomes ?? null,
+        };
+      })
+      .sort((a, b) => (a.code ?? a.title).localeCompare(b.code ?? b.title)),
+    outcomes: merged.outcomes.map((one) => ({ ...one, name: named.get(one.code) ?? '' })),
+    warnings: merged.warnings,
+  };
 }

@@ -254,8 +254,6 @@ const ROUTES: Record<string, Entry> = {
   },
   'GET covers/[listingId]': { skip: 'the picture of a page on sale, for anyone (store-public.test.ts)' },
   'GET exports/course-progress': { at: 'owner', a: 200, query: (s) => ({ offeringId: s.offeringId }) },
-  // No course of the batch is locked, which is said only of a batch that is there.
-  'GET exports/internal-marks': { at: 'owner', a: 400, query: (s) => ({ termId: s.termId, intakeId: s.intakeId }) },
   'GET files/[...key]': { at: 'student', a: 302, path: (s) => ({ key: s.fileKey.split('/') }) },
   'GET health': { skip: 'no record: whether the stores answer' },
   'GET health/platform': { skip: 'the platform’s own, with a key, and names no workspace (platform-health.test.ts)' },

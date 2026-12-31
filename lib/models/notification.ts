@@ -45,6 +45,8 @@ export const NOTIFICATION_KINDS = [
   'classes.done',
   // M24 (UNI-04): a class's survey at the end of its course can be answered.
   'survey.opened',
+  // M24 (UNI-07): a file somebody asked for is ready, or could not be made.
+  'export.finished',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
@@ -83,6 +85,7 @@ export const NOTICE_MODULES: Record<NotificationKind, readonly ModuleKey[]> = {
   'students.added': ['courses'],
   'classes.done': ['structure'],
   'survey.opened': ['outcomes'],
+  'export.finished': ['structure', 'evaluation', 'outcomes'],
 };
 
 const notificationSchema = new Schema(

@@ -12,7 +12,7 @@ import {
   unlockOffering,
   unpublishGradeSheets,
 } from '@/app/(app)/exams/actions';
-import { GET as exportInternalMarks } from '@/app/api/exports/internal-marks/route';
+import { requestExport } from '@/app/(app)/exports/actions';
 import { givePolicy } from '@/lib/data/classes';
 import { getExamGrid, getExamIntake, getExamsTerm, getIntakeSheet, getMyResults } from '@/lib/data/exams';
 import { recomputeInternalMarks } from '@/lib/data/internal-marks';
@@ -25,6 +25,7 @@ import { Course } from '@/lib/models/course';
 import { Department } from '@/lib/models/department';
 import { EndSemMark } from '@/lib/models/end-sem-mark';
 import { Enrollment } from '@/lib/models/enrollment';
+import { ExportFile } from '@/lib/models/export-file';
 import { GradeSheet } from '@/lib/models/grade-sheet';
 import { InternalMark } from '@/lib/models/internal-mark';
 import { MarkingPolicy } from '@/lib/models/marking-policy';
@@ -54,6 +55,15 @@ import {
   RULES,
   signInAs,
 } from '../factories';
+
+// The worker's files land here instead of storage.
+const { objects } = vi.hoisted(() => ({ objects: new Map<string, string>() }));
+vi.mock('@/lib/integrations/storage', () => ({
+  uploadFromFile: async (key: string, path: string) => {
+    const { readFile } = await import('node:fs/promises');
+    objects.set(key, await readFile(path, 'utf8'));
+  },
+}));
 
 const FULL = {
   practiceConcept: 4,
@@ -164,10 +174,15 @@ function meanwhile(others: () => Promise<unknown>) {
   });
 }
 const csvFile = (text: string) => new File([text], 'marks.csv', { type: 'text/csv' });
-const exported = async (w: World) =>
-  exportInternalMarks(
-    new Request(`http://localhost/api/exports/internal-marks?termId=${w.ids.termId}&intakeId=${w.ids.intakeId}`),
-  );
+const ask = (w: World) => requestExport(form({ kind: 'examExchange', format: 'csv', ...w.ids }));
+// The exam section's file: its record, and what is in it.
+async function exported(w: World) {
+  const asked = await ask(w);
+  if (!asked.ok) throw new Error(asked.message);
+  await finished(`export-${asked.data.exportId}`);
+  const file = await ExportFile.findById(asked.data.exportId).lean();
+  return { file, text: objects.get(file?.key ?? '') ?? '' };
+}
 
 describe('locking (T3, CE-12, AC-M08-01)', () => {
   it('needs a reason while marks are incomplete, then locks with the audit entry and refuses changes', async () => {
@@ -348,15 +363,20 @@ describe('the exam section’s file (T4, T5, AC-M08-02, AC-M08-03)', () => {
     const open = await course(w, c(0, 2, 0));
     await Promise.all(w.students.map((s) => rubric(locked.offering._id, s._id, FULL)));
     await signInAs(w.students[0]);
-    expect((await exported(w)).status).toBe(404);
+    expect(await ask(w)).toMatchObject({ code: 'FORBIDDEN' });
     await signInAs(w.admin);
-    expect((await exported(w)).status).toBe(400);
+    expect((await exported(w)).file).toMatchObject({
+      status: 'failed',
+      failure: 'No course of this batch is locked yet. Lock the courses first.',
+    });
     await lockOffering(form({ offeringId: locked.id }));
-    const response = await exported(w);
-    expect(response.headers.get('Content-Disposition')).toMatch(
-      /^attachment; filename="internal-marks-2026-odd-\d+-b-tech-cse-\d+\.csv"$/,
-    );
-    const lines = (await response.text()).split('\r\n');
+    const { file, text } = await exported(w);
+    expect(file).toMatchObject({
+      status: 'ready',
+      rows: 3,
+      fileName: `Marks for the exam section - ${w.intake.name} - ${w.term.code}.csv`,
+    });
+    const lines = text.split('\r\n');
     expect(lines[0]).toBe(
       'rollno,name,coursecode,termcode,theoryinternal,practiceinternal,projectinternal,theoryexternal,practiceexternal,projectexternal',
     );
@@ -378,7 +398,7 @@ describe('the exam section’s file (T4, T5, AC-M08-02, AC-M08-03)', () => {
     await Promise.all(w.students.map((s) => rubric(offering._id, s._id, FULL)));
     await signInAs(w.admin);
     await lockOffering(form({ offeringId: id }));
-    const lines = (await (await exported(w)).text()).split('\r\n');
+    const lines = (await exported(w)).text.split('\r\n');
     const filled = [lines[0], ...lines.slice(1).map((line, i) => line.replace(/,,,,$/, i === 1 ? ',,,AB,' : ',,,45,'))];
     const wrong = [...filled, `R9999,Nobody,${code},${w.term.code},,,,,40,`];
     const rejected = await importEndSem(form({ ...w.ids, file: csvFile(wrong.join('\n')) }));
@@ -430,7 +450,7 @@ describe('two students whose numbers differ in their letters alone', () => {
     await Promise.all([...w.students, big].map((one) => rubric(offering._id, one._id, FULL)));
     await signInAs(w.admin);
     await lockOffering(form({ offeringId: id }));
-    const [head, ...lines] = (await (await exported(w)).text()).split('\r\n');
+    const [head, ...lines] = (await exported(w)).text.split('\r\n');
     const file = (of: string, marks: number) => {
       const line = lines.find((one) => one.startsWith(`${of},`))?.replace(/,,,,$/, `,,,${marks},`);
       return form({ ...w.ids, file: csvFile([head, line].join('\n')) });
@@ -615,15 +635,13 @@ describe('classes marked by rules of their own (M24, UNI-09)', () => {
     }
     await signInAs(w.admin);
     await lockOffering(form({ offeringId: lab.id }));
-    const nothing = await exported(w);
-    expect([nothing.status, await nothing.text()]).toEqual([
-      400,
+    expect((await exported(w)).file?.failure).toBe(
       'None of the locked courses has an exam, so there is nothing to send.',
-    ]);
+    );
     await lockOffering(form({ offeringId: big.id }));
-    const file = await (await exported(w)).text();
-    expect(file).toContain(big.code);
-    expect(file).not.toContain(lab.code);
+    const { text } = await exported(w);
+    expect(text).toContain(big.code);
+    expect(text).not.toContain(lab.code);
     expect((await getExamIntake(w.ids.intakeId, { termId: w.ids.termId, page: 1 })).courses).toMatchObject(
       [big, lab]
         .toSorted((a, b) => a.code.localeCompare(b.code))
@@ -1299,7 +1317,7 @@ describe('the marks of a part of the university (M24, J6)', () => {
       await expect(sheet(other)).rejects.toThrow(NOT_FOUND);
       expect(await lockOffering(form({ offeringId: mine.made.id }))).toMatchObject({ code: 'FORBIDDEN' });
       expect(await saveExamMarks(typed(mine))).toMatchObject({ code: 'FORBIDDEN' });
-      expect((await exported(mine)).status).toBe(404);
+      expect(await ask(mine)).toMatchObject({ code: 'FORBIDDEN' });
     }
     // Locked, the class has exam marks to type, but not by them.
     await Offering.updateOne({ _id: mine.made.id }, { $set: { lockedAt: new Date() } });
@@ -1356,7 +1374,7 @@ describe('the marks of a part of the university (M24, J6)', () => {
       ]);
     const was = await stored();
     for (const step of steps) expect(await step(other)).toMatchObject({ code: 'NOT_FOUND' });
-    expect((await exported(other)).status).toBe(404);
+    expect(await ask(other)).toMatchObject({ code: 'FORBIDDEN' });
     expect(await stored()).toEqual(was);
 
     for (const step of steps) expect(await step(mine)).toMatchObject({ ok: true });

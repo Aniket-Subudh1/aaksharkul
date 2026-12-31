@@ -91,6 +91,7 @@ import {
   LiveControlJob,
   LiveSweepJob,
   LockOfferingJob,
+  MakeExportJob,
   MakeTestFileJob,
   PackageSweepJob,
   ProctorRetentionJob,
@@ -121,6 +122,7 @@ import { ALL_RIGHTS, breakoutRoomName } from '@/lib/schemas/live';
 import { SETTINGS } from '@/lib/schemas/settings';
 import { jobWorkspace, workspaceInScope } from '@/lib/tenancy';
 import { runInWorkspace } from '@/worker/gate';
+import { clearExports, makeExport } from '@/worker/jobs/exports';
 import { ingestSittings } from '@/worker/jobs/ingest-sittings';
 import {
   courseCertificate,
@@ -159,6 +161,7 @@ type ComputeData =
   | SeriesSummaryJob
   | MoveRecordsJob
   | ActivityDayJob
+  | MakeExportJob
   | MakeTestFileJob
   | DraftQuestionsJob
   | InternalMarksJob
@@ -1141,6 +1144,9 @@ async function runIn(job: Job<ComputeData, void, ComputeName>): Promise<void> {
   if (job.name === 'makeTestFile') {
     return makeTestFile(MakeTestFileJob.parse(job.data), job.attemptsMade + 1 >= (job.opts.attempts ?? 1));
   }
+  if (job.name === 'makeExport') {
+    return makeExport(MakeExportJob.parse(job.data), job.attemptsMade + 1 >= (job.opts.attempts ?? 1));
+  }
   if (job.name === 'proctorRetention') {
     ProctorRetentionJob.parse(job.data);
     return proctorRetention(new Date());
@@ -1187,6 +1193,7 @@ async function runIn(job: Job<ComputeData, void, ComputeName>): Promise<void> {
   if (job.name === 'releaseFiles') return releaseFiles(ReleaseFilesJob.parse(job.data));
   if (job.name === 'uploadSweep') {
     UploadSweepJob.parse(job.data);
+    await clearExports(new Date());
     return uploadSweep(new Date());
   }
   if (job.name === 'runInvite') {

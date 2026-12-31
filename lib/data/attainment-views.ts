@@ -4,21 +4,14 @@ import { isValidObjectId } from 'mongoose';
 import { instructs, offeringAccess, scopeDepartments } from '@/lib/auth/access';
 import { requireModule, requireOneOf } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
-import { attainmentSettings } from '@/lib/data/attainment';
+import { programmeAttainment, type BatchAttainment } from '@/lib/data/attainment';
 import { termChoices } from '@/lib/data/terms';
 import { db } from '@/lib/db';
-import {
-  computeProgramAttainment,
-  overallOf,
-  type OfferingAttainment,
-  type OutcomeValue,
-} from '@/lib/domain/attainment';
+import { overallOf, type OfferingAttainment, type OutcomeValue } from '@/lib/domain/attainment';
 import { Attainment } from '@/lib/models/attainment';
 import { Intake } from '@/lib/models/intake';
-import { Course } from '@/lib/models/course';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
-import { Term } from '@/lib/models/term';
 import { User } from '@/lib/models/user';
 import type { SettingsValue } from '@/lib/schemas/settings';
 
@@ -84,27 +77,7 @@ export async function getOfferingAttainment(offeringId: string): Promise<Offerin
   };
 }
 
-export type ProgramAttainment = {
-  program: { id: string; code: string; name: string };
-  target: number;
-  // How much of the overall value the marks are.
-  directPct: number;
-  // Over 200 credit offerings in the batch across every term: the viewer is asked to pick a term.
-  tooMany: boolean;
-  courses: {
-    courseId: string;
-    code: string | null;
-    title: string;
-    terms: string;
-    sections: number;
-    // An offering of it, for the link to its Outcomes tab.
-    offeringId: string;
-    outcomes: OutcomeValue[] | null;
-  }[];
-  outcomes: (OutcomeValue & { name: string })[];
-  // What its courses link to and it does not have.
-  warnings: string[];
-};
+export type ProgramAttainment = BatchAttainment & { program: { id: string; code: string; name: string } };
 
 // Whoever reads the reports, and whoever sets the outcomes, each in their part of the university.
 async function reader() {
@@ -126,59 +99,9 @@ export async function getProgramAttainment(input: {
   const program = await Program.findById(input.programId, { code: 1, name: 1, departmentId: 1, outcomes: 1 }).lean();
   if (!program) notFound();
   if (departments && !departments.some((id) => program.departmentId?.equals(id))) notFound();
-  const offerings = await Offering.find(
-    {
-      intakeId: input.intakeId,
-      ...(input.termId ? { termId: input.termId } : {}),
-      programId: program._id,
-      category: 'ugc',
-    },
-    { courseId: 1, termId: 1 },
-  )
-    .limit(201)
-    .lean();
-  const { defaultTargetLevel: target, directPct } = await attainmentSettings();
-  const base = { program: { id: String(program._id), code: program.code, name: program.name }, target, directPct };
-  if (offerings.length > 200) return { ...base, tooMany: true, courses: [], outcomes: [], warnings: [] };
-  const [records, courses, terms] = await Promise.all([
-    Attainment.find(
-      { offeringId: { $in: offerings.map((o) => o._id) } },
-      { offeringId: 1, outcomes: 1, cells: 1 },
-    ).lean(),
-    Course.find({ _id: { $in: offerings.map((o) => o.courseId) } }, { code: 1, title: 1 }).lean(),
-    Term.find({ _id: { $in: offerings.map((o) => o.termId) } }, { code: 1 }).lean(),
-  ]);
-  const courseOf = new Map(offerings.map((o) => [String(o._id), String(o.courseId)]));
-  const named = new Map((program.outcomes ?? []).map(({ code, name }) => [code, name]));
-  const merged = computeProgramAttainment(
-    records.map((r) => ({
-      courseId: courseOf.get(String(r.offeringId)) ?? '',
-      outcomes: r.outcomes.map(({ code, value = null, indirect = null }) => ({ code, value, indirect })),
-      cells: r.cells.map(({ coId, outcome }) => ({ coId: String(coId), outcome })),
-    })),
-    [...named.keys()],
-    directPct,
-  );
-  const termCode = new Map(terms.map((t) => [String(t._id), t.code]));
   return {
-    ...base,
-    tooMany: false,
-    courses: courses
-      .map((c) => {
-        const mine = offerings.filter((o) => o.courseId.equals(c._id));
-        return {
-          courseId: String(c._id),
-          code: c.code ?? null,
-          title: c.title,
-          terms: [...new Set(mine.map((o) => termCode.get(String(o.termId)) ?? ''))].sort().join(', '),
-          sections: mine.length,
-          offeringId: String(mine[0]._id),
-          outcomes: merged.courses.find((m) => m.courseId === String(c._id))?.outcomes ?? null,
-        };
-      })
-      .sort((a, b) => (a.code ?? a.title).localeCompare(b.code ?? b.title)),
-    outcomes: merged.outcomes.map((one) => ({ ...one, name: named.get(one.code) ?? '' })),
-    warnings: merged.warnings,
+    program: { id: String(program._id), code: program.code, name: program.name },
+    ...(await programmeAttainment(program, input.intakeId, input.termId)),
   };
 }
 

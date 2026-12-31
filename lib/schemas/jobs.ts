@@ -28,6 +28,7 @@ export const JOB_NAMES = {
     'activityDay',
     'platformDay',
     'makeTestFile',
+    'makeExport',
     'draftQuestions',
     'internalMarks',
     'internalMarksNightly',
@@ -220,6 +221,9 @@ export type GradeCodeJob = z.infer<typeof GradeCodeJob>;
 // `compute/makeTestFile` (M04b TP-12): one PDF or Excel file made from a test's results.
 export const MakeTestFileJob = z.object({ fileId: objectId });
 export type MakeTestFileJob = z.infer<typeof MakeTestFileJob>;
+// `compute/makeExport` (UNI-07): one file a university takes out.
+export const MakeExportJob = z.object({ exportId: objectId });
+export type MakeExportJob = z.infer<typeof MakeExportJob>;
 
 // `compute/testStats` (M04b TP-11): a test's ranks, item analysis, histogram, similarity flags and leaderboard.
 export const TestStatsJob = z.object({ assessmentId: objectId });

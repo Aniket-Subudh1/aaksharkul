@@ -46,10 +46,12 @@ test('a batch’s marks are locked, sent, brought back and published, and its st
 
   // Step 2: the file for the exam section, one line per student.
   await step('Send them').click();
+  await admin.getByRole('button', { name: 'Make the file' }).click();
+  await expect(admin.getByRole('link', { name: 'Download' })).toBeVisible({ timeout: 30_000 });
   const downloading = admin.waitForEvent('download');
-  await admin.getByRole('link', { name: 'Download the file' }).click();
+  await admin.getByRole('link', { name: 'Download' }).click();
   const download = await downloading;
-  expect(download.suggestedFilename()).toBe('internal-marks-2025-even-btech-cse-2025-29.csv');
+  expect(download.suggestedFilename()).toMatch(/^Marks for the exam section - .+ - 2025-EVEN\.csv$/);
   const lines = (await readFile(await download.path(), 'utf8')).split('\r\n');
   expect(lines).toHaveLength(21);
   expect(lines[1]).toBe('2501CSE001,Student 01,LAB0201,2025-EVEN,,40.5,,,,');

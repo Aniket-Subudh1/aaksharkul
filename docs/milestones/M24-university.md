@@ -9,7 +9,7 @@
 | Permissions | None added. Used: `structure.manage`, `evaluation.manage`, `evaluation.view`, `outcomes.manage`, `reports.view`, `courses.manage`, `courses.view`, `members.manage`, `members.view`, `workspace.settings` |
 | Collections | New: `markingPolicies`, `surveys`, `surveyResponses`, `exportFiles`. Renamed: `batches` → `intakes`. Changed: `programs` (outcomes), `courses` (`coMap.outcome`), `attainments` (codes, indirect values), `settings` (`evaluation` and `grading` give way to `markingPolicies`; `attainment`; new `attendanceRule`), `offerings` (`intakeId`, `elective`, `policy`), `internalMarks` (parts), `rubricMarks` (component), `assessments` (`countsToward`), `memberships` (`intakeId`, `apaarId`), `enrollments` (a source), `terms` (`status` gone), `gradeSheets` and `syncRuns` (`intakeId`; kinds), `curriculumentries` (`semester`) |
 | Routes | Part 1: `/structure` (Departments), `/structure/programmes`, `/structure/programmes/[id]` (its tabs are in the address: `?tab=batches`), `/structure/terms`, `/classes`; gone: `/admin`, `/admin/departments`, `/admin/programs/**`, `/admin/terms`, `/admin/offerings`. Part 2: `/exams` and `/exams/[intakeId]` in place of `/admin/exams/**`; `/settings/marking-policy`, the policies with their full-screen editor (M20 showed the old policy as a Settings section with three Edit modals, which this replaces); `/courses/[offeringId]/marks` without its `/[component]`. Part 3: `/courses/[offeringId]/outcomes`, `/courses/[offeringId]` (survey card), `/reports/attainment`, `/api/files/[...key]` (purpose `export`); gone: `/api/exports/internal-marks`. Changed as well: M20's settings page (three sections), M19's People (batches and sections, rows, the file, slips, the APAAR id), `/home` (setup line) |
-| Packages | — (`write-excel-file` 4.1.1 and `papaparse` 5.7.0 are installed, 03 §1.2; their rows gain `worker/jobs/exports.ts` under "May be imported in") |
+| Packages | — (`write-excel-file` 4.1.1 and `papaparse` 5.7.2 are installed, 03 §1.2; their rows gain `worker/jobs/exports.ts` and `lib/domain/exports.ts` under "May be imported in") |
 | Env vars | — |
 | Components | Added to the inventory (03 §6.4). Part 1: `rows-input` (`RowsInput`, several records in rows of boxes), `file-drop` (`FileDrop`, every place that takes a list as a file), `class-run` (`RunLine`, `RunRows`, how far a term's run is). Part 2: `marking-policy-editor` (`MarkingPolicyEditor`, the full-screen editor, UX-06). Part 3: `survey-steps` (`SurveySteps`, one outcome per step in the survey modal, UX-05) |
 
@@ -169,7 +169,7 @@ Counted by the journey test for a small college written by hand (2 departments, 
 1. **Exams** → term dropdown → four numbers of the whole term (Marks locked, Sent to the exam section, Exam marks back, Grade sheets) and its batches, each with how far it is and what is next ("3 classes to lock"). A row opens `/exams/<batch>?term=…`.
 2. The batch page has the same four as steps, each with how far it is, and opens at the first that is not done: "Lock the marks", "Send them", "Exam marks back", "Grade sheets". A press opens another (`?step=`).
 3. **Lock the 6 complete classes** (confirm; the worker does it, and the page says how far it is). A class opens in a side panel with what is missing, student by student, and who marks it by which policy: **Lock** (confirm) when it is complete, **Lock anyway…** with **Why lock now?** (text area, at least 10 characters) (1) when it is not, **Unlock…** with **Why unlock it?** (1) once it is locked.
-4. **Download the file**: a line for each student in each locked class that has an exam. (From Part 3 the worker makes it, §4 J7: "Making the file. We will tell you when it is ready.")
+4. **Make the file**: a line for each student in each locked class that has an exam. The worker makes it (§4 J7), then **Download** stands in the same place.
 5. **Upload the file** opens a modal with a drop area, "The exam section's file" (1). A file with a wrong line saves nothing: the modal names each, and the page keeps the first of them until a file is right. Or **Type marks**, class by class: ten students at a time, a box for each exam, **AB** for someone absent, an empty box for a mark still to come; "May not sit the exam: too few internal marks" stands beside whoever that is; **Save exam marks** · **Cancel**.
 6. **Work out the grade sheets** (the worker), then a student opens their sheet in a side panel (UX-12) with **Print**, which prints the sheet alone under the university's name. **Publish 118** (confirm); **Unpublish…** asks **Why unpublish them?** (1).
 
@@ -253,17 +253,18 @@ Index `{ workspaceId, offeringId }` unique (a class's survey: Outcomes tab, Over
 | Field | Type | Req. | Default | Limits |
 |---|---|---|---|---|
 | `kind` | `EXPORT_KINDS` (§8.7) | yes | — | |
+| `apaar` | Boolean | yes | — | the national ids are in it |
 | `params` | { `programId`, `intakeId`, `termId`, `offeringId` } ObjectId or null each | yes | — | what the kind needs |
 | `format` | `csv` · `xlsx` | yes | — | `examExchange` is `csv` only |
 | `requestedBy` | ObjectId | yes | — | |
 | `requestedAt` | Date | yes | now | |
 | `status` | `making` · `ready` · `failed` | yes | `making` | |
 | `rows` | Number | no | null | ≤ `EXPORT_LIMITS.rows` = 100,000 (§12) |
-| `key`, `fileName` | String | no | null | key `<workspaceId>/export/<exportId>/<userId>/<uuid>.<csv|xlsx>` |
+| `key`, `fileName` | String | no | null | key `<workspaceId>/export/<exportId>/<userId>/<exportId>.<csv|xlsx>`, so that a second try writes the same object |
 | `failure` | String ≤ 300 | no | null | words for the person |
 | `madeAt` | Date | no | null | |
 
-Indexes: `{ workspaceId, requestedBy, requestedAt: -1 }` (the modal's recent files); `{ key: 1 }` partial on string (`/api/files`; the key begins with the workspace id, so it is unique on the platform); `{ requestedAt: 1 }`, declared outside the plugin's lead, for the daily sweep that reads only workspace ids (02 §7.4).
+Indexes: `{ workspaceId, requestedBy, requestedAt: -1 }` (the modal's recent files); `{ workspaceId, requestedAt: 1 }` (the daily clearing, a workspace at a time). `/api/files` finds the record by its id, which is in the key.
 
 ### 5.7 Marking policies, and the `settings` groups
 
@@ -478,33 +479,36 @@ The job has no name of its own: after the day the survey closes on, the class's 
 
 ### 8.7 Exports — `lib/data/exports.ts`, `app/(app)/exports/actions.ts`, `worker/jobs/exports.ts`
 
-`EXPORT_KINDS` and who may ask (scope as the screen):
+`EXPORTS` (`lib/schemas/exports.ts`) and who may ask (scope as the screen). A file **of a class** is of one class, or of a batch's classes with credits in one term, drafts left out; it holds the students who are in them now, by roll number. A file **of a batch** has the programme of the batch, and every term where none is chosen.
 
-| Kind | Rows | Params | Permission |
+| Kind | Rows | Of | Module · permission |
 |---|---|---|---|
-| `outcomes` | programme, kind, code, name, statement | programme | `outcomes.manage`, `reports.view`, `structure.manage` |
-| `coMap` | programme, course code, course title, CO, CO statement, outcome, level | programme | as above |
-| `attainmentProgramme` | programme, batch, term, outcome, direct, indirect, overall, direct only | programme, intake, term? | `outcomes.manage`, `reports.view` |
-| `attainmentCourses` | programme, batch, term, course, sections, outcome, direct, indirect | same | same |
-| `attainmentCos` | class, CO, CIE assessed, attained, %, level, SEE level, direct value, survey answers, indirect | offering, or programme + intake + term | same, or `teach` on the class |
-| `internalMarks` | roll no., name, APAAR*, course, term, section, component, internal, out of, internal %, complete, locked | offering, or intake + term | `evaluation.view`, or `teach`/`assist` on the class |
-| `markParts` | roll no., name, course, term, component, part, marks, out of | same | same |
-| `attendance` | roll no., name, APAAR*, course, term, section, classes held, attended, %, below minimum | same | `evaluation.view`, `reports.view`, `courses.view`, or `teach`/`assist` |
-| `examExchange` | `EXAM_CSV_COLUMNS` (`lib/schemas/exams.ts:15-26`) | intake + term | `evaluation.manage`; CSV only |
+| `outcomes` | programme, kind, code, name, statement | programme | `outcomes` · `outcomes.manage`, `reports.view`, `structure.manage` |
+| `coMap` | programme, course code, course, course outcome, what it says, programme outcome, level | programme | as above |
+| `attainmentProgramme` | programme, batch, term, outcome, its name, direct, indirect, overall, direct only | batch | `outcomes` · `outcomes.manage`, `reports.view` |
+| `attainmentCourses` | programme, batch, term, course, classes, outcome, direct, indirect, overall, direct only | batch | as above |
+| `attainmentCos` | class, course outcome, what it says, students assessed, reached the target, %, internal level, exam level, direct, survey answers, indirect | class | as above, or `teach`/`assist` on the class |
+| `internalMarks` | roll no., name, APAAR*, course, term, section, kind of teaching, internal marks, out of, internal %, complete, locked | class | `evaluation` · `evaluation.manage`, `evaluation.view`, or `teach`/`assist` on the class |
+| `markParts` | roll no., name, course, term, section, kind of teaching, part, marks, out of | class | as above |
+| `attendance` | roll no., name, APAAR*, course, term, section, classes held, attended, %, below the minimum | class | `structure` · `evaluation.view`, `reports.view`, `courses.view`, or `teach`/`assist` on the class |
+| `gradeSheets` | roll no., name, APAAR*, programme, batch, term, course, credits, marks %, grade, grade point, SGPA, published on; published sheets alone | batch and term | `evaluation` · `evaluation.manage`, `evaluation.view` |
+| `examExchange` | `EXAM_CSV_COLUMNS` (`lib/schemas/exams.ts`) | batch and term | `evaluation` · `evaluation.manage`; CSV only |
 
-\* APAAR column only when the requester holds `members.manage` unscoped.
+\* Only when whoever asks holds `members.manage` unscoped.
 
 | Name | Input | Output · errors | Audit · jobs |
 |---|---|---|---|
-| `requestExport` (action) | `{ kind, format, programId?, intakeId?, termId?, offeringId? }` | `{ exportId }` · FORBIDDEN; NOT_FOUND; RATE_LIMITED (`export`, 20 an hour per person) | `export.requested` (kind, params, format; no data); job `makeExport` `export-<workspaceId>-<exportId>`, 3 tries 10 s apart (as `lib/queue.ts:244-250`) |
-| `listMyExports({ kind?, params? })` (DAL) | — | last 5 | — |
-| job `makeExport` | `{ workspaceId, exportId }` | rechecks the requester's permission; reads in pages of 500; > 100,000 rows → `failed` "Too many rows. Choose one batch or one term."; builds the file in a temp dir; `uploadFromFile`; `ready` | notice `export.ready` or `export.failed` to the requester; for `examExchange`, in one transaction: `SyncRun` `exam_push_csv`, `lastPushedAt`, audit `ce.exported` (as `app/api/exports/internal-marks/route.ts`) |
-| scheduler `exportSweep` | `15 4 * * *` Asia/Kolkata | reads only workspace ids with files older than 7 days (02 §7.4) | job `exportCleanup` `export-clean-<workspaceId>-<IST day>`: `deleteObjects`, then delete the records |
-| `/api/files/[...key]` purpose `export` | — | 302 to a presigned GET when the viewer asked for it, it is `ready`, and they still hold the kind's permission; else 404 | — |
+| `requestExport` (action) | `{ kind, format, programId?, intakeId?, termId?, offeringId? }` | `{ exportId }` · FORBIDDEN, also for what is not there; RATE_LIMITED (`export`, 20 an hour per person) | `export.requested` (kind, format, the ids, whether the national ids are in it; no data); job `makeExport` `export-<exportId>`, 3 tries 10 s apart |
+| `listMyExports({ kind?, intakeId?, termId? })` (DAL) | — | the last 5; one still in the making after ten minutes counts as failed, so it can be asked for again | — |
+| job `makeExport` | `{ workspaceId, exportId }` | builds the file in a temp dir from the records as they are; `uploadFromFile`; `ready`. What keeps it from being made is said in the window and told: "Too many rows: one file holds up to 1,00,000. Choose one term, or one class.", "There is nothing to put in this file yet.", "No grade sheet of this batch is published yet. Publish them first." and the like | notice `export.finished` to whoever asked, for a file and for a failure; for `examExchange`, in the transaction that makes it ready: `SyncRun` `exam_push_csv`, `lastPushedAt`, audit `ce.exported` |
+| `clearExports`, in the daily `uploadSweep` | — | a file goes 7 days after it was asked for, its object first, then its record | — |
+| `/api/files/[...key]` purpose `export` | — | 302 to a presigned GET, as an attachment, when the viewer asked for it, it is `ready`, and they still hold the kind's right (and `members.manage` where the national ids are in it); else 404 | — |
 
-Modules of the jobs (02 §11, the wrapper skips a job whose module is off): `makeExport` runs under `structure`, `exportCleanup` under `core`, so files are deleted even after a module is turned off. Upload purpose `export` (03 §4.4): nobody uploads; CSV or XLSX; 50 MB; the requester downloads. `lib/domain/uploads.ts:3-12` gains `text/csv`.
+The right is checked when a file is asked for and at each download. The job does not check it: it runs seconds after the first, and nothing it makes is seen without the second.
 
-Removed: `app/api/exports/internal-marks/route.ts` and its row in 03 §4.3. New notification kinds (03 §4.6): `survey.opened` (a class's learners; `/courses/<id>`), `export.ready`, `export.failed` (the requester; `/api/files/<key>` or the screen).
+Modules of the jobs (02 §11): `makeExport` runs where any of `structure`, `evaluation` and `outcomes` is on; the clearing is under `core`, so files are deleted even after a module is turned off. Upload purpose `export` (03 §4.4): nobody uploads; CSV or XLSX; 50 MB.
+
+Removed: `/api/exports/internal-marks` and its row in 03 §4.3. New notification kinds (03 §4.6): `survey.opened` (a class's learners; `/courses/<id>`), `export.finished` (whoever asked; the screen they asked on).
 
 ## 9. Integrations
 
@@ -617,7 +621,7 @@ Existing vectors in `lib/domain/attainment.test.ts` stay as they are.
 
 ### 10.7 Export rows — `lib/domain/exports.ts`
 
-Row builders per kind, pure, numbers as numbers (marks 2 dp, percentages 2 dp), booleans as "yes"/"no", empty for unknown. Vectors: attendance row (held 40, attended 29, minimum 75) → 72.5, "yes"; minimum null → "". `fileName(kind, labels, format)`: ("internalMarks", ["BTCSE 2026–30", "2026-ODD"], "xlsx") → "Internal marks - BTCSE 2026-30 - 2026-ODD.xlsx" (dash for the en dash, `sanitizeFileName`).
+Row builders per kind, pure, numbers as numbers (marks 2 dp, percentages 2 dp), booleans as "yes"/"no", empty for unknown. Vectors: attendance row (held 40, attended 29, minimum 75) → 72.5, "yes"; attended 30 → "no"; no minimum, or no class held → empty. Marks 31.005 → 31.01. `exportName(kind, labels, format)`: ("internalMarks", ["BTCSE 2026–30", "2026-ODD"], "xlsx") → "Internal marks - BTCSE 2026-30 - 2026-ODD.xlsx" (dash for the en dash, `sanitizeFileName`).
 
 ### 10.8 A term's classes — `lib/domain/classes.ts`
 
@@ -632,15 +636,15 @@ Row builders per kind, pure, numbers as numbers (marks 2 dp, percentages 2 dp), 
 - **Marks are sacred.** The policy, its copies and every mark are changed only by people; every change is audited (§8); locked classes are refused (LOCKED); the migration proves equality before it writes (§13). No AI touches policy, marks, survey values or attainment (03 §5.11).
 - **Survey answers.** Staff see how many answered while it is open, and the per-CO means only once it is over and only from 5 answers: a smaller class would expose a person's answer, and so would means that change with each new answer. An answer stays in when its student leaves the class, as the difference would tell it. Never one person's ratings, nor who answered. The student is told so on the first step. Answers are stored with the student's id only to allow one answer each; exports carry counts and means only. One answer per survey (unique index).
 - **APAAR id.** A national id: shown in full only to `members.manage` and to the student; masked for `members.view`; in exports only for unscoped `members.manage`; masked in the audit log; never sent to AI; never in logs (03 §5.6). It is personal data under the DPDP Rules, whose duties begin 13 May 2027 (`payments-tax-and-law-india.md` §6); M26 (LCH-04) covers notice, export and erasure; erasing a membership erases the id.
-- **Exports.** Hold personal data: requester-only download (`/api/files` rechecks the permission each time); presigned GET 600 s (03 §5.4); deleted after 7 days; each request audited (`export.requested`). Formula injection: CSV through `escapeFormulae`; Excel cells are values only. Rate limit `export` 20 an hour per person (new row in 03 §5.3).
+- **Exports.** Hold personal data: requester-only download (`/api/files` rechecks the permission each time); presigned GET 600 s (03 §5.4); deleted after 7 days; each request audited (`export.requested`). Formula injection: CSV through `escapeFormulae`; Excel cells are values only. A CSV begins with the mark that says it is UTF-8, so that a spreadsheet shows a name in Odia as it is; the exam section's does not, as it is read by another program. Rate limit `export` 20 an hour per person (new row in 03 §5.3).
 - **Rows of boxes.** Staff-only, 200 rows a save at most, every box checked before anything is written; codes in capitals; names trimmed and limited as in their own windows. What a dropdown offered is looked up again within the viewer's part.
 - **Abuse.** A teacher cannot open a survey for a class they do not teach (record check); a student cannot answer for another (id from the session); a scoped person cannot widen scope by editing an id in a form (scope in the query).
 
 ## 12. Performance and cost
 
 - **Query budgets.** Structure lists: one `find` (10) and one `countDocuments`, each on a `workspaceId`-led index. Programme page: one `findOne` plus the tab's list. Setup state: the structure's counts, cached under its tag, and five small live reads (the latest term, students, students in no batch, whether anybody teaches, classes); on Home and People only two that stop at the first record found, a student with a batch and a class. Classes (measured on the laptop with 500 batches and 40,000 students): the plan of a term and its teachers go to the browser with the page, 62 ms and 79 kB; the plan counts the batches' students only while something is left to make. Survey card for a student: one `findOne` on `surveys {workspaceId, offeringId}` and one `exists` on `surveyResponses {workspaceId, surveyId, studentId}`. Attainment job: one aggregation over a class's answers (≤ `MAX_ENROLLMENTS`, 1,000).
-- **In the worker.** Exports, the exam file, survey closing, attainment and internal marks. A request never builds a file (fixes `app/api/exports/internal-marks/route.ts`).
-- **Excel memory.** `write-excel-file` builds the workbook in memory. The 100,000-row cap is an assumption; T12 measures the worker's peak memory at 100,000 rows × 12 columns and lowers `EXPORT_LIMITS.rows` if it passes 1 GB, recording the figure in `PROGRESS.md`.
+- **In the worker.** Exports, the exam file, survey closing, attainment and internal marks. A request never builds a file.
+- **Excel memory.** `write-excel-file` builds the workbook in memory. Measured on the laptop at the cap, 100,000 rows of 14 columns, the records themselves not read: Excel 588 MB at its peak, 1.9 s, a file of 5 MB; CSV 378 MB, 0.3 s, 14 MB. Under 1 GB, so the cap stays. A batch of 600 students with 7 courses has at most 12,600 rows of internal marks in a term.
 - **Load.** The student course Overview gains two indexed reads. T13 reruns `tests/load/pages.js` at 300 requests a second, p95 under 800 ms (02 §15.2).
 - **Cost.** No new service. Survey answers: about 200 bytes each; 30,000 students × 6 classes = 180,000 a term ≈ 36 MB. Exports: say 100 files a day × 5 MB kept 7 days = 3.5 GB × $0.015 a GB-month (02 §15.1) ≈ $0.05 a month. Both are rounding errors against the database line of $189 a month at 100,000 learners (`video-live-and-hosting-cost.md` §6). Cost per learner stays $0.020 at 100,000.
 
@@ -688,7 +692,7 @@ No redirects from `/admin/*`: those pages served only the staff of workspaces ma
 
 **T11.** The delayed closing job follows 03 §4.5: its id contains `closesAt`, so a changed date is a new job and the old one finds nothing to do.
 
-**T12.** The rule for `test-file` in `app/api/files/[...key]/route.ts` is the model for `export`.
+**T12.** The rule for `test-file` in `app/api/files/[...key]/route.ts` is the model for `export`. The exam page's step "Send them" makes its file this way from now on, plainly; the window of the other files is drawn and built in T13.
 
 **Every part.** The registries of 03 (§3.6, §4.4 to §4.8, §5.3, §6.4) and 02 §11 change in the commit that changes the code. Each new function of `lib/data` gets a case in the isolation suite. Each screen uses the side panel, `FormDialog`, `DataTable`, `Checklist` and `Section` that exist (law 4).
 
@@ -704,7 +708,7 @@ No redirects from `/admin/*`: those pages served only the staff of workspaces ma
 - `internal-marks.test.ts`, `exams.test.ts`: a typed mark above its part's marks fails at its box; locked → LOCKED; `countsToward` must be a part of the class; a paper of 100, a class without an exam, whoever is below the least internal marks, marks a second file replaces, a class without a policy.
 - `outcomes.test.ts`: add up to 15 POs and 5 PSOs, remove only the last; course map columns are the union of codes; attainment ignores missing codes with a warning; AI suggestion and plan e-mail read programme outcomes.
 - `survey.test.ts`: only whoever teaches or runs the class opens; only its students answer, once; CLOSED after the date; nothing said while it is open, nor from fewer than 5 answers, and why; a changed day; the job after it; the means through the map to the programme.
-- `exports.test.ts`: each kind with each format; permission rechecked by the job and by `/api/files`; a Dean's export of another school's batch is FORBIDDEN; the APAAR column only for unscoped `members.manage`; > 100,000 rows fails with the message; the exam file writes `SyncRun`, `lastPushedAt`, `ce.exported`; the sweep deletes objects and records after 7 days.
+- `exports.test.ts`: each kind with each format, the same cells in both; the right checked at the request and again by `/api/files`; a Dean's export of another school's batch is FORBIDDEN; the APAAR column only for unscoped `members.manage`; too many rows fails with the message; one that never came can be asked for again; the clearing deletes objects and records after 7 days. The exam file's `SyncRun`, `lastPushedAt` and `ce.exported` are in `exams.test.ts`.
 - `people-file.test.ts`: people written in rows and in a file, students with and without an e-mail and teachers; rows change nobody who is here and name them, a file puts them right; nothing is saved while a row is wrong, and all are named; nobody is changed whom the person adding could not change by hand; a batch is a student's alone; a section's slips open the workspace and are printed once; the APAAR id typed with spaces, refused when it is someone else's, in full for an Admin and the student, masked for Support and in the audit; People by batch and section.
 - `migrate-m24.test.ts`: §13, on a database the release before wrote, by the script a deploy runs; run twice.
 - **Two workspaces:** for every new DAL function and the export route, a member of workspace A gets nothing of workspace B with the same codes (02 §7.7).
@@ -760,7 +764,7 @@ No redirects from `/admin/*`: those pages served only the staff of workspaces ma
 | The Batch → Intake rename breaks a query or an index | One commit of names only (T1); integration suite; `npm run db:indexes` in the release steps |
 | The NBA wording in §10.4 differs from NBA's own file | Compared word for word with a college's copy (§14, T10), as NBA's own site refuses our requests; outcomes are editable per programme |
 | The 80/20 rule describes the pre-2025 format | It is a setting; §19 Q5 |
-| Excel export runs the worker out of memory | Row cap, measured in T12; CSV for larger files |
+| Excel export runs the worker out of memory | Row cap, measured in T12 (§12): one file at the cap takes 0.6 GB. Four at once, as many as the queue runs, would take 2.3 GB of the server's 4 |
 | A scope mistake shows another department's marks | Scope in every query; two-department integration cases; isolation suite |
 | Survey means reveal a person in a small class | Means hidden below 5 answers |
 | "Batch" means two things on a University screen with M23's `batches` module on | §19 Q1 |

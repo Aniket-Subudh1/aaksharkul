@@ -32,6 +32,7 @@ import type {
   LiveSweepJob,
   LockOfferingJob,
   MailJob,
+  MakeExportJob,
   MakeTestFileJob,
   MailSend,
   MoveRecordsJob,
@@ -117,6 +118,7 @@ type ComputeData =
   | MoveRecordsJob
   | ActivityDayJob
   | MakeTestFileJob
+  | MakeExportJob
   | DraftQuestionsJob
   | InternalMarksJob
   | InternalMarksNightlyJob
@@ -514,6 +516,15 @@ export async function queueTestFile(fileId: string, requestedAt: Date): Promise<
     'makeTestFile',
     { fileId },
     { jobId: `file-${fileId}-${requestedAt.getTime()}`, attempts: 3, backoff: { type: 'fixed', delay: 10_000 } },
+  );
+}
+
+// (UNI-07): make a file somebody waits for, by its record.
+export async function queueExport(exportId: string): Promise<void> {
+  await computeQueue().add(
+    'makeExport',
+    { exportId },
+    { jobId: `export-${exportId}`, attempts: 3, backoff: { type: 'fixed', delay: 10_000 } },
   );
 }
 

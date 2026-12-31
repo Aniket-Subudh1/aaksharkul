@@ -16,6 +16,7 @@ import { EngagementDaily } from '@/lib/models/engagement-daily';
 import { Department } from '@/lib/models/department';
 import { EndSemMark } from '@/lib/models/end-sem-mark';
 import { Enrollment } from '@/lib/models/enrollment';
+import { ExportFile } from '@/lib/models/export-file';
 import { GradeSheet } from '@/lib/models/grade-sheet';
 import { Group } from '@/lib/models/group';
 import { InternalMark } from '@/lib/models/internal-mark';
@@ -160,6 +161,7 @@ const models = [
   TestGrant,
   TestStats,
   TestFile,
+  ExportFile,
   Otp,
   EngagementDaily,
   Notification,

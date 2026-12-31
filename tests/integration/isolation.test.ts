@@ -28,6 +28,7 @@ import * as earnings from '@/lib/data/earnings';
 import * as engagement from '@/lib/data/engagement';
 import * as engagementViews from '@/lib/data/engagement-views';
 import * as exams from '@/lib/data/exams';
+import * as exportFiles from '@/lib/data/exports';
 import * as gradeSheets from '@/lib/data/grade-sheets';
 import * as groups from '@/lib/data/groups';
 import * as handover from '@/lib/data/handover';
@@ -97,6 +98,7 @@ import { Earning } from '@/lib/models/earning';
 import { EngagementDaily } from '@/lib/models/engagement-daily';
 import { EndSemMark } from '@/lib/models/end-sem-mark';
 import { Enrollment } from '@/lib/models/enrollment';
+import { ExportFile } from '@/lib/models/export-file';
 import { Lesson } from '@/lib/models/lesson';
 import { Listing } from '@/lib/models/listing';
 import { LiveSession } from '@/lib/models/live-session';
@@ -162,6 +164,7 @@ type Ctx = { A: World; B: World; shared: Doc & { name: string; email: string } }
 type Entry = { a?: (c: Ctx) => Promise<unknown>; b?: (c: Ctx) => Promise<unknown>; own?: true } | { skip: string };
 
 const id = (doc: Doc) => String(doc._id);
+const noParams = { programId: null, intakeId: null, termId: null, offeringId: null };
 
 async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
   const ownerEmail = `owner.${name}.${run}@example.test`;
@@ -291,6 +294,19 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       title: 'Introduction',
       url: 'https://example.com',
       published: true,
+    });
+    // M24: a file the shared account took out.
+    await ExportFile.create({
+      kind: 'coMap',
+      params: { programId: program._id },
+      format: 'csv',
+      apaar: false,
+      requestedBy: shared._id,
+      requestedAt: new Date(),
+      status: 'ready',
+      rows: 1,
+      key: `${made.id}/export/file.csv`,
+      fileName: `${name} outcomes.csv`,
     });
     const upload = await Upload.create({
       key: buildKey(made.id, 'lesson-video', id(offering), id(shared), crypto.randomUUID(), 'video/mp4'),
@@ -613,6 +629,10 @@ const TABLE: Record<string, Entry> = {
     b: (c) => attainmentViews.getAttainmentFilters({ programId: id(c.B.program), intakeId: id(c.B.intake) }),
   },
   'attainment.attainmentSettings': { a: () => attainment.attainmentSettings() },
+  'attainment.programmeAttainment': {
+    a: (c) => attainment.programmeAttainment(c.A.program, id(c.A.intake)),
+    b: (c) => attainment.programmeAttainment({ ...c.A.program, _id: c.B.program._id }, id(c.B.intake)),
+  },
   'attainment.recomputeAttainment': { b: (c) => attainment.recomputeAttainment(id(c.B.offering), new Date()) },
   'attempts.gradableOf': { skip: pure },
   'attempts.givenOf': { skip: pure },
@@ -791,6 +811,31 @@ const TABLE: Record<string, Entry> = {
     b: (c) => exams.getIntakeSheet(id(c.B.intake), id(c.B.student), id(c.B.term)),
   },
   'exams.getMyResults': { a: () => exams.getMyResults() },
+  // The right to a file of B's names B.
+  'exports.mayExport': {
+    a: async (c) => exportFiles.mayExport(await viewer(), 'coMap', { ...noParams, programId: id(c.A.program) }),
+    b: async (c) => {
+      const asked = [
+        ['coMap', { ...noParams, programId: id(c.B.program) }],
+        ['gradeSheets', { ...noParams, intakeId: id(c.B.intake), termId: id(c.B.term) }],
+        ['attendance', { ...noParams, offeringId: id(c.B.offering) }],
+      ] as const;
+      const rights = await Promise.all(
+        asked.map(async ([kind, params]) => exportFiles.mayExport(await viewer(), kind, params)),
+      );
+      return rights.some((right) => right !== null) ? c.B.id : null;
+    },
+  },
+  'exports.mayDownload': {
+    b: async (c) => {
+      const file = { kind: 'coMap', params: { programId: c.B.program._id }, apaar: false } as const;
+      return (await exportFiles.mayDownload(await viewer(), file)) ? c.B.id : null;
+    },
+  },
+  'exports.listMyExports': {
+    a: () => exportFiles.listMyExports(),
+    b: (c) => exportFiles.listMyExports({ intakeId: id(c.B.intake), termId: id(c.B.term) }),
+  },
   'grade-sheets.workOutGradeSheets': { skip: 'a job: works in its payload’s workspace (exams.test.ts)' },
   'handover.whatTheyHold': {
     a: (c) => handover.whatTheyHold(id(c.A.studentMember)),
@@ -1625,6 +1670,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   engagement,
   'engagement-views': engagementViews,
   exams,
+  exports: exportFiles,
   'grade-sheets': gradeSheets,
   groups,
   handover,
@@ -1720,6 +1766,7 @@ beforeAll(async () => {
   for (const person of [B.owner, B.teacher, B.student]) forbidden.set(id(person), 'a person of B only');
   forbidden.set(APAAR, 'what B keeps of the shared account');
   forbidden.set('What Beta teaches', 'an outcome of B’s programme');
+  forbidden.set('Beta outcomes.csv', 'a file taken out of B');
   ownInB = new Set([
     B.id,
     id(B.offering),

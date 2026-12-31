@@ -35,7 +35,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M22b Uploads that go on | In progress: T0 to T4 built and live | Started 29 Dec 2026 on a plan the owner approved that day (D37), and built by the next: a lesson's video in parts, a record of every video file and the sweep of what no lesson took, a phone's HDR film in ordinary colours, and what the videos take and cost on the superadmin's screens. Live on both servers since 30 Dec 2026 (`aa9c038`). Open: the owner's walk of M22b §10 with a real iPhone and a real Android phone |
 | M23 Institutes | In progress: T0 to T14 built and live | Started 28 Dec 2026; the plan approved that day (D34). The server side is complete (T1 to T9); the mock-ups (T10) were approved on 29 Dec 2026; the batch screens (T11), the test and language screens (T12), Profile's reminder setting and the stop page (T13) and the checks with a batch of 20,000 (T14) are done, and every suite passed on this laptop. Live since 29 Dec 2026 (`b8ef579`), with the edge service. Open: the owner's walk of M23 §17 |
 | M23b Large live classes | Not started | Begun when a school wants to pay for live classes (D34) |
-| M24 University pack | In progress | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). Part 1, T0 to T5, is live since 31 Dec 2026 (`dcd9164`), its screens as the owner approved them; the walk of the milestone's §17 is his. Part 2, T6 to T9, is live since the same day (`5bc22f0`), its screens as he approved them too, and its part of that walk is his. Part 3 is being built: its server side first (T10 and T11 done, not pushed) |
+| M24 University pack | In progress | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). Part 1, T0 to T5, is live since 31 Dec 2026 (`dcd9164`), its screens as the owner approved them; the walk of the milestone's §17 is his. Part 2, T6 to T9, is live since the same day (`5bc22f0`), its screens as he approved them too, and its part of that walk is his. Part 3 is being built: its server side first (T10 to T12 done, not pushed); its screens are drawn and shown next (T13) |
 | M25 Own domain and site builder | Not started | |
 | M26 Hardening and launch | In progress: part 1 | Split in two by the owner on 29 Dec 2026 (D35). Part 1, ready to sell (M26 §3.4), comes before M24: P0, P2 and P4 to P8 done and live that day (`ac177ce`). P1 and P3 (copies) wait for the first real customer, on the owner's word; P9 (mail from our domain) and the monitor for his consoles; P10 (the load night) for his word and a larger database plan; P11 is the walk of Gate A |
 
@@ -6226,3 +6226,38 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 - `npm test` → 2,222 pass (8 new), the vector A1 among them; A1 and A2 also from real answers in the database (`survey`).
 - Integration: `survey` → 7 pass; `isolation`, `attainment`, `settings`, `move`, `migrate-m24`, `structure-setup` → all pass.
 - Types and lint clean but for the one old warning. No browser test: nothing on the pages changed but one line in Settings.
+
+### 2026-12-31 · M24/T12, files a university takes out · Claude Code
+
+**Created** — `lib/schemas/exports.ts`, `lib/domain/exports.ts`, each with its tests; `lib/models/export-file.ts`; `lib/data/exports.ts`; `app/(app)/exports/actions.ts`; `worker/jobs/exports.ts`; `tests/integration/exports.test.ts`.
+
+**Changed**
+
+- **Ten kinds of file, as Excel or CSV, made by the worker** (`requestExport`, `makeExport`): a programme's outcomes and its courses' map; attainment by programme, course and course outcome; internal marks, marks by part, attendance; grade sheets, with what the national credit bank asks for; the exam section's file, as CSV alone. Whoever asked is told, finds their last five where they asked, and alone can download them (`/api/files`), while they may still see what is in them. The national ids are in a file only for whoever keeps all of the university's people.
+- A file goes a week after it was asked for, with its record, in the daily job that clears videos (`uploadSweep`).
+- **The exam section's file is no longer made while a page waits.** `/api/exports/internal-marks` is gone. The step "Send them" on Exams has **Make the file**, then **Download** in the same place.
+- `lib/data/attainment.ts` `programmeAttainment`: what the report and its file both read, so that they cannot differ. `presignDownload` can send a file as an attachment. `offeringRole` (`lib/auth/access.ts`) answers null where `offeringAccess` ends the page.
+- Documents: the milestone (§4 J3, §5.6, §8.7, §10.7, §11, §12, §14, §15, §18), `docs/02-ARCHITECTURE.md` (jobs, schedulers), `docs/03-ENGINEERING.md` (packages, uploads, jobs, notices, files, rate limits, the activity log).
+
+**Not done**
+
+- The window that asks for the other nine files: it is drawn first (T13). Until then only the exam section's has a button.
+- `tests/e2e/exams.spec.ts` follows the new button and was not run: the page changes again in T13.
+- Nothing keeps several large Excel files from being made at the same moment. One at the cap takes 0.6 GB; four, as many as the queue runs, would take 2.3 GB of the server's 4.
+
+**Assumptions**
+
+- The right is checked when a file is asked for and at each download, not by the job as the milestone had it: the job runs seconds after the first, and nothing it makes is seen without the second.
+- One kind of notice, `export.finished`, for a file and for a failure, in place of two.
+- A request for something that is not there is refused with the words for something out of reach, so that it tells nothing.
+- Someone who is no longer a member keeps their line in a file, as "Unknown": a missing line would look like a missing student.
+- A file still in the making after ten minutes counts as failed, as the files of a test's results do, so that it can be asked for again.
+
+**Open questions** — none.
+
+**Verification**
+
+- `npm test` → 2,233 pass (11 new).
+- Integration: `exports` → 15 pass; `exams` 34, `isolation` 5, `isolation-routes` and `uploads` 22, `attainment` and `survey` 22, `outcomes` and `internal-marks` 28, `content` and `modules` 43 → all pass. Every kind but the exam section's was made as CSV and as Excel, read back, and had the same cells in both.
+- Memory at the cap of 100,000 rows of 14 columns, on the laptop, without reading the records: Excel 588 MB at its peak in 1.9 s, CSV 378 MB in 0.3 s.
+- Types clean; lint without an error, and the one old warning. No build and no browser test was run.

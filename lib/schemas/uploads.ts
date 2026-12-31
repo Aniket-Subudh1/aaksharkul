@@ -15,6 +15,7 @@ export const uploadPurpose = z.enum([
   'invoice',
   'payout-file',
   'certificate',
+  'export',
 ]);
 export type UploadPurpose = z.infer<typeof uploadPurpose>;
 
@@ -77,6 +78,13 @@ export const UPLOAD_PURPOSES = {
   // M21 (STO-12): a course's certificate of completion, drawn by the worker, never uploaded by a browser. Its context
   // is the enrolment, its owner the learner.
   certificate: { contentTypes: ['application/pdf'], maxBytes: 5_000_000, accepts: 'PDF' },
+  // M24 (UNI-07): a university's file, made by the worker, never uploaded by a browser. Its context is its record, its
+  // owner whoever asked for it.
+  export: {
+    contentTypes: ['text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+    maxBytes: 50_000_000,
+    accepts: 'CSV or Excel',
+  },
 } as const satisfies Record<
   UploadPurpose,
   { contentTypes: readonly string[]; maxBytes: number; accepts: string; image?: { width: number; height: number } }

@@ -131,7 +131,8 @@ export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
     settings: [],
     // Snapshots are deleted on time whatever the modules (03 §5.10); the console's daily counts cover every workspace, and
     // so does the one queue of hand-ins from the edge. M21: an order that was paid is given, whatever the workspace sells
-    // by now. M22b: and what no lesson holds or plays is cleared away, as storage is paid for whatever the modules.
+    // by now. M22b: and what no lesson holds or plays is cleared away, as storage is paid for whatever the modules; so are
+    // the files taken out a week ago (M24).
     jobs: [
       'send',
       'fanout',
@@ -205,15 +206,20 @@ export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
     menu: ['/catalog', '/structure', '/classes'],
     tabs: ['syllabus', 'plan'],
     settings: ['attendanceRule'],
-    jobs: ['termClasses', 'seatStudents'],
+    jobs: ['termClasses', 'seatStudents', 'makeExport'],
   },
   evaluation: {
     menu: ['/exams', '/results', '/reports'],
     tabs: ['marks', 'records'],
     settings: ['ceTrend'],
-    jobs: ['internalMarks', 'internalMarksNightly', 'lockOffering', 'gradeSheets'],
+    jobs: ['internalMarks', 'internalMarksNightly', 'lockOffering', 'gradeSheets', 'makeExport'],
   },
-  outcomes: { menu: ['/reports'], tabs: ['outcomes'], settings: ['attainment'], jobs: ['attainment'] },
+  outcomes: {
+    menu: ['/reports'],
+    tabs: ['outcomes'],
+    settings: ['attainment'],
+    jobs: ['attainment', 'makeExport'],
+  },
   lab: { menu: [], tabs: [], settings: ['codeRunner'], jobs: ['gradeCode'] },
   proctoring: { menu: [], tabs: [], settings: ['proctoring'], jobs: [] },
   projects: { menu: [], tabs: ['projects'], settings: ['projects'], jobs: ['githubProject', 'githubNightly'] },

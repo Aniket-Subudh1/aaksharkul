@@ -43,6 +43,7 @@ export const NOTICE: Record<NotificationKind, { label: string; icon: PageIconNam
   'students.added': { label: 'Students added', icon: 'users' },
   'classes.done': { label: 'Classes', icon: 'offerings' },
   'survey.opened': { label: 'Course survey', icon: 'chat' },
+  'export.finished': { label: 'Your file', icon: 'document' },
 };
 
 // One of another workspace opens as a page load, through the switch (notifications/open/route.ts).

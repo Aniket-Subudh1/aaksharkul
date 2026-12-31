@@ -15,6 +15,7 @@ import {
 } from '../actions';
 import { ExamSteps, type ExamStep } from '../steps';
 import { ExamMarksForm } from './exam-marks-form';
+import { requestExport } from '@/app/(app)/exports/actions';
 import { ActionForm, Field } from '@/components/action-form';
 import { AutoRefresh } from '@/components/auto-refresh';
 import { FilterChoice } from '@/components/choice';
@@ -41,6 +42,7 @@ import {
   type IntakeCourse,
   type SheetView,
 } from '@/lib/data/exams';
+import { listMyExports, type MyExport } from '@/lib/data/exports';
 import { NO_POLICY } from '@/lib/data/locks';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { BRAND, objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
@@ -92,6 +94,8 @@ export default async function IntakeExamsPage({ params, searchParams }: PageProp
   const steps = stepsOf(view);
   const step = search.step ?? steps.find((one) => !one.done)?.key ?? 'sheets';
   const base = `/exams/${view.intake.id}`;
+  const only = { kind: 'examExchange', intakeId: view.intake.id, termId: view.term.id } as const;
+  const [file] = step === 'send' && view.canManage ? await listMyExports(only) : [];
   const query = { term: view.term.id, step, ...(search.show && { show: search.show }) };
   const at: At = (over) => `${base}?${new URLSearchParams({ ...query, page: String(page), ...over })}`;
   const opened = view.courses.find((one) => one.id === search.class);
@@ -126,7 +130,7 @@ export default async function IntakeExamsPage({ params, searchParams }: PageProp
               />
             </div>
             {step === 'lock' && <Lock view={view} at={at} page={page} current={opened?.id} />}
-            {step === 'send' && <Send view={view} />}
+            {step === 'send' && <Send view={view} file={file} />}
             {step === 'marks' &&
               (grid ? (
                 <ExamMarksForm
@@ -561,7 +565,36 @@ const Reason = ({ name, label, example }: { name: string; label: string; example
 
 // --- Step 2 ---
 
-function Send({ view }: { view: ExamIntake }) {
+// The latest file the viewer asked for here, as far as it is.
+function LastFile({ file: { name, requestedAt, state } }: { file: MyExport }) {
+  if (state.is === 'making') {
+    return (
+      <p className="bg-brand-soft/70 flex items-center gap-2.5 rounded-2xl px-4 py-3.5 text-sm font-semibold">
+        <AutoRefresh seconds={3} />
+        <CircleNotchIcon className="text-brand-ink size-4.5 shrink-0 animate-spin" />
+        Making your file. We will tell you when it is ready.
+      </p>
+    );
+  }
+  if (state.is === 'failed') return <p className="text-destructive text-sm font-medium">{state.why}</p>;
+  return (
+    <div className="bg-success/10 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-2xl px-4 py-3">
+      <div className="grid min-w-0 gap-0.5 text-sm">
+        <p className="font-semibold wrap-anywhere">{name}</p>
+        <p className="text-muted-foreground">
+          {many(state.rows, 'line')}, made {formatDateTime(requestedAt)}. It stays here for a week.
+        </p>
+      </div>
+      <Button asChild>
+        <a href={state.href}>
+          <DownloadSimpleIcon /> Download
+        </a>
+      </Button>
+    </div>
+  );
+}
+
+function Send({ view, file }: { view: ExamIntake; file?: MyExport }) {
   const { exportRun: run, courses, canManage } = view;
   const exams = examined(view);
   const locked = exams.filter((one) => one.locked);
@@ -573,14 +606,20 @@ function Send({ view }: { view: ExamIntake }) {
         title="Send the marks to the exam section"
         text="One file for the whole batch, with a line for each student in each locked class that has an exam."
       >
-        {canManage && locked.length > 0 && (
-          <Button asChild variant={later > 0 ? 'default' : 'outline'}>
-            <a href={`/api/exports/internal-marks?termId=${view.term.id}&intakeId=${view.intake.id}`}>
-              <DownloadSimpleIcon /> Download the file
-            </a>
-          </Button>
+        {canManage && locked.length > 0 && file?.state.is !== 'making' && (
+          <ActionForm
+            action={requestExport}
+            submitLabel="Make the file"
+            submitVariant={later > 0 ? 'default' : 'outline'}
+            successMessage="Making your file. We will tell you when it is ready."
+          >
+            <input type="hidden" name="kind" value="examExchange" />
+            <input type="hidden" name="format" value="csv" />
+            <Ids view={view} />
+          </ActionForm>
         )}
       </Head>
+      {file && <LastFile file={file} />}
       <div className="grid gap-3 md:grid-cols-2">
         <Half
           title="What is in it"

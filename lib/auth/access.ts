@@ -284,7 +284,8 @@ export async function accessEnded(studentId: string, offeringId: string): Promis
   return until && until.getTime() <= Date.now() ? until : null;
 }
 
-const offeringRole = cache(async (viewer: Viewer, offeringId: string): Promise<OfferingAccess | null> => {
+// Null for whoever has no part in it, for a caller that answers them itself.
+export const offeringRole = cache(async (viewer: Viewer, offeringId: string): Promise<OfferingAccess | null> => {
   const offering = viewerHas(viewer, 'courses') ? await offeringFacts(offeringId) : null;
   if (!offering) return null;
   if (offering.facultyIds.some((id) => id.equals(viewer.staffId))) return 'teach';

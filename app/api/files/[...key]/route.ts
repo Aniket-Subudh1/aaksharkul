@@ -2,6 +2,7 @@ import type { QueryFilter, Types } from 'mongoose';
 import { accessEnded, enrolledOfferingIds, runsOf } from '@/lib/auth/access';
 import { viewerHas } from '@/lib/auth/modules';
 import { getViewer, inViewerWorkspace, type Viewer } from '@/lib/auth/session';
+import { mayDownload } from '@/lib/data/exports';
 import { isPayoutFile } from '@/lib/data/platform-store';
 import { db } from '@/lib/db';
 import { assessmentModule } from '@/lib/domain/modules';
@@ -9,6 +10,7 @@ import { parseKey, sanitizeFileName, videoKeysOf, type KeyOwner } from '@/lib/do
 import { presignDownload } from '@/lib/integrations/storage';
 import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
+import { ExportFile } from '@/lib/models/export-file';
 import { Invoice } from '@/lib/models/invoice';
 import { Lesson, type LessonDoc } from '@/lib/models/lesson';
 import { LiveSession } from '@/lib/models/live-session';
@@ -224,6 +226,18 @@ async function serve(viewer: Viewer, key: string, owner: KeyOwner): Promise<Resp
     const theirs = () => Submission.exists({ _id: file.submissionId, studentId: viewer.id });
     if (staff === null || (!staff && !(file.submissionId && (await theirs())))) return missing();
     return redirect(await presignDownload(key, file.fileName ?? 'results'));
+  }
+
+  if (owner.purpose === 'export') {
+    // M24 (UNI-07): for whoever asked for it alone, and only while they may still see what is in it.
+    const file = await ExportFile.findOne({
+      _id: owner.contextId,
+      key,
+      requestedBy: viewer.id,
+      status: 'ready',
+    }).lean();
+    if (!file || !(await mayDownload(viewer, file))) return missing();
+    return redirect(await presignDownload(key, file.fileName ?? 'file', 'attachment'));
   }
 
   if (owner.purpose === 'live-recording') {
