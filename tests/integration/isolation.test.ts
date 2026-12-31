@@ -77,6 +77,7 @@ import * as sittings from '@/lib/data/sittings';
 import * as storePublic from '@/lib/data/store-public';
 import * as structure from '@/lib/data/structure';
 import * as studentIds from '@/lib/data/student-ids';
+import * as surveys from '@/lib/data/surveys';
 import * as terms from '@/lib/data/terms';
 import * as testHome from '@/lib/data/test-home';
 import * as testLinks from '@/lib/data/test-links';
@@ -1481,6 +1482,14 @@ const TABLE: Record<string, Entry> = {
   },
   'structure.listTerms': { a: () => structure.listTerms(1) },
   'terms.termChoices': { a: () => terms.termChoices(), b: (c) => terms.termChoices(id(c.B.term)) },
+  'surveys.getClassSurvey': {
+    a: (c) => surveys.getClassSurvey(id(c.A.offering)),
+    b: (c) => surveys.getClassSurvey(id(c.B.offering)),
+  },
+  'surveys.getMySurvey': {
+    a: (c) => surveys.getMySurvey(id(c.A.offering)),
+    b: (c) => surveys.getMySurvey(id(c.B.offering)),
+  },
   'student-ids.giveIds': { b: (c) => studentIds.giveIds([{ userId: id(c.B.student) }]) },
   'student-ids.makeStudents': { skip: 'makes students in the workspace in scope (student-ids.test.ts)' },
   'student-ids.waitingForSlips': { b: (c) => studentIds.waitingForSlips({ intakeId: id(c.B.intake) }) },
@@ -1665,6 +1674,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   'store-public': storePublic,
   structure,
   'student-ids': studentIds,
+  surveys,
   terms,
   'test-home': testHome,
   'test-links': testLinks,

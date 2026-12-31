@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { RUNNER_LANGUAGES } from './runner';
+import { SURVEY_LIMITS } from './surveys';
 
 const share = z.coerce
   .number({ error: 'Enter a percentage.' })
@@ -230,6 +231,7 @@ export const SETTINGS = {
           .max(100, 'Use 0 to 100 %.')
           .multipleOf(5, 'Use steps of 5 %.')
           .default(80),
+        surveyDays: whole(14, 1, SURVEY_LIMITS.days, 'days'),
       })
       .superRefine((a, ctx) => {
         const fail = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
@@ -256,6 +258,7 @@ export const SETTINGS = {
       defaultTargetLevel: 'The value every course outcome is meant to reach; a course outcome at or above it is met.',
       directPct:
         'The rest is what students say in the survey at the end of a course. Without answers, marks count alone.',
+      surveyDays: 'The day a new survey closes. Whoever opens one can choose another.',
     },
   },
   engagement: {

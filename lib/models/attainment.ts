@@ -94,6 +94,18 @@ const attainmentSchema = new Schema(
       ],
       default: [],
     },
+    // The class's survey, once it is over; null without one.
+    survey: {
+      type: new Schema(
+        {
+          responses: { type: Number, required: true },
+          enrolled: { type: Number, required: true },
+          closedAt: { type: Date, required: true },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
     warnings: { type: [String], default: [] },
     computedAt: { type: Date, required: true },
     // Who pressed "Work it out again"; null when a change queued it.

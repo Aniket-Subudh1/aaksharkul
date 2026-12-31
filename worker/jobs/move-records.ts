@@ -34,6 +34,7 @@ import '@/lib/models/project-review';
 import '@/lib/models/project-task';
 import '@/lib/models/review';
 import '@/lib/models/rubric-mark';
+import '@/lib/models/survey-response';
 
 // `compute/moveRecords` (M19 T8, WSP-17, §8.11): everything in this workspace that names a student goes to the account
 // of their new e-mail. Each field is one transaction with its row in `moved.steps`, so a job that stops goes on from

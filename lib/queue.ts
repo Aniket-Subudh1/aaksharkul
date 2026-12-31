@@ -383,6 +383,17 @@ export async function queueAttainment(offeringId: string, actorId?: string): Pro
   );
 }
 
+// M24 (UNI-04): and once its survey is over, by its day. Where that day was changed or someone closed it before, the job
+// only works out once more what is there.
+export async function queueAttainmentAfter(offeringId: string, closesAt: Date): Promise<void> {
+  const data: AttainmentJob = { offeringId };
+  await computeQueue().add('attainment', data, {
+    jobId: `att-${offeringId}-survey-${closesAt.getTime()}`,
+    // An answer may be on its way at that moment.
+    delay: closesAt.getTime() - Date.now() + 5_000,
+  });
+}
+
 // M20 (SMP-08): a course's completions, after a step was unpublished or deleted: the students it was the last missing
 // step for have finished.
 export async function queueCourseCompletion(offeringId: string): Promise<void> {

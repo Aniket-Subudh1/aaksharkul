@@ -15,6 +15,7 @@ import { getSettingsPage, type SettingsPage } from '@/lib/data/settings';
 import { languageNames } from '@/lib/domain/runner';
 import { RUNNER_LANGUAGES } from '@/lib/schemas/runner';
 import type { SettingsKey, SettingsValue } from '@/lib/schemas/settings';
+import { SURVEY_LIMITS } from '@/lib/schemas/surveys';
 
 // Every section is shown as text and changed in a modal from this table.
 
@@ -143,6 +144,7 @@ const FORMS: { [K in SettingsKey]: Form<K> } = {
         ),
       },
       { name: 'directPct', label: 'Share of marks in a programme outcome', unit: '%', range: [0, 100, 5], step: 2 },
+      { name: 'surveyDays', label: 'A survey is open for', unit: 'days', range: [1, SURVEY_LIMITS.days], step: 2 },
     ],
   },
   projects: {

@@ -11,6 +11,7 @@ import {
 } from '@/lib/domain/attainment';
 import { creditTotal } from '@/lib/domain/catalog';
 import { examCredits, markingOf } from '@/lib/domain/marking';
+import { surveyMeans, surveyWarning } from '@/lib/domain/surveys';
 import { paperOf, readOnce } from '@/lib/data/papers';
 import { Assessment } from '@/lib/models/assessment';
 import { Attainment } from '@/lib/models/attainment';
@@ -20,6 +21,8 @@ import { Enrollment } from '@/lib/models/enrollment';
 import { Offering } from '@/lib/models/offering';
 import { Setting } from '@/lib/models/setting';
 import { Submission } from '@/lib/models/submission';
+import { Survey } from '@/lib/models/survey';
+import { SurveyResponse } from '@/lib/models/survey-response';
 import { ASSESSMENT_LIMITS, type AttemptPolicy } from '@/lib/schemas/assessment';
 import { SETTINGS, type SettingsValue } from '@/lib/schemas/settings';
 import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
@@ -127,6 +130,18 @@ async function papersOf(
   return out;
 }
 
+// The answers to a class's survey once it is over; null before, and without one.
+async function closedSurvey(offeringId: Types.ObjectId, now: Date) {
+  const survey = await Survey.findOne({ offeringId, closesAt: { $lte: now } }, { closesAt: 1 }).lean();
+  if (!survey) return null;
+  // Whoever left the class since is in it: their answer going would tell what it was.
+  const answers = await SurveyResponse.find({ surveyId: survey._id }, { ratings: 1 }).lean();
+  return {
+    closedAt: survey.closesAt,
+    answers: answers.map(({ ratings }) => ratings.map(({ coId, rating }) => ({ coId: String(coId), rating }))),
+  };
+}
+
 // T2: a credit offering's attainment worked out again from its published results, its end-semester marks and
 // its course's map, and its record written whole. Safe in the worker and safe to run twice. Locked offerings are
 // worked out too: nothing here changes a mark.
@@ -147,7 +162,7 @@ export async function recomputeAttainment(
   }).lean();
   if (!offering) return { skipped: 'missing' };
   if (offering.category === 'skill') return { skipped: 'skill' };
-  const [settings, course, assessments, enrolments, endSem] = await Promise.all([
+  const [settings, course, assessments, enrolments, endSem, survey] = await Promise.all([
     attainmentSettings(),
     Course.findById(offering.courseId, { 'cos._id': 1, 'cos.code': 1, 'cos.statement': 1, coMap: 1 }).lean(),
     Assessment.find(
@@ -167,6 +182,7 @@ export async function recomputeAttainment(
       .lean<Published[]>(),
     Enrollment.find({ offeringId: offering._id, status: 'active' }, { studentId: 1 }).limit(MAX_ENROLLMENTS).lean(),
     EndSemMark.find({ offeringId: offering._id }, { studentId: 1, externals: 1 }).limit(MAX_ENROLLMENTS).lean(),
+    closedSurvey(offering._id, now),
   ]);
   const studentIds = enrolments.map((e) => e.studentId);
   const counted = await countedAttempts(assessments, studentIds);
@@ -215,13 +231,16 @@ export async function recomputeAttainment(
     .filter((cell) => known.has(String(cell.coId)))
     .map((cell) => ({ coId: String(cell.coId), outcome: cell.outcome, level: cell.level }));
   const exam = creditTotal(examined) > 0;
-  const result = computeOfferingAttainment({ cos, cells, students, settings, exam });
+  const indirect = surveyMeans(survey?.answers ?? []);
+  const result = computeOfferingAttainment({ cos, cells, indirect, students, settings, exam });
 
   // What the record cannot see in the marks: draws with no outcome filter, and questions with no outcome.
   const unfiltered = assessments.filter((a) => a.sections.some((s) => s.draw && s.draw.coIds.length === 0));
   const untagged = [...papers.values()].reduce((n, items) => n + items.filter((i) => i.coIds.length === 0).length, 0);
+  const unanswered = survey && surveyWarning(survey.answers.length);
   const warnings = [
     ...result.warnings,
+    ...(unanswered ? [unanswered] : []),
     ...unfiltered.map(
       (a) => `“${a.title}” draws questions with no outcome filter, so a student who missed it adds nothing for it.`,
     ),
@@ -243,6 +262,11 @@ export async function recomputeAttainment(
         see: result.see,
         cells: cells.map((cell) => ({ ...cell, coId: new Types.ObjectId(cell.coId) })),
         outcomes: result.outcomes,
+        survey: survey && {
+          responses: survey.answers.length,
+          enrolled: students.length,
+          closedAt: survey.closedAt,
+        },
         warnings,
         computedAt: now,
         computedBy: actorId ? new Types.ObjectId(actorId) : null,

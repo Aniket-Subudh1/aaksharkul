@@ -42,6 +42,8 @@ import { School } from '@/lib/models/school';
 import { SeriesResult } from '@/lib/models/series-result';
 import { Setting } from '@/lib/models/setting';
 import { Submission } from '@/lib/models/submission';
+import { Survey } from '@/lib/models/survey';
+import { SurveyResponse } from '@/lib/models/survey-response';
 import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
 import { TestFile } from '@/lib/models/test-file';
@@ -162,6 +164,8 @@ const models = [
   EngagementDaily,
   Notification,
   Setting,
+  Survey,
+  SurveyResponse,
   SyncRun,
   Announcement,
   Group,

@@ -23,6 +23,7 @@ export const PERSON_FIELDS: readonly PersonField[] = [
   { model: 'Attendance', field: 'studentId', shape: 'own', thing: ['sessionId'] },
   { model: 'LessonProgress', field: 'studentId', shape: 'own', thing: ['lessonId'] },
   { model: 'EngagementDaily', field: 'studentId', shape: 'own', thing: ['offeringId', 'day'] },
+  { model: 'SurveyResponse', field: 'studentId', shape: 'own', thing: ['surveyId'] },
   { model: 'PollAnswer', field: 'userId', shape: 'own', thing: ['pollId'] },
   { model: 'LiveSession', field: 'meeting.memberIds', shape: 'ids' },
   { model: 'LiveSession', field: 'removed.userId', shape: 'rows' },

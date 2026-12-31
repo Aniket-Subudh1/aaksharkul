@@ -43,6 +43,8 @@ export const NOTIFICATION_KINDS = [
   'students.added',
   // M24 (UNI-10): a term's classes were made or taken away; some students could not change classes with their section.
   'classes.done',
+  // M24 (UNI-04): a class's survey at the end of its course can be answered.
+  'survey.opened',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
@@ -80,6 +82,7 @@ export const NOTICE_MODULES: Record<NotificationKind, readonly ModuleKey[]> = {
   'test.open': ['assessments', 'tests'],
   'students.added': ['courses'],
   'classes.done': ['structure'],
+  'survey.opened': ['outcomes'],
 };
 
 const notificationSchema = new Schema(

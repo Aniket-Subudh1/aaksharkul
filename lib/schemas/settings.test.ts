@@ -92,6 +92,7 @@ describe('attainment (M09)', () => {
       seeWeight: 0.5,
       defaultTargetLevel: 2,
       directPct: 80,
+      surveyDays: 14,
     });
     expect(attainment.parse({ directPct: '0' }).directPct).toBe(0);
     expect(attainment.parse({ cieWeight: '0.4', seeWeight: '0.6', defaultTargetLevel: '2.5' })).toMatchObject({
@@ -110,6 +111,8 @@ describe('attainment (M09)', () => {
     [{ directPct: 82 }, 'Use steps of 5 %.'],
     [{ directPct: 105 }, 'Use 0 to 100 %.'],
     [{ directPct: -5 }, 'Use 0 to 100 %.'],
+    [{ surveyDays: 0 }, 'Use 1 to 60 days.'],
+    [{ surveyDays: 61 }, 'Use 1 to 60 days.'],
   ])('refuses %j', (value, message) => {
     expect(errors(value)).toContain(message);
   });

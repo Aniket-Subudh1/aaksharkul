@@ -184,7 +184,7 @@ Counted by the journey test for a small college written by hand (2 departments, 
 
 1. Teacher, course **Outcomes** tab, section "Course-exit survey": "Not open. Students rate how well the course met each outcome." **Open survey** → modal **Closes on** (date picker, default today + 14 days) (1) → **Open survey**. Students get the notice "Rate how well Data Structures met its outcomes".
 2. Student, course Overview card "Course survey · closes 30 Dec" with **Answer the survey**: a modal, one outcome per step: "CO2 · Use control flow and loops. How well can you do this now?" with radio "Not at all" · "A little" · "Fairly well" · "Very well"; choosing one moves on; **Back**; the last step **Send my answers** (one choice per CO). Above the first step: "Your teacher sees only the class's averages, never your answers." Afterwards the card says "Thank you. You answered on 18 Dec."
-3. Teacher sees "41 of 60 answered" and, from 5 answers, the mean per CO. **Close survey** (confirm: "Close the survey? Students who have not answered can no longer answer.").
+3. Teacher sees "41 of 60 answered" and may choose another day while it is open. **Close survey** (confirm: "Close the survey? Students who have not answered can no longer answer."). Once it is over, from 5 answers, the mean per CO.
 4. Attainment on the course and in Reports › Attainment shows three rows per outcome: **Direct**, **Indirect**, **Overall** ("80 % direct + 20 % indirect"), and "Direct only" where no survey was answered.
 
 ### J6 · A Dean or a Head of department (scope)
@@ -227,28 +227,26 @@ Fields unchanged (`lib/models/intake.ts`): `programId` ObjectId required; `name`
 |---|---|---|---|---|
 | `cos[].indirect` | Number 0–3 or null | no | null | the mean of the class's survey, 2 dp; how many answered stands in `survey` |
 | `outcomes[].indirect` | Number 0–3 or null | no | null | mapping-weighted, 2 dp |
-| `survey` | { `responses` Number, `enrolled` Number, `closedAt` Date or null } or null | no | null | |
+| `survey` | { `responses` Number, `enrolled` Number, `closedAt` Date } or null | no | null | the class's survey once it is over |
 | `config.directPct` | Number 0–100 | yes | 80 | the settings used, as `config` already snapshots (`lib/models/attainment.ts`); one of the release before reads as 80, with no answers |
 
 `outcomes[].value` keeps its meaning: the direct value.
 
-### 5.4 `surveys` (new)
+### 5.4 `surveys` (new, T11)
 
 | Field | Type | Req. | Default | Limits |
 |---|---|---|---|---|
 | `offeringId` | ObjectId | yes | — | one per class |
-| `courseId` | ObjectId | yes | — | |
 | `cos` | [{ `coId` ObjectId, `code` String, `statement` String }] | yes | — | the course's COs when opened, ≤ 15 (`CATALOG_LIMITS.cos`) |
-| `status` | `open` · `closed` | yes | `open` | |
-| `opensAt`, `closesAt` | Date | yes | now, now + `surveyDays` | `closesAt` 1–60 days after opening |
-| `openedBy`, `closedBy` | ObjectId | `openedBy` yes | — | |
-| `closedAt` | Date | no | null | |
+| `closesAt` | Date | yes | — | the end of a day 1 to 60 days after it was opened or its day was last changed (`SURVEY_LIMITS.days`), in India; the moment itself when someone closes it before |
+| `openedBy` | ObjectId | yes | — | |
+| `closedBy` | ObjectId | no | null | null where its day closed it |
 
-Index `{ workspaceId, offeringId }` unique (a class's survey: Outcomes tab, Overview card, attainment job). Invariant: answers only while `status = open` and now < `closesAt`. Opening again after closing is refused (one survey per class, per run).
+Index `{ workspaceId, offeringId }` unique (a class's survey: Outcomes tab, Overview card, attainment job). It is open while now < `closesAt`; that one date says all, so nothing has to run for it to close. Opening again after closing is refused (one survey per class, per run).
 
-### 5.5 `surveyResponses` (new)
+### 5.5 `surveyResponses` (new, T11)
 
-`surveyId` ObjectId req; `offeringId` ObjectId req; `studentId` ObjectId req; `ratings` [{ `coId` ObjectId, `rating` 0·1·2·3 }] req, one per CO of the survey; `answeredAt` Date req. Index `{ workspaceId, surveyId, studentId }` unique (one answer each; the job's `$match` on `surveyId` uses its prefix). Never shown one by one to staff (§11).
+`surveyId` ObjectId req; `offeringId` ObjectId req; `studentId` ObjectId req; `ratings` [{ `coId` ObjectId, `rating` 0·1·2·3 }] req, one per CO of the survey; `answeredAt` Date req. Index `{ workspaceId, surveyId, studentId }` unique (one answer each; reading a survey's answers uses its prefix). Never shown one by one to staff (§11). Moves with a student to another account (M19 §8.11).
 
 ### 5.6 `exportFiles` (new)
 
@@ -321,7 +319,8 @@ Rules: a key is unique in the whole policy; it is made from the name when a part
 | Programme outcomes: edit | `outcomes` | `outcomes.manage` | by the programme's department |
 | Programme outcomes: see | `outcomes` | `outcomes.manage`, `reports.view` or `structure.manage` | by department |
 | Course map edit | `outcomes` | record-based: the course's coordinator or `courses.manage` (`lib/auth/access.ts:168-173`) | |
-| Survey: open, close, see averages | `outcomes` | record-based `teach`; averages also `oversee` | |
+| Survey: open, another day, close | `outcomes` | record-based `teach` or `manage` | |
+| Survey: how many answered, and the averages once it is over | `outcomes` | also `assist` and `oversee` | |
 | Survey: answer | `outcomes` | record-based `learn` | own |
 | Reports › Attainment | `outcomes` | `reports.view` or `outcomes.manage` | by department |
 | Attainment settings | `outcomes` | `outcomes.manage` | unscoped |
@@ -456,15 +455,18 @@ A class's record depends on its course's map alone, so nothing is worked out aga
 
 The AI's suggestions for the map (`suggestCoMap`) are asked for with the names and statements of the same columns, but for those that say nothing, which the answer names. The plan's e-mail (`worker/jobs/mail.ts`) lists the programme's outcomes by name.
 
-### 8.5 Survey — `lib/data/surveys.ts`, `app/(app)/courses/[offeringId]/outcomes/actions.ts`
+### 8.5 Survey — `lib/data/surveys.ts`, `app/(app)/courses/[offeringId]/outcomes/actions.ts`, `lib/domain/surveys.ts`
 
 | Name | Input | Output · errors | Audit · jobs · notices |
 |---|---|---|---|
-| `getSurvey(offeringId)` (DAL) | — | `teach`/`oversee`: `{ status, closesAt, answered, enrolled, perCo: { code, mean } \| hidden below 5 }`; `learn`: `{ status, closesAt, answeredAt, cos }` | — |
-| `openSurvey` | `{ offeringId, closesOn: istDate }` | `teach` only; CONFLICT "This class has no course outcomes yet." / "The survey was already opened."; VALIDATION "Choose a day 1 to 60 days ahead." | `survey.opened`; `notify` learners `survey.opened`; delayed job `closeSurvey` `survey-close-<workspaceId>-<surveyId>-<closesAt ms>`, delay `closesAt − now` |
-| `closeSurvey` | `{ offeringId }` | `teach` | `survey.closed`; `queueAttainment` |
-| `answerSurvey` | `{ offeringId, 'rating[]' }` one 0–3 per CO in order | `learn` only; CLOSED "This survey closed on 30 Dec."; CONFLICT "You have already answered." (duplicate key) | none (an answer is not a mark); no recompute until close |
-| job `closeSurvey` | `{ workspaceId, surveyId, closesAt }` | does nothing if the survey's `closesAt` changed or it is closed | sets `closed`; `queueAttainment` |
+| `getClassSurvey(offeringId)` (DAL) | — | `teach`, `manage`, `assist`, `oversee`: `{ canRun, survey: { open, closesAt, answered, students } or null }`; null for a student. The means come with the attainment record | — |
+| `getMySurvey(offeringId)` (DAL) | — | `learn`, while it is open: `{ closesAt, answeredAt, cos }`; else null | — |
+| `openSurvey` | `{ offeringId, closesOn }` | whoever teaches or runs the class, not an assistant; CONFLICT "This class has no course outcomes yet.", "The survey was already opened.", "Open the class to its students first.", "Only credit courses have attainment."; VALIDATION "Choose a day 1 to 60 days ahead." | `survey.opened`; `notify` its students `survey.opened`; the job `attainment` once more after `closesAt` (`queueAttainmentAfter`) |
+| `changeSurveyDay` | `{ offeringId, closesOn }` | the same people, while it is open; CONFLICT "This survey is closed." | `survey.day_changed`; the job again |
+| `closeSurvey` | `{ offeringId }` | the same | `survey.closed`; `queueAttainment` |
+| `answerSurvey` | `{ offeringId, rating_<coId> }`, one 0–3 for each CO | `learn` only; VALIDATION "Choose one." at each that is missing; CLOSED "This survey closed on 30 Dec 2026."; CONFLICT "You have already answered." (duplicate key) | none (an answer is not a mark); no recompute until it closes |
+
+The job has no name of its own: after the day the survey closes on, the class's attainment is worked out once more. Where the day was changed, or someone closed it before, that finds what is there and changes nothing.
 
 ### 8.6 People in rows, the people file, slips and the APAAR id (M19's actions, `app/(app)/people/actions.ts`)
 
@@ -500,7 +502,7 @@ The AI's suggestions for the map (`suggestCoMap`) are asked for with the names a
 | scheduler `exportSweep` | `15 4 * * *` Asia/Kolkata | reads only workspace ids with files older than 7 days (02 §7.4) | job `exportCleanup` `export-clean-<workspaceId>-<IST day>`: `deleteObjects`, then delete the records |
 | `/api/files/[...key]` purpose `export` | — | 302 to a presigned GET when the viewer asked for it, it is `ready`, and they still hold the kind's permission; else 404 | — |
 
-Modules of the jobs (02 §11, the wrapper skips a job whose module is off): `makeExport` runs under `structure`, `closeSurvey` under `outcomes`, `exportCleanup` under `core`, so files are deleted even after a module is turned off. Upload purpose `export` (03 §4.4): nobody uploads; CSV or XLSX; 50 MB; the requester downloads. `lib/domain/uploads.ts:3-12` gains `text/csv`.
+Modules of the jobs (02 §11, the wrapper skips a job whose module is off): `makeExport` runs under `structure`, `exportCleanup` under `core`, so files are deleted even after a module is turned off. Upload purpose `export` (03 §4.4): nobody uploads; CSV or XLSX; 50 MB; the requester downloads. `lib/domain/uploads.ts:3-12` gains `text/csv`.
 
 Removed: `app/api/exports/internal-marks/route.ts` and its row in 03 §4.3. New notification kinds (03 §4.6): `survey.opened` (a class's learners; `/courses/<id>`), `export.ready`, `export.failed` (the requester; `/api/files/<key>` or the screen).
 
@@ -552,7 +554,7 @@ Vectors:
 
 ### 10.3 Attainment — `lib/domain/attainment.ts`
 
-- `coIndirect(ratings[])`: mean, 2 dp; null without answers.
+- `coIndirect(ratings[])`: mean, 2 dp; null without answers. `surveyMeans(answers[])` (`lib/domain/surveys.ts`): that for each CO, and nothing from fewer than 5 answers (`SURVEY_LIMITS.leastAnswers`). A survey counts once it is over; one with fewer answers leaves the marks alone, with a warning that says why.
 - `computeOfferingAttainment` adds `indirect` per outcome: Σ(CO indirect × level) ÷ Σ level over the cells whose CO has an indirect value, 2 dp, exactly as the direct value; outcome codes come from the cells, not a fixed list.
 - `computeProgramAttainment(records, outcomeCodes, directPct)`: per code, direct and indirect each the mean of courses (sections first, `:151-183`), unrounded; `overall = (directPct × direct + (100 − directPct) × indirect) ÷ 100`, rounded once to 2 dp; indirect null → overall = direct and `directOnly`; direct null → null. Cells of codes the programme lacks are left out and counted in a warning.
 
@@ -628,7 +630,7 @@ Row builders per kind, pure, numbers as numbers (marks 2 dp, percentages 2 dp), 
 
 - **Scope at the data.** Every list and export filters by `scopeFilter(viewer, permission)` inside the query (03 §5.2); a record outside scope is `notFound()`. A Head of department's export of another department's batch is FORBIDDEN, and its download 404s.
 - **Marks are sacred.** The policy, its copies and every mark are changed only by people; every change is audited (§8); locked classes are refused (LOCKED); the migration proves equality before it writes (§13). No AI touches policy, marks, survey values or attainment (03 §5.11).
-- **Survey answers.** Staff see the count and per-CO means, and the means only from 5 answers (a smaller class would expose a person's answer); never one person's ratings. The student is told so on the first step. Answers are stored with the student's id only to allow one answer each; exports carry counts and means only. Rate: one answer per survey (unique index).
+- **Survey answers.** Staff see how many answered while it is open, and the per-CO means only once it is over and only from 5 answers: a smaller class would expose a person's answer, and so would means that change with each new answer. An answer stays in when its student leaves the class, as the difference would tell it. Never one person's ratings, nor who answered. The student is told so on the first step. Answers are stored with the student's id only to allow one answer each; exports carry counts and means only. One answer per survey (unique index).
 - **APAAR id.** A national id: shown in full only to `members.manage` and to the student; masked for `members.view`; in exports only for unscoped `members.manage`; masked in the audit log; never sent to AI; never in logs (03 §5.6). It is personal data under the DPDP Rules, whose duties begin 13 May 2027 (`payments-tax-and-law-india.md` §6); M26 (LCH-04) covers notice, export and erasure; erasing a membership erases the id.
 - **Exports.** Hold personal data: requester-only download (`/api/files` rechecks the permission each time); presigned GET 600 s (03 §5.4); deleted after 7 days; each request audited (`export.requested`). Formula injection: CSV through `escapeFormulae`; Excel cells are values only. Rate limit `export` 20 an hour per person (new row in 03 §5.3).
 - **Rows of boxes.** Staff-only, 200 rows a save at most, every box checked before anything is written; codes in capitals; names trimmed and limited as in their own windows. What a dropdown offered is looked up again within the viewer's part.
@@ -701,7 +703,7 @@ No redirects from `/admin/*`: those pages served only the staff of workspaces ma
 - `marking-policies.test.ts`: saved by `evaluation.manage` over the whole university alone, audited in one transaction, refused at the box that is wrong; a new class copies the one for its batch, programme or course, two of them in one term; no class while none counts for its batch.
 - `internal-marks.test.ts`, `exams.test.ts`: a typed mark above its part's marks fails at its box; locked → LOCKED; `countsToward` must be a part of the class; a paper of 100, a class without an exam, whoever is below the least internal marks, marks a second file replaces, a class without a policy.
 - `outcomes.test.ts`: add up to 15 POs and 5 PSOs, remove only the last; course map columns are the union of codes; attainment ignores missing codes with a warning; AI suggestion and plan e-mail read programme outcomes.
-- `survey.test.ts`: only teachers open; only enrolled learners answer, once; CLOSED after the date; means hidden below 5; delayed close queues attainment; a changed date leaves the old job harmless.
+- `survey.test.ts`: only whoever teaches or runs the class opens; only its students answer, once; CLOSED after the date; nothing said while it is open, nor from fewer than 5 answers, and why; a changed day; the job after it; the means through the map to the programme.
 - `exports.test.ts`: each kind with each format; permission rechecked by the job and by `/api/files`; a Dean's export of another school's batch is FORBIDDEN; the APAAR column only for unscoped `members.manage`; > 100,000 rows fails with the message; the exam file writes `SyncRun`, `lastPushedAt`, `ce.exported`; the sweep deletes objects and records after 7 days.
 - `people-file.test.ts`: people written in rows and in a file, students with and without an e-mail and teachers; rows change nobody who is here and name them, a file puts them right; nothing is saved while a row is wrong, and all are named; nobody is changed whom the person adding could not change by hand; a batch is a student's alone; a section's slips open the workspace and are printed once; the APAAR id typed with spaces, refused when it is someone else's, in full for an Admin and the student, masked for Support and in the audit; People by batch and section.
 - `migrate-m24.test.ts`: §13, on a database the release before wrote, by the script a deploy runs; run twice.

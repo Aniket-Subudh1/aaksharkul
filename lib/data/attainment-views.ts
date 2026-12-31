@@ -22,7 +22,7 @@ import { Term } from '@/lib/models/term';
 import { User } from '@/lib/models/user';
 import type { SettingsValue } from '@/lib/schemas/settings';
 
-type Config = SettingsValue<'attainment'>;
+type Config = Omit<SettingsValue<'attainment'>, 'surveyDays'>;
 
 // M09 (T3, T4): the attainment records as the Outcomes tab and Reports › Attainment show them.
 
@@ -30,6 +30,8 @@ export type AttainmentRecord = Omit<OfferingAttainment, 'warnings' | 'outcomes'>
   config: Config;
   cells: { coId: string; outcome: string; level: number }[];
   outcomes: OutcomeValue[];
+  // The class's survey these values rest on; null while it has none that is over.
+  survey: { responses: number; enrolled: number; closedAt: Date } | null;
   warnings: string[];
   computedAt: Date;
   computedBy: string | null;
@@ -73,6 +75,7 @@ export async function getOfferingAttainment(offeringId: string): Promise<Offerin
             indirect,
             ...overallOf(value, indirect, config.directPct),
           })),
+          survey: doc.survey ?? null,
           warnings: doc.warnings,
           computedAt: doc.computedAt,
           computedBy: by?.name ?? null,

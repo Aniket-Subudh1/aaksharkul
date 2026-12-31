@@ -288,8 +288,9 @@ describe('working attainment out', () => {
     expect(r?.see).toEqual({ considered: 10, attained: 6, pct: 60, level: 2, withoutMarks: 0 });
     expect(values(r)).toEqual({ PO1: 2.21, PO2: 2.08, PO3: 2, PSO1: 2, PSO3: 2.25 });
     // The record keeps the settings and the map it used (A-181), and its denormalized keys for the programme report.
+    const used = Object.entries(SETTINGS.attainment.schema.parse({})).filter(([key]) => key !== 'surveyDays');
     expect(r).toMatchObject({
-      config: SETTINGS.attainment.schema.parse({}),
+      config: Object.fromEntries(used),
       programId: w.program._id,
       intakeId: w.intake._id,
       termId: w.term._id,

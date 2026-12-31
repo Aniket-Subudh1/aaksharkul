@@ -35,7 +35,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M22b Uploads that go on | In progress: T0 to T4 built and live | Started 29 Dec 2026 on a plan the owner approved that day (D37), and built by the next: a lesson's video in parts, a record of every video file and the sweep of what no lesson took, a phone's HDR film in ordinary colours, and what the videos take and cost on the superadmin's screens. Live on both servers since 30 Dec 2026 (`aa9c038`). Open: the owner's walk of M22b §10 with a real iPhone and a real Android phone |
 | M23 Institutes | In progress: T0 to T14 built and live | Started 28 Dec 2026; the plan approved that day (D34). The server side is complete (T1 to T9); the mock-ups (T10) were approved on 29 Dec 2026; the batch screens (T11), the test and language screens (T12), Profile's reminder setting and the stop page (T13) and the checks with a batch of 20,000 (T14) are done, and every suite passed on this laptop. Live since 29 Dec 2026 (`b8ef579`), with the edge service. Open: the owner's walk of M23 §17 |
 | M23b Large live classes | Not started | Begun when a school wants to pay for live classes (D34) |
-| M24 University pack | In progress | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). Part 1, T0 to T5, is live since 31 Dec 2026 (`dcd9164`), its screens as the owner approved them; the walk of the milestone's §17 is his. Part 2, T6 to T9, is live since the same day (`5bc22f0`), its screens as he approved them too, and its part of that walk is his. Part 3 is being built: its server side first (T10 done, not pushed) |
+| M24 University pack | In progress | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). Part 1, T0 to T5, is live since 31 Dec 2026 (`dcd9164`), its screens as the owner approved them; the walk of the milestone's §17 is his. Part 2, T6 to T9, is live since the same day (`5bc22f0`), its screens as he approved them too, and its part of that walk is his. Part 3 is being built: its server side first (T10 and T11 done, not pushed) |
 | M25 Own domain and site builder | Not started | |
 | M26 Hardening and launch | In progress: part 1 | Split in two by the owner on 29 Dec 2026 (D35). Part 1, ready to sell (M26 §3.4), comes before M24: P0, P2 and P4 to P8 done and live that day (`ac177ce`). P1 and P3 (copies) wait for the first real customer, on the owner's word; P9 (mail from our domain) and the monitor for his consoles; P10 (the load night) for his word and a larger database plan; P11 is the walk of Gate A |
 
@@ -6196,3 +6196,33 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 - `npm test` → 2,214 pass; the vectors A1 to A7 are among them, and those of before give the same numbers. Two tests fewer than before are those of the old arithmetic, which went.
 - Integration, the files that touch what changed: `outcomes`, `attainment`, `structure`, `structure-setup`, `course`, `catalog`, `classroom`, `mail-worker`, `ai-suggestions`, `isolation`, `isolation-routes`, `migrate-m24`, `marking-policies`, `internal-marks`, `exams`, `mobile` → all pass. `migrate-m24` runs `scripts/sync-indexes.ts` itself, as a deploy does, on a database the release before wrote. A record of that release reads with the same values (`attainment`).
 - Types clean; lint without an error, and the one old warning in `tests/integration/meetings.test.ts`.
+
+### 2026-12-31 · M24/T11, the survey at the end of a course · Claude Code
+
+**Created** — `lib/schemas/surveys.ts`, `lib/domain/surveys.ts`, each with its tests; `lib/models/{survey,survey-response}.ts`; `lib/data/surveys.ts`; `tests/integration/survey.test.ts`.
+
+**Changed**
+
+- **Whoever teaches or runs a class opens its one survey** (`app/(app)/courses/[offeringId]/outcomes/actions.ts`), until the end of a day 1 to 60 days ahead, 14 by a new setting; may choose another day while it is open, or close it. Its students get a notice, and each says once, from 0 to 3, how well they can do each course outcome.
+- **What it adds** (`lib/data/attainment.ts`): once it is over, the mean for each course outcome goes through the map as the marks do. From fewer than five answers it adds nothing, and the class's attainment says why.
+- A survey has one date, the moment it closes: it is over by the clock, so nothing has to run for that. The class's attainment is worked out once more just after (`queueAttainmentAfter`).
+- `lib/models/person-fields.ts`: a student's answers move with their records to another account. `scripts/sync-indexes.ts` makes the two collections.
+- Documents: the milestone (§4 J5, §5.3 to §5.5, §6, §8.5, §8.7, §10.3, §11, §15), `docs/03-ENGINEERING.md` (settings, notices, the activity log, jobs).
+
+**Not done**
+
+- No screen yet: the teacher's section, the student's card and its window are drawn first (T13). The student app does not show a survey; its notice opens the course.
+
+**Assumptions**
+
+- The averages are shown only once the survey is over, not while it runs as the milestone's text had it: an average that changes with each new answer tells what that answer was. For the same reason an answer stays in when its student leaves the class.
+- The day can be changed while a survey is open. The milestone's tests spoke of a changed day and its list of actions had none for it; without one a wrong day could not be put right, as a class has one survey.
+- A survey counts only from five answers in the attainment too, as its value there would tell the same.
+
+**Open questions** — none.
+
+**Verification**
+
+- `npm test` → 2,222 pass (8 new), the vector A1 among them; A1 and A2 also from real answers in the database (`survey`).
+- Integration: `survey` → 7 pass; `isolation`, `attainment`, `settings`, `move`, `migrate-m24`, `structure-setup` → all pass.
+- Types and lint clean but for the one old warning. No browser test: nothing on the pages changed but one line in Settings.
