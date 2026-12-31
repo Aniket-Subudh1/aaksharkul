@@ -36,7 +36,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M23 Institutes | In progress: T0 to T14 built and live | Started 28 Dec 2026; the plan approved that day (D34). The server side is complete (T1 to T9); the mock-ups (T10) were approved on 29 Dec 2026; the batch screens (T11), the test and language screens (T12), Profile's reminder setting and the stop page (T13) and the checks with a batch of 20,000 (T14) are done, and every suite passed on this laptop. Live since 29 Dec 2026 (`b8ef579`), with the edge service. Open: the owner's walk of M23 §17 |
 | M23b Large live classes | Not started | Begun when a school wants to pay for live classes (D34) |
 | M24 University pack | In progress: T0 to T13 built and live | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). Part 1, T0 to T5, is live since 31 Dec 2026 (`dcd9164`), its screens as the owner approved them; the walk of the milestone's §17 is his. Part 2, T6 to T9, is live since the same day (`5bc22f0`), its screens as he approved them too, and its part of that walk is his. Part 3, T10 to T13, is live since that evening (`61e5cdd`), its screens as he approved them (§3, M24 T13), and its part of the walk is his |
-| M25 Own domain and site builder | Not started | |
+| M25 Own domain and site builder | In progress | Started 31 Dec 2026 on a plan the owner approved that evening (D40), after the milestone of mid-December was read against the code: everything comes straight from our own server, and nothing goes through Cloudflare. Three parts, each live by itself: shared and found, for every workspace (T1 to T4); a workspace's own domain (T5 to T11); the landing page (T12 to T15). Mail from a workspace's own domain waits for the mail service of M26 |
 | M26 Hardening and launch | In progress: part 1 | Split in two by the owner on 29 Dec 2026 (D35). Part 1, ready to sell (M26 §3.4), comes before M24: P0, P2 and P4 to P8 done and live that day (`ac177ce`). P1 and P3 (copies) wait for the first real customer, on the owner's word; P9 (mail from our domain) and the monitor for his consoles; P10 (the load night) for his word and a larger database plan; P11 is the walk of Gate A |
 
 ## 3. Open questions
@@ -111,6 +111,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M21 Q35 | A student moved to another e-mail (WSP-17) who bought something there | @owner | What they learn and their reviews go with them; the receipt and the right to a refund stay with the account that paid. Built so (M21 T4) | — |
 | M21 Q34 | An order of a court or the government has 3 hours (M21 §10.10, `05-CASES.md` G1) and is "entered by the superadmin", but no screen of §7.4 enters one | @owner | **Enter an order** on `/platform/complaints`, a small modal, shown with the mock-ups first | the 3-hour clock of an order (M21 T20c) |
 | M21 Q29–Q33 | The teacher's own payment account later; our standing under the IT Rules (counsel); no refund by request once a paid test was started (counsel); the gateway's window from a sub-domain; the hand limit for a University | @owner, @dev | Later; build as an intermediary; yes; keep `/pay` on the main site; none until its price is set | the refund policy's text; launch gate A |
+| M25 Q1 | The add-on's price a year (the other questions of the milestone's §19 were settled on 31 Dec 2026 with the plan, D40) | @owner | His to set in the console at any time; until then the screen says "Ask us for the price". December suggested Rs 2,999 + GST, where others charge Rs 20,000 to 25,000 | — |
 | M26 Q18 | Google's monitoring agent came with both servers and has sent nothing since 20 Dec 2026: their account in Google's console lacks the two permissions it needs. It takes about 120 MB of memory and 4 % of a processor on each, and writes about 1,500 failures an hour into the server's log. Take it off, or give it the permissions? | @owner | Settled 31 Dec 2026: "yes remove it from both servers". Done the same evening | — |
 | M26 Q15–Q16 | Consent for children a school gives IDs to; the mail service (SES with tenants) | @owner | The school's, recorded; SES | M26 B11, T18 |
 | UX Q1 | A teacher's Home on a phone was 1.9 screens with one thing waiting and about 2.3 with five (UX-22) | @owner | Settled 27 Dec 2026 ("This too complete"): built that day, see the log. On a phone **Waiting for you** shows one and folds the rest, and **Your week** lists the day's next event with the rest one tap further; a wider screen is as it was | — |
@@ -6363,3 +6364,30 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 - No package, process, service or folder of it is left on either server. `apt-get -s install google-cloud-ops-agent` → "has no installation candidate".
 - The disk of the main server: 8.3 GB free before, 9.2 GB after; of the live-class server 21.0 and 21.9 GB.
 - Web processes, both workers, Caddy and LiveKit active, none of them restarted; `/api/health` is `"ok":true`, the sign-in page answers 200, `live.` answers `OK`.
+
+### 2026-12-31 · M25/T1, the plan and the documents · Claude Code
+
+**Created** — nothing.
+
+**Changed**
+
+- `docs/01-PRODUCT.md`: D40, in the owner's words; D14 says what D40 changed; SIT-02 (one record), SIT-04 (published at the workspace's address, its pictures in R2), SIT-05 (a shared link too, for every workspace, and search engines once selling is open), SIT-06 (the mail later); the milestone's line in §11.
+- `docs/milestones/M25-sites.md`: what was settled, at its head; the head's table; §8.7 and §10.8, which say what Part 1 builds; §14, the tasks in three parts; §15's first paragraph; AC-M25-17; §19's settled questions. Its other sections are as written in December, and the list at the head wins where they differ, until the task that builds each corrects it.
+- `docs/02-ARCHITECTURE.md`: §1's picture and §2's row of R2 (a site's pictures, not its pages), §12.4, ADR-34 replaced by ADR-43.
+- `docs/05-CASES.md` (B9: a shared link shows a title and a picture for everyone; choosing the picture is the add-on's), `docs/00-START-HERE.md`, this file (§2, §3).
+
+**Not done** — No code yet: T2 is next.
+
+**Assumptions**
+
+- The owner's answer on the route, "DO WHATEVER IS MUCH EFFECTIVE AND BUDGET FRIENDLY AND OPTIMAL", is taken as the way that is both the fastest and without a new cost: straight from our own server. The plan he then approved says so.
+- One record at a domain's provider in place of December's two is a change of this plan, approved with it.
+
+**Open questions** — M25 Q1, the add-on's price (§3). Nothing waits for it.
+
+**Verification**
+
+- Read against the code on 31 Dec 2026: `infra/caddy.json` (each address gets a certificate of its own, on demand, after `/api/address/known`); `proxy.ts`, `lib/domain/hosts.ts` and `lib/auth/host.ts` (a host is the main site, an address, or nothing); `app/(public)/school/**` and `lib/data/store-public.ts` (the public pages and their kept reads); no `app/robots.ts`, no `app/sitemap.ts`, and no tags on a page that sells; `lib/integrations/mail.ts` (SMTP alone); `app/api/beacon/route.ts` (no check of where a POST comes from).
+- Read on the web the same day: Let's Encrypt's rate limits (50 new certificates a week for one registered domain; page updated 5 Aug 2026), Caddy's page on automatic HTTPS (a certificate on demand, after asking; a wildcard needs the DNS challenge), the Cloudflare DNS module of Caddy (a token with Zone Read and DNS Edit), and Meta's guidance on link previews from a copy (a picture under 600 KB, at least 300 px wide).
+- Measured: a 1600 × 640 JPEG at the quality the browser's cut uses (0.82) is 189 KB for shapes with grain and 602 KB for noise in every pixel, the hardest picture there is (made with `sharp`, not with a browser's own encoder). So a real cover stays well under 600 KB.
+- `npx prettier --check` on the five documents → clean. No code changed, so no suite was run.

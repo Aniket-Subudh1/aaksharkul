@@ -139,7 +139,7 @@ One person may be several of these at once. The door decides which: on a workspa
 | B6 | "Powered by Aaksharkul" at the foot | Stays on the free plan; removed with the paid add-on | SIT-06, M25 |
 | B7 | Paying, the invoice | "Sold by Devsomeware Private Limited": the law asks for the seller's name (D12) | STO-13, M21 |
 | B8 | A workspace named in Hindi gets an address like `w-k3x9` | The Owner chooses their address; the old one sends visitors on for 90 days | SMP-11, M20 |
-| B9 | Their own domain, mail from it, the picture shown when a link is shared | Paid add-on | SIT-02, SIT-05, SIT-06, M25 |
+| B9 | Their own domain, mail from it, a landing page with a share picture of their choice | Paid add-on. Without it, a link to a course or to the workspace's page still shows its title and its cover or logo | SIT-02, SIT-04, SIT-05, SIT-06, M25 |
 | B10 | Someone takes the name or logo of a known institute | Reserved names; **Report this page** on every address; suspended at once | LRN-01, M19; WSP-09, M19; STO-21, M21 |
 
 ## 8. The workspace itself

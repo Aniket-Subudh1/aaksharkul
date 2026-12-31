@@ -6,16 +6,29 @@
 |---|---|
 | Depends on | **M18** (speed rules, 02 §6). **M19**: every workspace's address (M19 §8.8), the session that belongs to one host (M19 §8.2), sign-in there by code (M19 §8.9), the hop (M19 §8.10), `lib/tenancy.ts` (M19 §8.1), the superadmin console (M19 §7.7). **M20**: the module registry `lib/schemas/modules.ts`, the one-page Settings (04-UX UX-11) with **Your brand**, `changeAddress` and `previousSlug`, `brandOf` and `textOn` (M20 §10.7), `tests/e2e/ux.spec.ts` (04-UX §5). **M21**: the public course page and workspace page under `app/(public)/`, the listing fields and review actions, the checkout on the address and `/pay/[ref]`, the platform settings screen, the legal pages. Nothing from M22–M24. M26 runs the load and isolation proofs on the real servers |
 | Requirements | SIT-01, SIT-02, SIT-03, SIT-04, SIT-06 (Must); SIT-05 (Should, built) |
-| Decisions | D14 (the add-on, the site builder, React, R2); D18 (the address itself is free); D12, D21 (the platform sells and is named where the learner pays); D13 (a sale on the workspace's own domain is an own-link sale); D5 (only the superadmin turns a module on); D1 (records stay live) |
+| Decisions | D40 (straight from our own server; one record at the domain's provider; three parts); D14 and D18 (the add-on, the site builder, React; the address itself is free); D32 (the app's pages go straight to the server); D12, D21 (the platform sells and is named where the learner pays); D13 (a sale on the workspace's own domain is an own-link sale); D5 (only the superadmin turns a module on); D1 (records stay live) |
 | Modules | `site` (01 §6.3): its registry entry gains its permission, settings section and jobs |
 | Permissions | `site.manage` (a key since M19; takes effect here): the own domain and the site |
-| Collections | new `sitedomains` (platform-wide), `sites` (tenant-owned) · changed `workspaces` (+`siteRequestedAt`, `sitePaidUntil`, +`mailDomain`) |
-| Routes | new `app/(site-editor)/site/page.tsx`, `app/robots.ts`, `app/sitemap.ts` · changed `proxy.ts` and `lib/auth/host.ts` (own domains), the Settings page, the console's workspace page, M21's course and workspace pages (metadata), `/api/beacon` (origin check) · removed none |
-| Packages | `wrangler` 4.174.0 in `edge/package.json` only (deploys the Worker; npm registry read 16 Dec 2026, engines Node ≥ 22.19). Nothing added to the app's `package.json` |
-| Env vars | added `S3_SITES_BUCKET`, `SITES_ASSET_URL` (required once the `site` module is used), `CF_API_TOKEN`, `CF_ZONE_ID` (optional: without them own domains say "not set up") · removed none |
+| Collections | new `sitedomains` (platform-wide), `sites` (tenant-owned) · changed `workspaces` (+`siteRequestedAt`, `sitePaidUntil`; `mailDomain` later, with the mail) |
+| Routes | Part 1: new `app/robots.ts`, `app/sitemap.ts`; M21's course page, workspace page and marketplace gain their tags. Part 2: changed `proxy.ts`, `lib/auth/host.ts` and `/api/address/known` (own domains), the Settings page, the console's workspace window, `/api/beacon` (origin check). Part 3: new `app/(site-editor)/site/page.tsx`; M21's workspace page shows a published site · removed none |
+| Packages | — in the app. The server's Caddy gains its Cloudflare DNS module (`infra/bootstrap.sh`, Part 2) |
+| Env vars | — in the app. On the main server, for Caddy alone: a Cloudflare token that may change the DNS records of the site domain (Part 2) |
 | Components | `site-editor` (`SiteEditor`, a required client boundary, one call site; 03 §2.2, §6.4) |
 
 > **Changed on 17 Dec 2026** (the plan "Cheap by design", `01-PRODUCT.md` D25 to D30). `02-ARCHITECTURE.md` §6.5 is the rule for what a site's pages may cache, and the edge is cleared through `lib/integrations/cdn.ts` (M19b), not by a call of this milestone's own.
+
+> **Settled on 31 Dec 2026, before the work started** (`01-PRODUCT.md` D40; the plan the owner approved that evening). This file was written on 16 and 17 Dec, before M20b to M24 were built and before the app's pages left Cloudflare's proxy (D32). It has since been read against the code. Where a section below disagrees, this list wins until the task that builds the section corrects it in its own commit; file and line numbers below are of 16 Dec.
+>
+> - **Three parts, each live by itself (§14).** Shared and found (T1 to T4), for every workspace; a workspace's own domain (T5 to T11); the landing page (T12 to T15). In each the server comes first, then mock-ups for the owner where there is a new look, then the screens as drawn, then a push with the owner's yes.
+> - **Straight from our own server, in place of Cloudflare for SaaS (§9.1), the Worker (§9.4) and §12's recommendation.** Since D32 nothing of the app is behind Cloudflare: a click took 0.5 s that way and takes 0.06 s direct. The server's Caddy already fetches a certificate for an address the first time it is opened, after asking `/api/address/known`; an own domain is one more name on that path. `lib/integrations/domains.ts`, `edge/sites-worker.ts`, §5.1's `edgeId` and the settings `CF_API_TOKEN` and `CF_ZONE_ID` are not built.
+> - **One record at the domain's provider, in place of J4's two.** A CNAME from `learn.school.com` to `connect-<code>.<SITE_DOMAIN>`, a name made for that one request. It says both that the domain is the workspace's and which workspace it is for, and a record left behind cannot be claimed by another. No address may begin with `connect-`. Several workspaces may wait for the same domain; only a connected one is unique.
+> - **Certificates.** One for every address (`*.<SITE_DOMAIN>`), proven through the DNS, in place of one for each: Let's Encrypt gives one registered domain 50 new certificates a week (its page, read 31 Dec 2026). One for each own domain, fetched only once `known` says it is connected; the worker opens the domain once, so that the first visitor does not wait.
+> - **The landing page is a page of the app, in place of §5.4's public bucket, §7.6's static page, §8.4's render script and jobs, and §9.3.** It is what the workspace's address shows someone who is not signed in: the published site if there is one, else what it sells (M21), else the sign-in. Publishing copies the draft and expires the kept reads. Nothing is rendered into a file, so `publishedHash`, `assets`, the jobs `publishSite` and `unpublishSite`, the nightly republish and `worker/render-site.tsx` are not built. Course cards read what M21's page reads, so a price is never old. The editor's preview is the same templates in a frame.
+> - **Pictures as covers are:** cut in the browser, kept in the private bucket, reached by a short-lived link. No second bucket (`S3_SITES_BUCKET`, `SITES_ASSET_URL`) and no FFmpeg.
+> - **Mail from the workspace's own domain (§8.6, `mailDomain`, J3's line, checklist step 4) waits** for the mail service of M26 (its P9). Until then a workspace's mail carries its name, from our address, without "Powered by".
+> - **Search engines are kept out until selling is open** (the store's gate), as the live site holds demonstration data. What Part 1 builds is §8.7.
+> - **Already true:** the session cookie is `__Host-lms_session` since M19, so §13's sign-out of everyone does not happen; a session names its host; the hop; the brand; the public pages and the checkout on an address; the module's key and `site.manage`.
+> - **The questions of §19** are settled there: Caddy on our own server (Q4), the addresses under the main domain as they are live (Q3), the others as recommended. The price (Q1) is the owner's to set in the console at any time.
 
 ## 1. Goal
 
@@ -387,6 +400,26 @@ M19 §8.2, §8.9 and §8.10, unchanged: the session holds `h` and is refused on 
 
 `lib/integrations/mail.ts` gains `createMailDomain`, `mailDomainStatus`, `removeMailDomain`. With Amazon SES these are identity calls of its API, not SMTP: which service and which calls are settled in T1 with M26's choice (§19 Q13).
 
+### 8.7 Shared and found (SIT-05; Part 1, T2 to T4)
+
+For every workspace, with or without the add-on. Nothing here reads a cookie. Each page's tags come from the reads the page itself is drawn from (`lib/data/store-public.ts`), and every address in a tag is built with `workspaceUrl` or from `APP_URL`, never from the request.
+
+**Tags** (`generateMetadata` of each page; put together by `shareTags`, §10.8):
+
+| Page | Title | Description | Canonical | Picture |
+|---|---|---|---|---|
+| A page that sells, `/c/<slug>` | `<its title> · <workspace>` | its summary (160 characters at most, M21); without one, "A course by <workspace>. Rs 499." ("A test", "A test series"; "Free.") | itself | its cover (`/api/covers/<id>`); without one the workspace's logo; without either none |
+| A workspace's page, `/` and `/?page=N` | `<workspace>` | "<n> courses and tests on sale at <workspace>. Prices include GST." | itself, with its page number from 2 on | its logo, or none |
+| The marketplace, `/explore` | "Explore courses" | as before | `/explore`, with its page number from 2 on; a search is not for indexing (`noindex, follow`) | none |
+
+Each has `og:type` `website`, `og:url` (the canonical), `og:site_name` (the workspace; the product on the marketplace), `og:title` and `og:description`, and a Twitter card: `summary_large_image` with a cover, `summary` without. Next waits for a page's tags before it answers a reader that runs no script (its `htmlLimitedBots`, WhatsApp's and Facebook's among them: `node_modules/next/dist/shared/lib/router/utils/html-bots.js`), so they are in the `<head>` such a reader gets.
+
+**`robots.txt`** (`app/robots.ts`, by the host). Everything is refused on a host that is no address of ours, on an address that sells nothing, and everywhere while selling is not open (`getStoreState`). Else it allows, on the main site, `/explore` and `/legal/`; on an address `/`, `/?page=` and `/c/`, but never `/c/*/buy`. On both it allows what a page is drawn with (`/_next/static/`, `/api/covers/`, `/api/address/`) and names the host's own `sitemap.xml`.
+
+**`sitemap.xml`** (`app/sitemap.ts`, by the host). On the main site: `/explore` and the legal pages. On an address: its page and every page on sale, the newest 1,000 (`getSitemap`, a kept read under the workspace's store tag), each with the day it last changed. Empty wherever `robots.txt` refuses everything.
+
+**The share picture** is the cover as the browser cut it: 1600 × 640, a JPEG at quality 0.82 (`components/file-upload.tsx`). Meta asks for a picture under 600 KB, at least 300 px wide and no wider than 4:1 (its page on link previews, read from a copy on 31 Dec 2026).
+
 ## 9. Integrations
 
 ### 9.1 `lib/integrations/domains.ts` — custom hostnames (Cloudflare for SaaS)
@@ -482,6 +515,16 @@ M19 §10.1 (reserved words) and M20 §4.8 (changing it).
 
 `addonTotal(p) = p + roundHalfUp(p × 0.18)` in paise (GST at 18 % on the platform's own service): 299,900 → 53,982 GST → **353,882** (Rs 3,538.82); 199,900 → 35,982 → 235,882; 50 → 9 → 59; 1 → 0.18 rounds to 0 → 1.
 
+### 10.8 What a shared link carries — `shareTags` in `lib/domain/sites.ts`
+
+`shareTags({ title, description, at, site, picture })` answers what `generateMetadata` returns for a public page: the title and description, `alternates.canonical` and `openGraph.url` (both `at`), `openGraph.siteName` (`site`), `openGraph.type` `website`, and the picture.
+
+| Picture | `openGraph.images` | `twitter.card` |
+|---|---|---|
+| `{ url, large: true }` (a cover) | `[url]` | `summary_large_image` |
+| `{ url, large: false }` (a logo) | `[url]` | `summary` |
+| none | not there | `summary` |
+
 ## 11. Security, privacy and abuse
 
 | Threat | Answer |
@@ -538,32 +581,47 @@ A year is under Rs 160 even with an own domain. Fixed for the platform: Workers 
 
 ## 14. Tasks
 
+Three parts (D40), each live by itself. Within a part the order is a dependency order.
+
+**Part 1 · Shared and found** (SIT-05; every workspace; no new screen)
+
 | # | Task | Files | Done when | Commit |
 |---|---|---|---|---|
-| T1 | Verify and set up the edge | `docs/03-ENGINEERING.md` §8 (a new "Sites edge" part), `edge/wrangler.jsonc` | §2's unverified row settled; a staging custom hostname reaches a test origin with the public host in `X-Forwarded-Host`; prices re-read | `M25(edge): settle custom hostnames, origin TLS and the site zone` |
-| T2 | Models, schemas, permission, module entry | `lib/models/site-domain.ts`, `lib/models/site.ts`, `lib/models/workspace.ts`, `lib/schemas/sites.ts`, `lib/schemas/permissions.ts`, `lib/schemas/modules.ts`, `lib/schemas/uploads.ts`, `lib/schemas/jobs.ts`, `scripts/check-reserved-slugs.ts`, 01 §7.2, 02 §7.2, 03 §4.4 | `npm run db:indexes` creates the indexes; schemas typecheck | `M25(models): addresses, sites and the add-on fields` |
-| T3 | Pure rules | `lib/domain/sites.ts`, `lib/domain/sites.test.ts`, `lib/domain/workspace.ts` (reserved words) | every vector of §10 passes | `M25(domain): hosts, slugs, domains, contrast and add-on price` |
-| T4 | Own domains in the host's reading | `lib/domain/hosts.ts`, `lib/auth/{host,address}.ts`, `lib/data/sites.ts` (`readOwnHost`, `expireSiteHosts`), `lib/cache-tags.ts`, `proxy.ts`, 02 §6.3, §8.5 | a request on an own domain resolves its workspace; a cookie of the address fails there; every student link follows the domain | `M25(tenancy): a workspace opens on its own domain` |
-| T5 | The hop and the beacon on an own domain; mail from it | `app/(auth)/hop/**` (the way back), `app/api/beacon/route.ts`, `lib/integrations/mail.ts`, `app/(app)/settings/site-actions.ts`, `worker/jobs/sites.ts` | §15's cases; a code arrives from the customer's domain on staging | `M25(auth): sign-in and mail on the workspace's own domain` |
-| T6 | Adapters | `lib/integrations/domains.ts`, `lib/integrations/dns.ts`, `lib/integrations/storage.ts`, `lib/env.ts`, `.env.example`, `tests/setup.ts`, `scripts/s3-setup.ts`, 02 §14, 03 §8.2 | adapters unit-tested with `fetch` and `node:dns` mocked | `M25(integrations): custom hostnames, DNS checks and the public bucket` |
-| T7 | Jobs | `worker/jobs/sites.ts`, `worker/render-site.tsx`, `worker/index.ts`, `lib/queue.ts`, M21's listing and review actions (`queueSitePublish`), M19/M20's suspend and module actions (`expireSiteHosts`, `unpublishSite`) | integration tests of the jobs pass | `M25(worker): check domains and publish sites` |
-| T8 | Settings section, console and actions | `app/(app)/settings/site-actions.ts` and M20's settings page, `app/(platform)/platform/**` (section and filter), M21's platform settings | J1–J4 work in the browser | `M25(settings): own domain, mail and the add-on` |
-| T9 | Templates and editor | `lib/sites/page.tsx`, `lib/sites/templates/*.tsx`, `components/site-editor.tsx`, `app/(site-editor)/**`, 03 §6.4 | J5 works; three templates pass the visual check at 375 and 1280 px | `M25(editor): three templates, a live preview and Publish site` |
-| T10 | Search engines | `app/robots.ts`, `app/sitemap.ts`, M21's `generateMetadata` | §15's SEO checks pass | `M25(seo): robots, sitemap, canonical and share previews` |
-| T11 | Worker | `edge/sites-worker.ts`, `edge/sites-worker.test.ts`, `edge/package.json`, `edge/wrangler.jsonc`, 02 §3, 03 §1.2 | unit tests pass; deployed to staging | `M25(edge): serve published pages from R2` |
-| T12 | Tests and docs | `tests/integration/sites.test.ts`, `tests/integration/isolation.test.ts`, `tests/e2e/sites.spec.ts`, `tests/e2e/ux.spec.ts`, `playwright.config.ts`, `docs/PROGRESS.md` | §15 green; PROGRESS entry with outputs | `M25(tests): addresses, hop, publishing and their screens` |
+| T1 | The documents: D40, this file read against today's code, the architecture's lines on sites | `docs/01-PRODUCT.md`, this file, `docs/02-ARCHITECTURE.md` §1, §2, §12.4, §17, `docs/05-CASES.md`, `docs/00-START-HERE.md` | the documents agree with each other and with the plan | `M25(docs): the add-on comes straight from our own server, in three parts` |
+| T2 | The tags of a shared link | `lib/domain/sites.ts` and its test, M21's course page, workspace page and marketplace (`generateMetadata`) | §10.8's vectors pass; §8.7's tags are on each page | `M25(share): a shared link shows its title, description and picture` |
+| T3 | `robots.txt` and `sitemap.xml` | `app/robots.ts`, `app/sitemap.ts`, `lib/data/store-public.ts` (`getSitemap`), `tests/integration/store-public.test.ts`, `tests/integration/isolation.test.ts` | §8.7's answers for each kind of host, and with selling closed | `M25(seo): robots and a sitemap for each host` |
+| T4 | The part in a browser, as a reader that runs no script | `tests/e2e/store.spec.ts`, `docs/PROGRESS.md` | §15's Part 1 green; real covers measured against the 600 KB | `M25(e2e): a shared link, read as a chat app reads it` |
 
-**T1.** First, before any code: (1) on Cloudflare's current docs and a staging zone, confirm the SaaS prices, the `*/*` route on SaaS traffic, and **which certificate the origin must present** for a custom hostname in "Full (strict)". If an Origin CA certificate for the fallback origin is enough, use it; if not, front the origin with Cloudflare Tunnel as the fallback origin (the reference architecture describes it; Host handling to be checked) and keep the public host in `X-Forwarded-Host`. (2) Make the site zone (`SITE_DOMAIN`, §19 Q3), the proxied wildcard `*` and `customers` records, the fallback origin, the R2 custom domain for `SITES_ASSET_URL`, and a token limited to that zone. (3) Create, read and delete one custom hostname by API and record the real field values. (4) Configure the origin proxy to overwrite `X-Forwarded-Host` and refuse non-Cloudflare traffic. Record everything in 03 §8. If any of it fails, stop and report (law 8).
+**Part 2 · A workspace's own domain** (SIT-01, SIT-02, SIT-03, and SIT-06 without the mail)
 
-**T4.** `readOwnHost` is the only new server-side cached read; its row goes into 02 §6.3: `cacheLife('facts')`, tag `site-host:<host>`, expired by `removeDomain`, the domain job (`expireTags`) and `expireSiteHosts` (suspend, restore, module change); `site-urls:<workspaceId>` by the same.
+| # | Task | Files | Done when | Commit |
+|---|---|---|---|---|
+| T5 | On the server: one certificate for every address; other names let in when the app says yes | `infra/caddy.json`, `infra/bootstrap.sh`, `infra/caddy.service.d/`, `infra/README.md` | a new address opens without a certificate of its own; a name the app does not know gets none | `M25(infra): one certificate for every address, and room for own domains` |
+| T6 | Data and rules | `lib/models/site-domain.ts`, `lib/models/workspace.ts`, `lib/schemas/{sites,workspace}.ts`, `lib/domain/{sites,hosts,workspace}.ts` and tests, `lib/integrations/dns.ts`, `scripts/sync-indexes.ts`, 02 §7.2 | §10's vectors pass; the indexes are made | `M25(models): a workspace's own domain and the add-on's dates` |
+| T7 | The domain opens the workspace | `proxy.ts`, `lib/auth/{host,address}.ts`, `lib/data/sites.ts`, `lib/cache-tags.ts`, `app/api/address/known`, `app/(auth)/hop/**`, `app/api/beacon`, 02 §6.3, §8.5 | a request on an own domain finds its workspace; a cookie of the address fails there; the address leads to the domain; every link to a student follows | `M25(tenancy): a workspace opens on its own domain` |
+| T8 | Jobs: a new domain checked, each one checked nightly, a reminder before the add-on ends | `worker/jobs/sites.ts`, `lib/schemas/jobs.ts`, `lib/queue.ts`, `worker/index.ts` | §15's cases | `M25(worker): check domains, and remind before the add-on ends` |
+| T9 | Our name off its pages and e-mails; the seller's line stays | `components/lockup.tsx` and its callers, `lib/domain/email-templates.ts` | AC-M25-05 | `M25(brand): our name goes with the add-on` |
+| T10 | Mock-ups for the owner, then the screens as drawn: Settings "Own domain and site", "Get your own domain", "Add your domain", the console's add-on step and filter, the price | `app/(app)/settings/**`, `app/(platform)/platform/**`, M21's platform settings | J1 to J4 work in the browser | `M25(settings): own domain and the add-on` |
+| T11 | Tests, and one real domain on the live server | `tests/integration/sites.test.ts`, `tests/integration/isolation.test.ts`, `tests/e2e/sites.spec.ts`, `tests/e2e/ux.spec.ts`, `playwright.config.ts` | §15 green; AC-M25-07 | `M25(tests): own domains, the hop and their screens` |
 
-**T5.** Settle which mail service M26 uses before writing the adapter's three functions (§19 Q13).
+**Part 3 · The landing page** (SIT-04)
 
-**T9.** Step 1: confirm `next build` accepts `react-dom/server` in `components/site-editor.tsx` (`'use client'`) and measure the chunk; if refused, render the preview through a `publishSite`-like `previewSite` job and show its HTML, and say so in PROGRESS. Templates use semantic HTML (one `h1`, `alt` from the course title or "<name> logo").
+| # | Task | Files | Done when | Commit |
+|---|---|---|---|---|
+| T12 | Data: a draft and what is published, the page's settings, pictures | `lib/models/site.ts`, `lib/schemas/{sites,uploads}.ts`, `lib/domain/sites.ts` | §10.6's vectors pass | `M25(models): a site's draft and what is published` |
+| T13 | Server: save a draft, publish, take offline; the address shows the page | `lib/data/sites.ts`, `app/(site-editor)/site/actions.ts`, M21's workspace page and `proxy.ts` | a published site is what a visitor gets, and what it sells when there is none | `M25(sites): publish a landing page at the address` |
+| T14 | Mock-ups for the owner of the three templates (laptop, tablet, phone) and of the editor; then both as drawn | `lib/sites/templates/*.tsx`, `components/site-editor.tsx`, `app/(site-editor)/**`, 03 §6.4 | J5 works; the preview is the page | `M25(editor): three templates, a live preview and Publish site` |
+| T15 | Tests, the UX checks, the load | `tests/e2e/{sites,ux}.spec.ts`, `tests/load/store.js` | §15 green; AC-M25-18 | `M25(tests): the editor, the published page and their load` |
 
-**T10.** On a workspace host: `robots.ts` allows `/` and M21's public paths, disallows app paths, names `https://<host>/sitemap.xml`; `sitemap.ts` lists the home page and up to 1,000 listed course pages (M21's index; paged if M21 lists more). Every public page on a workspace address has `<link rel="canonical">` to the primary address. Main-site course pages of a workspace with an address: canonical per §19 Q5.
+**T5.** The change is put in place as `infra/README.md` says for `caddy.json`: checked on the server with `caddy validate`, the old file kept beside it, then a reload. Adding the DNS module replaces Caddy's program, which needs a restart of about a second: at a quiet hour, with the owner's yes. The token is the owner's to allow, and is never printed.
+
+**T7.** `readOwnHost` is the only new server-side cached read; its row goes into 02 §6.3: `cacheLife('facts')`, tag `site-host:<host>`, expired when a domain is connected, disconnected or removed, and when its workspace is suspended, restored or loses the module. `workspaceUrl` gains the connected domain, so its callers follow.
+
+**T14.** Templates use semantic HTML (one `h1`, `alt` from the course title or "<name> logo"), and are shown to the owner at 1440, 834 and 390 px before they are built.
 
 ## 15. Tests
+
+**Part 1 (T2 to T4).** Unit: §10.8's vectors. Integration (`store-public.test.ts`): `getSitemap` answers an address's pages on sale, newest first, with nothing of a draft or of another workspace, and null where nothing is sold. End to end (`store.spec.ts`), read with a chat app's user agent and no script: a page that sells has its canonical address, `og:title`, `og:description` and `og:image` in the `<head>`, and the picture's address leads to a picture; `/robots.txt` on the main site, on an address that sells, on one that does not and on a host nobody has; `/sitemap.xml` on an address names its pages on sale.
 
 **Unit** (`lib/domain/sites.test.ts`, `edge/sites-worker.test.ts`, adapters): every vector of §10; the Worker serves a stored page, answers 304 when `If-None-Match` matches, passes `/`-with-no-page and `/home` to `fetch`, never serves `POST /`; `domains.ts` maps each listed status; `dns.ts` turns `ENODATA` into an empty answer.
 
@@ -608,7 +666,7 @@ A year is under Rs 160 even with an own domain. Fixed for the platform: Workers 
 - **AC-M25-14** Publishing with defaults (zero typed entries) writes `h/<host>/index.html` for each active address; its HTML contains no `<script>` and its response carries the CSP of §11 (Worker unit test and staging `curl -sI`).
 - **AC-M25-15** A price change through M21's listing action is on the published page within 60 seconds on staging; checkout charges the new price.
 - **AC-M25-16** Turning the site offline, removing the domain, turning the module off and suspending the workspace each remove the published page(s) within 60 seconds.
-- **AC-M25-17** Every public page on a workspace address has a title, a description, a canonical link to the primary address and `og:title`, `og:description`, `og:image`; `robots.txt` and `sitemap.xml` answer on it (`curl`).
+- **AC-M25-17** Every public page has a title, a description, a canonical link to its own address and `og:title`, `og:description` and, where it has a cover or a logo, `og:image`, in the `<head>` a reader without script gets; `robots.txt` and `sitemap.xml` answer on every host as §8.7 says.
 - **AC-M25-18** The k6 variant with workspace hosts passes 300 requests a second at p95 < 800 ms.
 - **AC-M25-19** `npm run check:bundle` fails if `CF_API_TOKEN`'s value appears in `.next/static`.
 - **AC-M25-20** **UX rules on M25's screens:** `tests/e2e/ux.spec.ts` passes for the Settings section, the modals "Get your own domain", "Add your domain", "Own domain add-on", and the site editor, at 1366×768 and 360×800: no standing field outside the editor (UX-01), no modal that scrolls (UX-05), the main button on the first screen (UX-21), Esc and focus return (UX-08), targets ≥ 24×24 on the phone (UX-30); no pill or chip is a control anywhere in them (UX-16).
@@ -651,15 +709,15 @@ A year is under Rs 160 even with an own domain. Fixed for the platform: Workers 
 | # | Question | For | Recommendation | Blocks until answered |
 |---|---|---|---|---|
 | Q1 | The add-on's price (own domain, site, our name removed, mail from their domain) | @owner | One price for all, shown before GST: **Rs 2,999 a year + 18 % GST (Rs 3,538.82)**. Competitors charge ₹20,000–24,999 a year (`creator-and-coaching-market.md` §2); our cost is under Rs 160 a year (§12) | Only the price line of J1 (it says "Ask us for the price" meanwhile) |
-| Q2 | How a workspace pays for it at first | @owner | The superadmin turns the module on after payment by bank transfer or a payment link, the platform's accounts issue the GST invoice (18 %, the platform's own service; the buyer's GSTIN on a B2B invoice); automatic yearly billing through the payment adapter later | Nothing in the build |
-| Q3 | Which domain holds the sub-addresses | @owner | A **second domain the platform owns**, not the main one (for example the `.in` beside a `.com`): a bad site on a sub-address then cannot hurt the main domain's reputation or cookies; the main domain itself is still open (the knockout covered only "aksharkul") | T1 and the `SITE_DOMAIN` value |
-| Q4 | Cloudflare for SaaS or Caddy on our servers | @owner | Cloudflare for SaaS (§12) | T1, T6, T11 |
-| Q5 | The canonical address of a course of a workspace that has an address: its own address or the main site's marketplace page | @owner | Its own address (the customer paid for it; one canonical avoids splitting search results) | T10's main-site part |
+| Q2 | How a workspace pays for it at first | @owner | **Settled 31 Dec 2026 with the plan, as recommended.** The superadmin turns the module on after payment by bank transfer or a payment link, the platform's accounts issue the GST invoice (18 %, the platform's own service; the buyer's GSTIN on a B2B invoice); automatic yearly billing through the payment adapter later | Nothing in the build |
+| Q3 | Which domain holds the sub-addresses | @owner | **Settled by what is live:** the addresses are under the main domain since 18 Dec 2026, and its cookies are `__Host-` ones. December's recommendation was: A **second domain the platform owns**, not the main one (for example the `.in` beside a `.com`): a bad site on a sub-address then cannot hurt the main domain's reputation or cookies; the main domain itself is still open (the knockout covered only "aksharkul") | T1 and the `SITE_DOMAIN` value |
+| Q4 | Cloudflare for SaaS or Caddy on our servers | @owner | **Settled 31 Dec 2026 (D40): Caddy on our own server,** as every page since D32 | — |
+| Q5 | The canonical address of a course of a workspace that has an address: its own address or the main site's marketplace page | @owner | **Settled 31 Dec 2026 with the plan:** its own address (one canonical avoids splitting search results). The marketplace's cards lead there already | — |
 | Q6 | Where a learner types their password for a workspace with its own domain | @owner | Settled 17 Dec 2026 (D19): students have none; passwords are typed on the main site only | Nothing (the build follows the recommendation; changing it later moves `/login` handling in the proxy) |
-| Q7 | One landing page or several pages per site | @owner | One page with sections at launch | Nothing |
+| Q7 | One landing page or several pages per site | @owner | **Settled 31 Dec 2026 with the plan:** one page with sections | — |
 | Q8 | Should e-mails about a workspace's courses link to its own address | @owner | Settled 17 Dec 2026: yes, from M19 | — |
-| Q9 | What happens when the add-on lapses | @owner | E-mails 14 days and 1 day before; the superadmin turns the module off; the slug and domain are kept (not served) until the superadmin removes them | Nothing |
+| Q9 | What happens when the add-on lapses | @owner | **Settled 31 Dec 2026 with the plan, as recommended.** E-mails 14 days and 1 day before; the superadmin turns the module off; the slug and domain are kept (not served) until the superadmin removes them | Nothing |
 | Q10 | Documents owned by others: 01 §7.2 (`site.manage`), 02 §3 (`edge/`, `lib/sites/`), §4.2 (layer row), §6.3 (`readOwnHost`), §7.2 (`sitedomains`), §7.4 (host resolution), 03 §1.2 (`wrangler`), §4.4 (`site-picture`), §5.3, §5.5, §8.2 | @dev | Changed in the tasks that need them (T2, T4, T6, T11), as the contracts rule requires | Each task's commit |
 | Q11 | From M21: the public pages, the checkout and the marketplace's marker work on an address | @dev | Settled in M21: they do; here an own domain is one more address, and payment opens on `/pay/[ref]` | — |
 | Q12 | Should the site domain go on the Public Suffix List, so each sub-address is its own site to browsers | @dev | Not now: `__Host-` cookies and no customer script already cover it; revisit if customer code is ever allowed (its listing rules were not checked) | Nothing |
-| Q13 | Which mail service carries mail from customers' domains, and is the identity call available to us there | @dev | The one M26 chooses for the platform (Amazon SES is the model's); T1 checks it | T5's mail part |
+| Q13 | Which mail service carries mail from customers' domains, and is the identity call available to us there | @dev | The one M26 chooses for the platform (Amazon SES is the model's). Mail from a workspace's domain waits for it (D40) | the mail of SIT-06 |
