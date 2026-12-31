@@ -12,7 +12,7 @@ import { Field, FieldErrors } from '@/components/action-form';
 import { BarChart } from '@/components/bar-chart';
 import { BloomChip } from '@/components/bloom-chip';
 import { CoPoEditor } from '@/components/co-po-editor';
-import { CoPoMatrix, type OutcomeColumn } from '@/components/co-po-matrix';
+import { CoPoMatrix } from '@/components/co-po-matrix';
 import { EmptyState } from '@/components/data-table';
 import { FormDialog } from '@/components/form-dialog';
 import { PageIcon } from '@/components/page-icon';
@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import type { EditableCourse } from '@/lib/data/courses';
 import { mappingCoverage, type OutcomeCoverage } from '@/lib/domain/catalog';
+import type { OutcomeColumn } from '@/lib/domain/outcomes';
 import { keptBy } from '@/lib/format';
 import { BLOOM_LEVELS, CATALOG_LIMITS } from '@/lib/schemas/structure';
 
@@ -33,7 +34,7 @@ const list = new Intl.ListFormat('en-IN', { type: 'conjunction' });
 // how strongly each PO and PSO is supported, and the CO × PO/PSO grid. The coordinator and admins edit in place;
 // everyone else reads. Edit dialogs open from the URL (`new=co`, `new=co-<id>`, `new=mapping`) on `base`, the page's own
 // address.
-// `offeringId` (the Outcomes tab) has the AI's mapping suggestion use that class's programme titles (M09 decision 2).
+// `offeringId` (the Outcomes tab) has the AI's mapping suggestion use the words of that class's programme (M09 decision 2).
 export function CourseOutcomes({
   course,
   outcomes,
@@ -127,7 +128,7 @@ export function CourseOutcomes({
           icon={<PageIcon name="mapping" className="size-8" />}
           title="CO–PO–PSO mapping"
           description={[
-            'How strongly each outcome supports PO1–PO12 and PSO1–PSO3: 1 slight, 2 moderate, 3 strong.',
+            'How strongly each outcome supports those of the programme: 1 slight, 2 moderate, 3 strong.',
             canEdit ? '' : keptBy(course.coordinator),
           ]
             .join(' ')

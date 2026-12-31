@@ -1,6 +1,7 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
-import { BLOOM_LEVELS, CATALOG_LIMITS, OUTCOME_CODES, SESSION_KINDS } from '@/lib/schemas/structure';
+import { OUTCOME_CODE } from '@/lib/schemas/outcomes';
+import { BLOOM_LEVELS, CATALOG_LIMITS, SESSION_KINDS } from '@/lib/schemas/structure';
 
 const creditPart = { type: Number, required: true, min: 0, max: 30 };
 // T-P-Pj: theory, practice and project credits. Offerings keep a copy made when they are created.
@@ -18,7 +19,7 @@ const coSchema = new Schema({
 const coMapSchema = new Schema(
   {
     coId: { type: Schema.Types.ObjectId, required: true },
-    outcome: { type: String, enum: OUTCOME_CODES, required: true },
+    outcome: { type: String, match: OUTCOME_CODE, required: true },
     level: { type: Number, enum: [1, 2, 3], required: true },
   },
   { _id: false },

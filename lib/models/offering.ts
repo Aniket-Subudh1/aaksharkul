@@ -68,10 +68,9 @@ const offeringSchema = new Schema(
     facultyIds: { type: [Schema.Types.ObjectId], required: true },
     // M14 (ROL-04): teaching assistants, at most MAX_ASSISTANTS faculty accounts (SetOfferingAssistants).
     assistantIds: { type: [Schema.Types.ObjectId], default: [] },
-    // Copies made when the offering is created: the course's T-P-Pj and the evaluation policy (null for a
-    // non-credit course). Later edits to either leave this offering's marks alone.
+    // Copies, so that a later change to the course or the policy leaves this offering's marks alone: the course's
+    // T-P-Pj when the class was made, and the rules it is marked by (null without credits, or until a policy counts).
     credits: { type: creditsSchema, required: true },
-    evaluation: { type: Schema.Types.Mixed, default: null },
     policy: { type: policySchema, default: null },
     projectMode: { type: String, enum: PROJECT_MODES, default: null },
     modules: { type: [moduleSchema], default: [] },

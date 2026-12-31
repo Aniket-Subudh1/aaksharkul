@@ -23,7 +23,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { can } from '@/lib/auth/access';
-import { requireModule } from '@/lib/auth/modules';
+import { hasModule, requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import {
   getSetupDone,
@@ -403,11 +403,15 @@ const STATUS = [
 
 // The windows of the steps after the first, for as long as the checklist opens them.
 async function StepWindows({ state }: { state: SetupState }) {
-  const [departments, plans] = await Promise.all([listDepartmentsForSelect(), listProgramPlans()]);
+  const [departments, plans, outcomes] = await Promise.all([
+    listDepartmentsForSelect(),
+    listProgramPlans(),
+    hasModule('outcomes'),
+  ]);
   const today = istDayKey(new Date());
   return (
     <>
-      <AddProgrammes departments={departments} />
+      <AddProgrammes departments={departments} outcomes={outcomes} />
       <AddBatches plans={plans} today={today} />
       <AddTerms today={today} lastTerm={state.lastTerm} />
       <AddCourses plans={plans} />

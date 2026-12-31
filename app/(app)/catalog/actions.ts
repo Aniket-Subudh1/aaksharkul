@@ -8,6 +8,7 @@ import { action } from '@/lib/action';
 import { writeAudit, type AuditEntry } from '@/lib/audit';
 import { can, requireCourseEditor } from '@/lib/auth/access';
 import type { Viewer } from '@/lib/auth/session';
+import { columnsOf } from '@/lib/data/courses';
 import { canTeach } from '@/lib/data/members';
 import { db, isDuplicateKey } from '@/lib/db';
 import { coNumber, courseMode, nextCoCode, normalizeCode, parseSessionLines } from '@/lib/domain/catalog';
@@ -18,7 +19,6 @@ import { Assessment } from '@/lib/models/assessment';
 import { Course } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Offering } from '@/lib/models/offering';
-import { Program } from '@/lib/models/program';
 import { aiConfigured, suggestCoMap as askCoMap } from '@/lib/integrations/ai';
 import { deleteObjects } from '@/lib/integrations/storage';
 import { queueAttainment } from '@/lib/queue';
@@ -30,7 +30,6 @@ import {
   CoRef,
   CourseModuleRef,
   CourseRef,
-  OUTCOME_CODES,
   ReorderCourseModules,
   SaveBooks,
   SaveCoMap,
@@ -224,45 +223,30 @@ export const deleteCo = action(
   },
 );
 
-// M09 (CPP-07, decision 2): levels for the course's map, suggested from its outcomes and the programme outcomes that
-// have a title — the offering's programme's on its Outcomes tab, else, for each code, the first title among the
-// programmes listing the course (by programme code). Nothing is stored: the editor shows the cells as unsaved changes.
+// M09 (CPP-07, decision 2): levels for the course's map, suggested from its outcomes and those of the programmes that teach
+// it (`columnsOf`) that say what they mean. Nothing is stored: the editor shows the cells as unsaved changes.
 export const suggestCoMap = action(
   { input: SuggestCoMap, can: 'member', module: ['structure', 'outcomes', 'ai'] },
   async ({ courseId, offeringId }, viewer) => {
-    const course = await loadCourse(viewer, courseId, ['credits', 'cos']);
+    const course = await loadCourse(viewer, courseId, ['credits', 'cos', 'coMap']);
     requireCredit(course.credits);
     if (!aiConfigured()) throw new AppError('CONFLICT', 'AI suggestions are not set up.');
     if (course.cos.length === 0) throw new AppError('CONFLICT', 'Add the course’s outcomes first.');
-    let programIds: Types.ObjectId[];
-    if (offeringId) {
-      const offering = await Offering.findOne({ _id: offeringId, courseId }, { programId: 1 }).lean();
-      if (!offering) throw new AppError('NOT_FOUND', 'Class not found.');
-      programIds = offering.programId ? [offering.programId] : [];
-    } else {
-      programIds = await CurriculumEntry.distinct('programId', { courseId });
-    }
-    const programs = await Program.find({ _id: { $in: programIds } }, { code: 1, outcomeTitles: 1 })
-      .sort({ code: 1 })
-      .limit(50)
-      .lean();
-    const titleOf = (code: string) =>
-      programs
-        .flatMap((p) => p.outcomeTitles.filter((t) => t.code === code && t.title.trim()))
-        .at(0)
-        ?.title.trim();
-    const outcomes = OUTCOME_CODES.flatMap((code) => {
-      const title = titleOf(code);
-      return title ? [{ code, title }] : [];
-    });
-    const untitled = OUTCOME_CODES.filter((code) => !titleOf(code));
-    if (outcomes.length === 0) {
-      throw new AppError('CONFLICT', 'The programme outcomes have no titles yet, so there is nothing to map to.');
+    const offering = offeringId ? await Offering.findOne({ _id: offeringId, courseId }, { programId: 1 }).lean() : null;
+    if (offeringId && !offering) throw new AppError('NOT_FOUND', 'Class not found.');
+    const columns = await columnsOf(course, offering?.programId);
+    // An outcome of the first build may have its code for a name, and nothing more.
+    const said = columns.filter(({ code, name, statement }) => statement || (name && name !== code));
+    if (said.length === 0) {
+      throw new AppError('CONFLICT', 'The programme’s outcomes are not written yet, so there is nothing to map to.');
     }
     await limit('ai', viewer.id, 30, 60 * 60_000);
     const cells = await askCoMap({
       cos: course.cos.map((co) => ({ code: co.code, statement: co.statement })),
-      outcomes,
+      outcomes: said.map(({ code, name, statement }) => ({
+        code,
+        title: [name, statement].filter(Boolean).join(': '),
+      })),
     });
     if (!cells) return null;
     const idOf = new Map(course.cos.map((co) => [co.code, String(co._id)]));
@@ -271,11 +255,7 @@ export const suggestCoMap = action(
         const coId = idOf.get(cell.co);
         return coId ? [{ coId, outcome: cell.outcome, level: cell.level, rationale: cell.rationale }] : [];
       }),
-      untitled,
-      // Where the untitled codes get their titles (M09 decision 2): the programmes' pages, open to `structure.manage`.
-      titlesAt: viewer.permissions.has('structure.manage')
-        ? programs.map((p) => ({ id: String(p._id), code: p.code }))
-        : [],
+      unsaid: columns.filter((column) => !said.includes(column)).map(({ code }) => code),
     };
   },
 );

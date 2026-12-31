@@ -1,7 +1,7 @@
 import 'server-only';
 import { cacheLife, cacheTag } from 'next/cache';
 import { notFound, redirect } from 'next/navigation';
-import { isValidObjectId } from 'mongoose';
+import { isValidObjectId, type Types } from 'mongoose';
 import { can, canEditCourse, offeringAccess, offeringFacts } from '@/lib/auth/access';
 import { requireModule } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
@@ -17,17 +17,17 @@ import {
   type ReadinessKey,
   type SessionKind,
 } from '@/lib/domain/catalog';
+import { outcomeColumns, type OutcomeColumn } from '@/lib/domain/outcomes';
 import { Course, type CourseDoc } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
 import { User } from '@/lib/models/user';
 import { pageSize } from '@/lib/schemas/common';
-import { OUTCOME_CODES } from '@/lib/schemas/structure';
+import { NBA_ENGINEERING_POS } from '@/lib/schemas/outcomes';
 import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
 import { cacheTags } from '@/lib/cache-tags';
 
-type OutcomeCode = (typeof OUTCOME_CODES)[number];
 type Status = 'draft' | 'active' | 'archived';
 // The catalogue is for whoever creates, runs or oversees courses; a student sees a course through their offering's
 // Overview.
@@ -226,6 +226,34 @@ const readiness = (course: CourseDoc) =>
     sessions: course.sessionPlan.length,
   });
 
+// The columns of a course's map (UNI-03): the outcomes of the programmes that teach it, in the words of `own`, a class's
+// programme, where it has them. A course of no programme yet is mapped to the NBA's eleven.
+export async function columnsOf(
+  course: { _id: Types.ObjectId; coMap: readonly { outcome: string }[] },
+  own?: Types.ObjectId | null,
+): Promise<OutcomeColumn[]> {
+  const programIds = await CurriculumEntry.distinct('programId', { courseId: course._id });
+  if (own) programIds.push(own);
+  const theirs = await Program.aggregate<OutcomeColumn>([
+    { $match: { _id: { $in: programIds } } },
+    { $sort: { code: 1 } },
+    { $unwind: '$outcomes' },
+    {
+      $group: {
+        _id: { code: '$outcomes.code', own: { $eq: ['$_id', own ?? null] } },
+        name: { $first: '$outcomes.name' },
+        statement: { $first: '$outcomes.statement' },
+      },
+    },
+    { $sort: { '_id.own': -1 } },
+    { $project: { _id: 0, code: '$_id.code', name: 1, statement: 1 } },
+  ]);
+  return outcomeColumns(
+    programIds.length > 0 ? theirs : NBA_ENGINEERING_POS,
+    course.coMap.map((cell) => cell.outcome),
+  );
+}
+
 // A course as `CourseOutcomes` and `CourseSyllabus` show it: its content and whether the viewer may change it, and
 // whether the AI can suggest its mapping (M09, CPP-07).
 export type EditableCourse = CourseDetail & { canEdit: boolean; aiReady: boolean };
@@ -233,6 +261,8 @@ export type EditableCourse = CourseDetail & { canEdit: boolean; aiReady: boolean
 export type CatalogCourse = CourseDetail & {
   canEdit: boolean;
   aiReady: boolean;
+  // The columns of its map.
+  outcomes: OutcomeColumn[];
   // Choosing the coordinator: whoever runs every course.
   canAssign: boolean;
   // The programme pages are open to `structure.manage`.
@@ -250,9 +280,10 @@ export async function getCatalogCourse(id: string): Promise<CatalogCourse> {
   await db();
   const course = await Course.findById(id).lean();
   if (!course) notFound();
-  const [detail, canEdit, offered, entries] = await Promise.all([
+  const [detail, canEdit, outcomes, offered, entries] = await Promise.all([
     detailOf(course),
     canEditCourse(viewer, id),
+    columnsOf(course),
     Offering.exists({ courseId: id }),
     CurriculumEntry.find({ courseId: id }, { programId: 1, basket: 1 }).limit(50).lean(),
   ]);
@@ -262,6 +293,7 @@ export async function getCatalogCourse(id: string): Promise<CatalogCourse> {
     ...detail,
     canEdit,
     aiReady: aiConfigured(),
+    outcomes,
     canAssign: can(viewer, 'courses.manage', {}),
     linksProgrammes: viewer.permissions.has('structure.manage'),
     offered: Boolean(offered),
@@ -278,8 +310,6 @@ export async function getCatalogCourse(id: string): Promise<CatalogCourse> {
 }
 
 export type OfferingCourse = CourseDetail & {
-  // PO1–PO12 and PSO1–PSO3 with the offering programme's titles ('' where it has none).
-  outcomes: { code: OutcomeCode; title: string }[];
   canEdit: boolean;
   aiReady: boolean;
   readiness: { key: ReadinessKey; done: boolean }[];
@@ -290,19 +320,24 @@ export async function getOfferingCourse(offeringId: string): Promise<OfferingCou
   const viewer = await requireViewer('member');
   await offeringAccess(viewer, offeringId);
   const offering = await offeringFacts(offeringId);
-  if (!offering) notFound();
-  const [course, program] = await Promise.all([
-    Course.findById(offering.courseId).lean(),
-    Program.findById(offering.programId, { outcomeTitles: 1 }).lean(),
-  ]);
+  const course = offering && (await Course.findById(offering.courseId).lean());
   if (!course) notFound();
-  const titles = new Map(program?.outcomeTitles.map((o) => [o.code, o.title]));
   const [detail, canEdit] = await Promise.all([detailOf(course), canEditCourse(viewer, String(course._id))]);
   return {
     ...detail,
-    outcomes: OUTCOME_CODES.map((code) => ({ code, title: titles.get(code) ?? '' })),
     canEdit,
     aiReady: aiConfigured(),
     readiness: readiness(course),
   };
+}
+
+// The columns of its map, for the same people.
+export async function getOutcomeColumns(offeringId: string): Promise<OutcomeColumn[]> {
+  const viewer = await requireViewer('member');
+  await requireModule('outcomes');
+  await offeringAccess(viewer, offeringId);
+  const offering = await offeringFacts(offeringId);
+  const course = offering && (await Course.findById(offering.courseId, { coMap: 1 }).lean());
+  if (!course) notFound();
+  return columnsOf(course, offering.programId);
 }

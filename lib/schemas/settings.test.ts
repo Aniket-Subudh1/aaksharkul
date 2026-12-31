@@ -91,7 +91,9 @@ describe('attainment (M09)', () => {
       cieWeight: 0.5,
       seeWeight: 0.5,
       defaultTargetLevel: 2,
+      directPct: 80,
     });
+    expect(attainment.parse({ directPct: '0' }).directPct).toBe(0);
     expect(attainment.parse({ cieWeight: '0.4', seeWeight: '0.6', defaultTargetLevel: '2.5' })).toMatchObject({
       cieWeight: 0.4,
       seeWeight: 0.6,
@@ -105,6 +107,9 @@ describe('attainment (M09)', () => {
     [{ cieWeight: 0.6, seeWeight: 0.5 }, 'The weights add up to 1.1; they must add up to 1.'],
     [{ cieWeight: 0.33 }, 'Use steps of 0.05.'],
     [{ defaultTargetLevel: 3.5 }, 'Use a level from 0 to 3.'],
+    [{ directPct: 82 }, 'Use steps of 5 %.'],
+    [{ directPct: 105 }, 'Use 0 to 100 %.'],
+    [{ directPct: -5 }, 'Use 0 to 100 %.'],
   ])('refuses %j', (value, message) => {
     expect(errors(value)).toContain(message);
   });

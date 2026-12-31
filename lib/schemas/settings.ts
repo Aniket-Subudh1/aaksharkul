@@ -223,6 +223,13 @@ export const SETTINGS = {
           .max(3, 'Use a level from 0 to 3.')
           .multipleOf(0.1, 'Use steps of 0.1.')
           .default(2),
+        // UNI-04: a programme outcome by the marks (direct); the rest is what the students say in their survey (indirect).
+        directPct: z.coerce
+          .number({ error: 'Enter a percentage.' })
+          .min(0, 'Use 0 to 100 %.')
+          .max(100, 'Use 0 to 100 %.')
+          .multipleOf(5, 'Use steps of 5 %.')
+          .default(80),
       })
       .superRefine((a, ctx) => {
         const fail = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
@@ -247,6 +254,8 @@ export const SETTINGS = {
       cieWeight: 'How much the internal (continuous) assessments count in an outcome’s value.',
       seeWeight: 'How much the end-semester exam counts; the two weights add up to 1.',
       defaultTargetLevel: 'The value every course outcome is meant to reach; a course outcome at or above it is met.',
+      directPct:
+        'The rest is what students say in the survey at the end of a course. Without answers, marks count alone.',
     },
   },
   engagement: {

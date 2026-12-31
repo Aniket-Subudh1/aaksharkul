@@ -9,7 +9,6 @@ import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { addEngagement, snapshotEngagement } from '@/lib/data/engagement';
 import { recomputeInternalMarks } from '@/lib/data/internal-marks';
 import { db } from '@/lib/db';
-import { DEFAULT_OUTCOME_TITLES } from '@/lib/domain/catalog';
 import { intakeName } from '@/lib/domain/setup';
 import { accessFrom } from '@/lib/domain/store';
 import { Assessment } from '@/lib/models/assessment';
@@ -48,6 +47,7 @@ import { Password } from '@/lib/schemas/auth';
 import { BRAND } from '@/lib/schemas/common';
 import { FIRST_RULES, type MarkingPart, type MarkingRules, type PartSource } from '@/lib/schemas/marking';
 import { KIND_MODULES } from '@/lib/schemas/modules';
+import { NBA_ENGINEERING_POS } from '@/lib/schemas/outcomes';
 import { PRESETS, type PresetKey } from '@/lib/schemas/permissions';
 import { withWorkspace } from '@/lib/tenancy';
 import { computeQueue, mailQueue, nearRedis, redis } from '@/lib/queue';
@@ -226,22 +226,13 @@ await withWorkspace(String(workspace._id), async () => {
     { $set: { schoolId: engineering._id } },
   );
 
-  // NBA's twelve programme outcomes for B.Tech, and CPP-02's PSO titles.
-  const BTECH_POS = [
-    'Engineering knowledge',
-    'Problem analysis',
-    'Design/development of solutions',
-    'Conduct investigations of complex problems',
-    'Modern tool usage',
-    'The engineer and society',
-    'Environment and sustainability',
-    'Ethics',
-    'Individual and team work',
-    'Communication',
-    'Project management and finance',
-    'Life-long learning',
-  ].map((title, i) => ({ code: `PO${i + 1}`, title }));
-  const psos = DEFAULT_OUTCOME_TITLES.map((o) => ({ ...o }));
+  // Of its own beside the NBA's eleven for engineering.
+  const psos = ['Higher education', 'Entrepreneurship', 'Placement'].map((name, i) => ({
+    code: `PSO${i + 1}`,
+    kind: 'pso' as const,
+    name,
+    statement: `Prepare for ${name.toLowerCase()} after the programme.`,
+  }));
 
   const [btech, msc] = await Promise.all([
     upsert(
@@ -252,7 +243,7 @@ await withWorkspace(String(workspace._id), async () => {
         name: 'B.Tech Computer Science and Engineering',
         departmentId: department._id,
         durationSemesters: 8,
-        outcomeTitles: [...BTECH_POS, ...psos],
+        outcomes: [...NBA_ENGINEERING_POS, ...psos],
         // Basket names only; their scope and minimum credits are left unset.
         baskets: ['Basket I', 'Basket II', 'Basket IV'].map((name) => ({ name })),
       },
@@ -265,7 +256,7 @@ await withWorkspace(String(workspace._id), async () => {
         name: 'M.Sc Mathematics',
         departmentId: mathematics._id,
         durationSemesters: 4,
-        outcomeTitles: psos,
+        outcomes: psos,
         baskets: [{ name: 'Basket I' }],
       },
     ),

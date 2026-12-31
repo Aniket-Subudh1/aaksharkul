@@ -107,6 +107,14 @@ export async function makeCourse(over: AnyKeys<CourseDoc> = {}) {
   });
 }
 
+// An outcome of a programme, as it is kept.
+export const outcome = (code: string, name: string, statement = '') => ({
+  code,
+  kind: code.startsWith('PSO') ? ('pso' as const) : ('po' as const),
+  name,
+  statement,
+});
+
 export async function makeProgram(over: AnyKeys<ProgramDoc> = {}) {
   const i = next();
   return Program.create({

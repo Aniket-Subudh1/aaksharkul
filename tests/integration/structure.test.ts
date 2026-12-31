@@ -8,7 +8,6 @@ import {
   saveDepartment,
   saveProgram,
   saveProgrammeCourse,
-  saveProgramOutcomes,
   saveSchool,
   saveTerm,
 } from '@/app/(app)/structure/actions';
@@ -83,7 +82,7 @@ describe('who may change the structure', () => {
   it('needs a session and the admin role', async () => {
     const department = await makeDepartment('X');
     const fields = form({ id: String(department._id), code: 'X', name: 'Changed', status: 'active' });
-    const changes = [saveSchool, saveDepartment, saveProgram, saveProgramOutcomes, saveIntake, saveTerm];
+    const changes = [saveSchool, saveDepartment, saveProgram, saveIntake, saveTerm];
     const teaches = [saveBasket, removeBasket, saveProgrammeCourse, addProgrammeCourse, removeProgrammeCourse];
     const all = [...changes, ...teaches];
     switchBrowser(new Map());
@@ -305,23 +304,6 @@ describe('saveProgram', () => {
     expect(await last('6')).toEqual(SAVED);
     expect(await Program.findById(program._id).lean()).toMatchObject({ name: 'Shorter', durationSemesters: 6 });
     expect((await Intake.findById(intake._id).lean())?.name).toBe('LAST-P 2025–28');
-  });
-});
-
-describe('saveProgramOutcomes', () => {
-  it('titles the fixed codes and audits the change', async () => {
-    await asAdmin();
-    const program = await makeProgram();
-    expect(
-      await saveProgramOutcomes(
-        form({ programId: String(program._id), title_PO1: 'Engineering knowledge', title_PSO1: 'Higher education' }),
-      ),
-    ).toMatchObject({ ok: true });
-    expect((await Program.findById(program._id).lean())?.outcomeTitles).toEqual([
-      { code: 'PO1', title: 'Engineering knowledge' },
-      { code: 'PSO1', title: 'Higher education' },
-    ]);
-    expect(await AuditLog.countDocuments({ action: 'programme.outcomes_changed', entityId: program._id })).toBe(1);
   });
 });
 

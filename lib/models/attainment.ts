@@ -1,6 +1,6 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
-import { OUTCOME_CODES } from '@/lib/schemas/structure';
+import { OUTCOME_CODE } from '@/lib/schemas/outcomes';
 
 // M09: a credit offering's latest attainment, written whole by `recomputeAttainment`, never edited by
 // hand. It keeps the settings and the CO–PO map it used, so its values always read against the grid they came from
@@ -23,6 +23,7 @@ const attainmentSchema = new Schema(
           cieWeight: { type: Number, required: true },
           seeWeight: { type: Number, required: true },
           defaultTargetLevel: { type: Number, required: true },
+          directPct: { type: Number, required: true, default: 80 },
         },
         { _id: false },
       ),
@@ -50,6 +51,8 @@ const attainmentSchema = new Schema(
           },
           value: { type: Number, default: null },
           met: { type: Boolean, default: null },
+          // What the class said of it in its survey, 0 to 3.
+          indirect: { type: Number, default: null },
         },
       ],
       default: [],
@@ -73,7 +76,7 @@ const attainmentSchema = new Schema(
         {
           _id: false,
           coId: { type: Schema.Types.ObjectId, required: true },
-          outcome: { type: String, enum: OUTCOME_CODES, required: true },
+          outcome: { type: String, match: OUTCOME_CODE, required: true },
           level: { type: Number, enum: [1, 2, 3], required: true },
         },
       ],
@@ -83,8 +86,10 @@ const attainmentSchema = new Schema(
       type: [
         {
           _id: false,
-          code: { type: String, enum: OUTCOME_CODES, required: true },
+          code: { type: String, match: OUTCOME_CODE, required: true },
+          // By the marks (direct), and by the class's survey (indirect).
           value: { type: Number, default: null },
+          indirect: { type: Number, default: null },
         },
       ],
       default: [],

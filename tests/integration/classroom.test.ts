@@ -29,17 +29,7 @@ import { Setting } from '@/lib/models/setting';
 import { Submission } from '@/lib/models/submission';
 import { Term } from '@/lib/models/term';
 import type { ClassState } from '@/lib/schemas/structure';
-import {
-  enroll,
-  form,
-  makeAssessment,
-  makeCourse,
-  makeOffering,
-  makeProgram,
-  makeUser,
-  newId,
-  signInAs,
-} from '../factories';
+import { enroll, form, makeAssessment, makeCourse, makeOffering, makeUser, newId, signInAs } from '../factories';
 import { switchBrowser } from '../next-request';
 
 const NOT_FOUND = 'NEXT_HTTP_ERROR_FALLBACK;404';
@@ -544,14 +534,12 @@ describe('getOfferingCourse', () => {
   it('returns the course with its mapping to anyone allowed into the classroom', async () => {
     const w = await world();
     const coId = newId();
-    const program = await makeProgram({ outcomeTitles: [{ code: 'PO1', title: 'First' }] });
     const course = await makeCourse({
       cos: [{ _id: coId, code: 'CO1', statement: 'Do things', bloomLevels: ['apply'] }],
       coMap: [{ coId, outcome: 'PO1', level: 2 }],
     });
     const offering = await makeOffering({
       courseId: course._id,
-      programId: program._id,
       status: 'active',
       departmentId: w.deptA._id,
     });
@@ -561,7 +549,6 @@ describe('getOfferingCourse', () => {
     await signInAs(student);
     expect(await getOfferingCourse(String(offering._id))).toMatchObject({
       code: course.code,
-      outcomes: expect.arrayContaining([{ code: 'PO1', title: 'First' }]),
       cells: { [`${coId}:PO1`]: 2 },
     });
     await signInAs(await makeUser({ presets: ['student'] }));

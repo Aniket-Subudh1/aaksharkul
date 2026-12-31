@@ -106,7 +106,7 @@ export async function givenMarks(
 }
 
 // All that a student's internal marks are worked out from.
-export type BehindMarks = GivenMarks &
+type BehindMarks = GivenMarks &
   Pick<InternalMarksInput, 'counted' | 'attendance'> & {
     studentId: Types.ObjectId;
     // Their percentage in every test with results, counted toward a part or not, the oldest first.
@@ -114,7 +114,7 @@ export type BehindMarks = GivenMarks &
   };
 
 // Of every active student: their counted score in each test with results, their finalized classes, and what people gave.
-export async function behindMarks(offeringId: Types.ObjectId): Promise<BehindMarks[]> {
+async function behindMarks(offeringId: Types.ObjectId): Promise<BehindMarks[]> {
   const [assessments, enrolments, given, classes] = await Promise.all([
     Assessment.find(
       { offeringId, status: 'results_published' },

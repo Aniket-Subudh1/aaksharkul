@@ -16,8 +16,9 @@ import { TabNav } from '@/components/tab-nav';
 import { Progress } from '@/components/ui/progress';
 import { requireModule } from '@/lib/auth/modules';
 import { getOfferingAttainment, type AttainmentRecord, type OfferingAttainmentView } from '@/lib/data/attainment-views';
-import { getOfferingCourse, type OfferingCourse } from '@/lib/data/courses';
+import { getOfferingCourse, getOutcomeColumns, type OfferingCourse } from '@/lib/data/courses';
 import { cn } from '@/lib/cn';
+import { outcomeColumns, type OutcomeColumn } from '@/lib/domain/outcomes';
 import { formatDateTime, formatMarks, formatPct } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Outcomes' };
@@ -43,7 +44,11 @@ async function Outcomes({
   await requireModule('outcomes');
   const { offeringId } = await params;
   const { new: open, view } = Search.parse(await searchParams);
-  const [course, attainment] = await Promise.all([getOfferingCourse(offeringId), getOfferingAttainment(offeringId)]);
+  const [course, outcomes, attainment] = await Promise.all([
+    getOfferingCourse(offeringId),
+    getOutcomeColumns(offeringId),
+    getOfferingAttainment(offeringId),
+  ]);
   if (course.mode !== 'credit') {
     return (
       <EmptyState
@@ -67,13 +72,13 @@ async function Outcomes({
     <div className="grid gap-5">
       {parts && <TabNav tabs={parts} open={parts[showing === 'attainment' ? 0 : 1]?.href} />}
       {attainment && (!parts || showing === 'attainment') && (
-        <Attainment offeringId={offeringId} course={course} view={attainment} />
+        <Attainment offeringId={offeringId} course={course} outcomes={outcomes} view={attainment} />
       )}
       {showing === 'outcomes' && (
         <div className="print:hidden">
           <CourseOutcomes
             course={course}
-            outcomes={course.outcomes}
+            outcomes={outcomes}
             base={parts ? `${path}?view=outcomes` : path}
             open={open}
             offeringId={offeringId}
@@ -93,10 +98,12 @@ const LevelChip = ({ level }: { level: number }) => (
 function Attainment({
   offeringId,
   course,
+  outcomes,
   view,
 }: {
   offeringId: string;
   course: OfferingCourse;
+  outcomes: OutcomeColumn[];
   view: OfferingAttainmentView;
 }) {
   const { record } = view;
@@ -143,20 +150,38 @@ function Attainment({
         >
           <CoPoMatrix
             cos={record.cos.map((co) => ({ id: co.coId, code: co.code, statement: co.statement }))}
-            outcomes={course.outcomes}
+            outcomes={outcomeColumns(
+              outcomes,
+              record.cells.map((cell) => cell.outcome),
+            )}
             cells={Object.fromEntries(record.cells.map((c) => [`${c.coId}:${c.outcome}`, c.level]))}
-            attainment={{
-              values: Object.fromEntries(record.outcomes.map((o) => [o.code, o.value])),
-              target: record.config.defaultTargetLevel,
-            }}
+            attainment={attainmentRows(record)}
           />
           <p className="text-muted-foreground text-xs">
-            “—”: no CO maps to it. Below {record.config.defaultTargetLevel} (the target) in amber.
+            “—”: no CO maps to it. Below {record.config.defaultTargetLevel} (the target) in amber.{' '}
+            {record.outcomes.some((o) => o.directOnly)
+              ? 'Direct only: worked out from marks, as there are no survey answers.'
+              : `Overall is ${record.config.directPct} % direct (marks) and ${100 - record.config.directPct} % indirect (the survey).`}
           </p>
         </Section>
       )}
     </>
   );
+}
+
+// One row where only the marks count; three once the class has answered its survey.
+function attainmentRows(record: AttainmentRecord) {
+  const row = (label: string, of: 'direct' | 'indirect' | 'overall') => ({
+    label,
+    values: Object.fromEntries(record.outcomes.map((o) => [o.code, o[of]])),
+  });
+  const surveyed = record.outcomes.some((o) => o.indirect !== null);
+  return {
+    rows: surveyed
+      ? [row('Direct', 'direct'), row('Indirect', 'indirect'), row('Overall', 'overall')]
+      : [row('Direct only', 'direct')],
+    target: record.config.defaultTargetLevel,
+  };
 }
 
 function Worked({ course, record }: { course: OfferingCourse; record: AttainmentRecord }) {

@@ -1,12 +1,16 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
-import { BASKET_SCOPES, OUTCOME_CODES } from '@/lib/schemas/structure';
+import { OUTCOME_CODE, OUTCOME_KINDS, OUTCOME_LIMITS } from '@/lib/schemas/outcomes';
+import { BASKET_SCOPES } from '@/lib/schemas/structure';
 
-// CPP-02 since M01b: the codes PO1–PO12 and PSO1–PSO3 are fixed; a programme only titles them.
-const outcomeTitleSchema = new Schema(
+// UNI-03: PO1, PO2, … and then PSO1, PSO2, …, each in its place (lib/domain/outcomes.ts). One moved here from the fixed codes
+// of the first build may have no statement yet.
+const outcomeSchema = new Schema(
   {
-    code: { type: String, enum: OUTCOME_CODES, required: true },
-    title: { type: String, required: true, trim: true, maxlength: 200 },
+    code: { type: String, match: OUTCOME_CODE, required: true },
+    kind: { type: String, enum: OUTCOME_KINDS, required: true },
+    name: { type: String, required: true, trim: true, maxlength: OUTCOME_LIMITS.name },
+    statement: { type: String, trim: true, maxlength: OUTCOME_LIMITS.statement, default: '' },
   },
   { _id: false },
 );
@@ -27,7 +31,7 @@ const programSchema = new Schema(
     // Null for a programme created by the course-list upload until an admin sets it (A-61); offerings need it.
     departmentId: { type: Schema.Types.ObjectId, default: null },
     durationSemesters: { type: Number, min: 1, max: 12, default: null },
-    outcomeTitles: { type: [outcomeTitleSchema], default: [] },
+    outcomes: { type: [outcomeSchema], default: [] },
     baskets: { type: [basketSchema], default: [] },
     status: { type: String, enum: ['active', 'archived'], required: true, default: 'active' },
   },

@@ -12,7 +12,6 @@ import {
   SaveCourse,
   SaveCourseModule,
   SaveProgrammeCourse,
-  SaveProgramOutcomes,
   SaveTerm,
   UpdateCo,
   UpdateOfferingFaculty,
@@ -82,7 +81,7 @@ describe('AddPrograms, AddIntakes and AddCourses', () => {
 
   it('read it from its box', () => {
     expect(AddPrograms.parse({ ...program, semesters_0: ' 8 ' }).rows).toEqual([
-      { i: 0, name: 'B.Tech. Physics', code: 'BTP', departmentId: id, semesters: 8 },
+      { i: 0, name: 'B.Tech. Physics', code: 'BTP', departmentId: id, semesters: 8, start: 'none' },
     ]);
     expect(AddIntakes.parse({ [box(2026)]: '3', [box(2025)]: ' ' }).batches).toEqual([
       { box: box(2026), programId: id, startYear: 2026, sections: 3 },
@@ -123,10 +122,10 @@ describe('AddCo and UpdateCo', () => {
 });
 
 describe('SaveCoMap', () => {
-  it('takes PO1–PO12 and PSO1–PSO3 at levels 1–3, and nothing ticked as an empty map', () => {
-    expect(SaveCoMap.safeParse({ courseId: id, 'cell[]': [`${id}:PO12:3`, `${id}:PSO3:1`] }).success).toBe(true);
+  it('takes PO1–PO15 and PSO1–PSO5 at levels 1–3, and nothing ticked as an empty map', () => {
+    expect(SaveCoMap.safeParse({ courseId: id, 'cell[]': [`${id}:PO15:3`, `${id}:PSO5:1`] }).success).toBe(true);
     expect(SaveCoMap.safeParse({ courseId: id }).success && SaveCoMap.parse({ courseId: id })['cell[]']).toEqual([]);
-    for (const bad of [`${id}:PO13:2`, `${id}:PSO4:1`, `${id}:PO1:4`, `${id}:PO1:0`, `${id}:po1:2`]) {
+    for (const bad of [`${id}:PO16:2`, `${id}:PSO6:1`, `${id}:PO1:4`, `${id}:PO1:0`, `${id}:po1:2`]) {
       expect(SaveCoMap.safeParse({ courseId: id, 'cell[]': [bad] }).success).toBe(false);
     }
   });
@@ -167,21 +166,6 @@ describe('SaveCourseModule', () => {
       title: ['Required.'],
       hours: ['Write hours as 6 or 4+0+2.'],
     });
-  });
-});
-
-describe('SaveProgramOutcomes', () => {
-  it('keeps the titled codes in code order', () => {
-    const parsed = SaveProgramOutcomes.safeParse({
-      programId: id,
-      title_PSO1: 'Higher education',
-      title_PO1: ' Engineering knowledge ',
-      title_PO2: '',
-    });
-    expect(parsed.success && parsed.data.outcomeTitles).toEqual([
-      { code: 'PO1', title: 'Engineering knowledge' },
-      { code: 'PSO1', title: 'Higher education' },
-    ]);
   });
 });
 

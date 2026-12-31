@@ -38,13 +38,19 @@ export async function requireAnyModule(keys: readonly ModuleKey[]): Promise<void
   notFound();
 }
 
-// M24: the exam section and the marking policies, which `evaluation.view` sees and `evaluation.manage` changes. The
-// permission is the one the viewer has, for asking how far theirs reaches.
+// M24: what several permissions open. The answer names the first of them the viewer has, for asking how far theirs
+// reaches; someone with none is sent home, as by `requireViewer`.
+export async function requireOneOf<P extends Permission>(
+  permissions: readonly [P, ...P[]],
+): Promise<{ viewer: Viewer; permission: P }> {
+  const held = (await requireViewer('member')).permissions;
+  const permission = permissions.find((one) => held.has(one)) ?? permissions[0];
+  return { viewer: await requireViewer(permission), permission };
+}
+
+// The exam section and the marking policies, which `evaluation.view` sees and `evaluation.manage` changes.
 export async function requireMarks(): Promise<{ viewer: Viewer; permission: Permission; canManage: boolean }> {
-  const { permissions } = await requireViewer('member');
-  const canManage = permissions.has('evaluation.manage');
-  const permission = canManage ? 'evaluation.manage' : 'evaluation.view';
-  const viewer = await requireViewer(permission);
+  const { viewer, permission } = await requireOneOf(['evaluation.manage', 'evaluation.view']);
   await requireModule('evaluation');
-  return { viewer, permission, canManage };
+  return { viewer, permission, canManage: permission === 'evaluation.manage' };
 }

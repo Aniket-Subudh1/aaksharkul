@@ -19,7 +19,6 @@ import { requireModule } from '@/lib/auth/modules';
 import { cn } from '@/lib/cn';
 import { formatMarks } from '@/lib/format';
 import { objectId } from '@/lib/schemas/common';
-import { OUTCOME_CODES } from '@/lib/schemas/structure';
 
 export const metadata: Metadata = { title: 'Attainment' };
 
@@ -107,6 +106,12 @@ const Message = ({ text }: { text: string }) => (
   <p className="text-muted-foreground rounded-md border border-dashed px-4 py-10 text-center text-sm">{text}</p>
 );
 
+const VALUES = [
+  ['Direct', 'direct'],
+  ['Indirect', 'indirect'],
+  ['Overall', 'overall'],
+] as const;
+
 function Report({ report, termChosen }: { report: ProgramAttainment; termChosen: boolean }) {
   if (report.tooMany) {
     return <Message text="This batch has more than 200 credit courses across every term. Pick a term." />;
@@ -119,8 +124,9 @@ function Report({ report, termChosen }: { report: ProgramAttainment; termChosen:
     );
   }
   const { target } = report;
-  const valued = report.outcomes.filter((o) => o.value !== null);
-  const met = valued.filter((o) => (o.value ?? 0) >= target).length;
+  const surveyed = report.outcomes.some((o) => o.indirect !== null);
+  const valued = report.outcomes.filter((o) => o.overall !== null);
+  const met = valued.filter((o) => (o.overall ?? 0) >= target).length;
   const tiles: { icon: ReactNode; label: string; value: string; tone?: string }[] = [
     { icon: <PageIcon name="courses" className="size-7" />, label: 'Courses', value: String(report.courses.length) },
     {
@@ -167,9 +173,9 @@ function Report({ report, termChosen }: { report: ProgramAttainment; termChosen:
           <thead>
             <tr className="border-b">
               <th className={cn(head, 'bg-card sticky left-0 z-10 px-3 text-left')}>Course</th>
-              {OUTCOME_CODES.map((code) => (
+              {report.outcomes.map(({ code, name }) => (
                 <th key={code} className={cn(head, code.startsWith('PSO') && 'text-teal')}>
-                  <abbr title={report.program.titles[code] || code} className="no-underline">
+                  <abbr title={name} className="no-underline">
                     {code}
                   </abbr>
                 </th>
@@ -189,16 +195,13 @@ function Report({ report, termChosen }: { report: ProgramAttainment; termChosen:
                   </span>
                 </th>
                 {course.outcomes ? (
-                  OUTCOME_CODES.map((code) => {
-                    const value = course.outcomes?.find((o) => o.code === code)?.value ?? null;
-                    return (
-                      <td key={code} className="px-2 py-2.5 text-center tabular-nums">
-                        {value === null ? none : formatMarks(value)}
-                      </td>
-                    );
-                  })
+                  course.outcomes.map(({ code, overall }) => (
+                    <td key={code} className="px-2 py-2.5 text-center tabular-nums">
+                      {overall === null ? none : formatMarks(overall)}
+                    </td>
+                  ))
                 ) : (
-                  <td colSpan={OUTCOME_CODES.length} className="text-muted-foreground px-2 py-2.5">
+                  <td colSpan={report.outcomes.length} className="text-muted-foreground px-2 py-2.5">
                     Not worked out yet ·{' '}
                     <Link
                       href={`/courses/${course.offeringId}/outcomes`}
@@ -212,19 +215,24 @@ function Report({ report, termChosen }: { report: ProgramAttainment; termChosen:
             ))}
           </tbody>
           <tfoot>
-            <tr className="border-border/70 border-b">
-              <th
-                scope="row"
-                className="bg-primary/10 text-primary sticky left-0 z-10 px-3 py-2.5 text-left font-semibold"
-              >
-                Programme
-              </th>
-              {report.outcomes.map((o) => (
-                <td key={o.code} className="bg-primary/5 px-2 py-2.5 text-center font-semibold tabular-nums">
-                  {o.value === null ? none : formatMarks(o.value)}
-                </td>
-              ))}
-            </tr>
+            {(surveyed ? VALUES : VALUES.slice(0, 1)).map(([label, of]) => (
+              <tr key={of} className="border-border/70 border-b">
+                <th
+                  scope="row"
+                  className="bg-primary/10 text-primary sticky left-0 z-10 px-3 py-2.5 text-left font-semibold"
+                >
+                  {surveyed ? label : 'Direct only'}
+                </th>
+                {report.outcomes.map((o) => {
+                  const value = o[of];
+                  return (
+                    <td key={o.code} className="bg-primary/5 px-2 py-2.5 text-center font-semibold tabular-nums">
+                      {value === null ? none : formatMarks(value)}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
             <tr>
               <th scope="row" className="bg-card sticky left-0 z-10 px-3 py-2 text-left text-xs font-medium">
                 Against the target ({target})
@@ -234,10 +242,10 @@ function Report({ report, termChosen }: { report: ProgramAttainment; termChosen:
                   key={o.code}
                   className={cn(
                     'px-2 py-2 text-center text-xs font-medium',
-                    o.value !== null && (o.value >= target ? 'text-success' : 'text-warning'),
+                    o.overall !== null && (o.overall >= target ? 'text-success' : 'text-warning'),
                   )}
                 >
-                  {o.value === null ? '' : o.value >= target ? 'Met' : 'Below'}
+                  {o.overall === null ? '' : o.overall >= target ? 'Met' : 'Below'}
                 </td>
               ))}
             </tr>
@@ -246,8 +254,18 @@ function Report({ report, termChosen }: { report: ProgramAttainment; termChosen:
       </div>
       <p className="text-muted-foreground text-xs">
         A course taught in several sections counts once, as the mean of its sections. The programme’s value is the mean
-        of the courses that map to that outcome; “—” where none does.
+        of the courses that map to that outcome; “—” where none does.{' '}
+        {surveyed
+          ? `Overall is ${report.directPct} % direct (marks) and ${100 - report.directPct} % indirect (surveys).`
+          : 'Direct only: worked out from marks, as there are no survey answers.'}
       </p>
+      {report.warnings.length > 0 && (
+        <ul className="text-warning grid gap-1 text-xs">
+          {report.warnings.map((warning) => (
+            <li key={warning}>{warning}</li>
+          ))}
+        </ul>
+      )}
     </>
   );
 }

@@ -15,7 +15,7 @@ import { Preload } from '@/components/preload';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { can } from '@/lib/auth/access';
-import { requireModule } from '@/lib/auth/modules';
+import { requireModule, viewerHas } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { listDepartmentsForSelect, listProgramPlans, listPrograms } from '@/lib/data/structure';
 import { istDayKey } from '@/lib/domain/time';
@@ -178,6 +178,7 @@ async function Programmes({ searchParams }: Pick<PageProps<'/structure/programme
       <AddProgrammes
         departments={departments}
         department={departments.some((one) => one.id === department) ? department : undefined}
+        outcomes={viewerHas(viewer, 'outcomes')}
       />
       {/* Before the first programme the page itself says what comes first, also to a link that asks for one of these. */}
       {plans.length > 0 && (

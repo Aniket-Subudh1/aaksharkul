@@ -1,15 +1,14 @@
 import type { Credits } from '@/lib/domain/catalog';
 import type { External } from '@/lib/domain/grades';
+import { byOutcomeCode } from '@/lib/domain/outcomes';
 import { breakdown } from '@/lib/domain/results';
 import { roundHalfUp } from '@/lib/domain/round';
 import { COMPONENTS } from '@/lib/schemas/exams';
 import type { SettingsValue } from '@/lib/schemas/settings';
-import { OUTCOME_CODES } from '@/lib/schemas/structure';
 
 // (M09): CO, PO and PSO attainment. Pure: the job gathers the marks and stores what these return.
 
 type Settings = SettingsValue<'attainment'>;
-export type OutcomeCode = (typeof OUTCOME_CODES)[number];
 // A question as one student met it: the outcomes it carries, what it was out of and what they scored (negative
 // marks count 0, as `breakdown` adds them).
 export type AssessedItem = { coIds: readonly string[]; maxMarks: number; marks: number };
@@ -55,6 +54,39 @@ export function missedItems(assessment: {
   ];
 }
 
+// What a class says of one course outcome in its survey, 0 to 3 each: the mean; null when nobody said anything.
+export const coIndirect = (ratings: readonly number[]): number | null =>
+  ratings.length > 0 ? roundHalfUp(ratings.reduce((sum, one) => sum + one, 0) / ratings.length, 2) : null;
+
+// What a programme outcome gets from the course outcomes linked to it: the mean of their values by the links’ levels,
+// over those that have one.
+function through(
+  cells: readonly { coId: string; outcome: string; level: number }[],
+  code: string,
+  values: ReadonlyMap<string, number | null>,
+): number | null {
+  let sum = 0;
+  let weight = 0;
+  for (const cell of cells) {
+    const value = cell.outcome === code ? values.get(cell.coId) : null;
+    if (value === null || value === undefined) continue;
+    sum += value * cell.level;
+    weight += cell.level;
+  }
+  return weight > 0 ? roundHalfUp(sum / weight, 2) : null;
+}
+
+// Marks and the survey together, by the share of the marks. Without answers the marks stand alone, and it says so.
+export function overallOf(
+  direct: number | null,
+  indirect: number | null,
+  directPct: number,
+): { overall: number | null; directOnly: boolean } {
+  if (direct === null) return { overall: null, directOnly: false };
+  if (indirect === null) return { overall: roundHalfUp(direct, 2), directOnly: true };
+  return { overall: roundHalfUp((directPct * direct + (100 - directPct) * indirect) / 100, 2), directOnly: false };
+}
+
 export type CoAttainment = {
   coId: string;
   code: string;
@@ -62,25 +94,29 @@ export type CoAttainment = {
   cie: { assessed: number; attained: number; pct: number; level: number } | null;
   value: number | null;
   met: boolean | null;
+  indirect: number | null;
 };
 export type OfferingAttainment = {
   cos: CoAttainment[];
   see: { considered: number; attained: number; pct: number; level: number; withoutMarks: number } | null;
-  outcomes: { code: OutcomeCode; value: number | null }[];
+  // By the marks, and by what the class said in its survey.
+  outcomes: { code: string; value: number | null; indirect: number | null }[];
   warnings: string[];
 };
 
-// Each CO's CIE over the students assessed on it, the course's one SEE, their weighted value, and each
-// outcome's value through the map. The map's cells name COs by id.
+// Each CO's CIE over the students assessed on it, the course's one SEE, their weighted value, and the value through the map
+// of each outcome it names. The map's cells name COs by id.
 export function computeOfferingAttainment(input: {
   cos: readonly { id: string; code: string; statement: string }[];
-  cells: readonly { coId: string; outcome: OutcomeCode; level: number }[];
+  cells: readonly { coId: string; outcome: string; level: number }[];
+  // What the class said of each CO (`coIndirect`); one that is not there has no answers.
+  indirect?: ReadonlyMap<string, number | null>;
   students: readonly { items: readonly AssessedItem[]; see: SeeResult }[];
   // False: no exam is held for the course, so nobody's marks of one are missed.
   exam?: boolean;
   settings: Settings;
 }): OfferingAttainment {
-  const { settings: s, exam = true } = input;
+  const { settings: s, exam = true, indirect = new Map<string, number | null>() } = input;
   const perStudent = input.students.map((student) =>
     breakdown(student.items.map((item) => ({ groups: item.coIds, maxMarks: item.maxMarks, marks: item.marks }))),
   );
@@ -108,6 +144,7 @@ export function computeOfferingAttainment(input: {
   }
 
   const cos = input.cos.map((co): CoAttainment => {
+    const about = { coId: co.id, code: co.code, statement: co.statement, indirect: indirect.get(co.id) ?? null };
     let assessed = 0;
     let attained = 0;
     for (const sums of perStudent) {
@@ -118,115 +155,93 @@ export function computeOfferingAttainment(input: {
     }
     if (assessed === 0) {
       warnings.push(`${co.code} was not assessed in any published assessment.`);
-      return { coId: co.id, code: co.code, statement: co.statement, cie: null, value: null, met: null };
+      return { ...about, cie: null, value: null, met: null };
     }
     const pct = (100 * attained) / assessed;
     const cieLevel = level(pct, s);
     const value = see ? roundHalfUp(s.cieWeight * cieLevel + s.seeWeight * see.level, 2) : cieLevel;
     return {
-      coId: co.id,
-      code: co.code,
-      statement: co.statement,
+      ...about,
       cie: { assessed, attained, pct: roundHalfUp(pct, 2), level: cieLevel },
       value,
       met: value >= s.defaultTargetLevel,
     };
   });
 
-  const valueOf = new Map(cos.map((co) => [co.coId, co.value]));
-  const outcomes = OUTCOME_CODES.map((code) => {
-    let sum = 0;
-    let weight = 0;
-    for (const cell of input.cells) {
-      const value = cell.outcome === code ? valueOf.get(cell.coId) : null;
-      if (value === null || value === undefined) continue;
-      sum += value * cell.level;
-      weight += cell.level;
-    }
-    return { code, value: weight > 0 ? roundHalfUp(sum / weight, 2) : null };
-  });
+  const direct = new Map(cos.map((co) => [co.coId, co.value]));
+  const said = new Map(cos.map((co) => [co.coId, co.indirect]));
+  const outcomes = [...new Set(input.cells.map((cell) => cell.outcome))].sort(byOutcomeCode).map((code) => ({
+    code,
+    value: through(input.cells, code, direct),
+    indirect: through(input.cells, code, said),
+  }));
   return { cos, see, outcomes, warnings: warnings.slice(0, WARNINGS_MAX) };
 }
 
-// A programme's attainment from its courses' records. A course taught in several sections is one course, the
-// mean of its sections' values (A-182); the programme value is the mean of the courses', rounded once.
+export type OutcomeValue = {
+  code: string;
+  direct: number | null;
+  indirect: number | null;
+  overall: number | null;
+  directOnly: boolean;
+};
+
+// A programme's attainment from its courses' records, for each of its outcomes. A course taught in several sections is
+// one course, the mean of its sections' values (A-182); the programme's is the mean of the courses', rounded once. What a
+// map links to and the programme does not have counts for nothing, and is said.
 export function computeProgramAttainment(
-  records: readonly { courseId: string; outcomes: readonly { code: OutcomeCode; value: number | null }[] }[],
+  records: readonly {
+    courseId: string;
+    outcomes: readonly { code: string; value: number | null; indirect: number | null }[];
+    cells: readonly { coId: string; outcome: string }[];
+  }[],
+  outcomeCodes: readonly string[],
+  directPct: number,
 ): {
-  courses: { courseId: string; outcomes: { code: OutcomeCode; value: number | null }[] }[];
-  outcomes: { code: OutcomeCode; value: number | null }[];
+  courses: { courseId: string; outcomes: OutcomeValue[] }[];
+  outcomes: OutcomeValue[];
+  warnings: string[];
 } {
-  const mean = (values: readonly number[]) =>
-    values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : null;
-  const bySection = Map.groupBy(records, (r) => r.courseId);
-  const courses = [...bySection].map(([courseId, sections]) => ({
-    courseId,
-    outcomes: OUTCOME_CODES.map((code) => ({
-      code,
-      value: mean(
-        sections.flatMap((r) => {
-          const value = r.outcomes.find((o) => o.code === code)?.value;
-          return value === null || value === undefined ? [] : [value];
-        }),
-      ),
-    })),
-  }));
-  const outcomes = OUTCOME_CODES.map((code) => {
-    const value = mean(courses.flatMap((c) => c.outcomes.find((o) => o.code === code)?.value ?? []));
-    return { code, value: value === null ? null : roundHalfUp(value, 2) };
+  const mean = (values: readonly (number | null | undefined)[]) => {
+    const known = values.filter((value) => typeof value === 'number');
+    return known.length > 0 ? known.reduce((a, b) => a + b, 0) / known.length : null;
+  };
+  const rounded = (value: number | null) => (value === null ? null : roundHalfUp(value, 2));
+  const valueOf = (code: string, direct: number | null, indirect: number | null): OutcomeValue => ({
+    code,
+    direct: rounded(direct),
+    indirect: rounded(indirect),
+    ...overallOf(direct, indirect, directPct),
   });
+  const courses = [...Map.groupBy(records, (record) => record.courseId)].map(([courseId, sections]) => ({
+    courseId,
+    means: outcomeCodes.map((code) => {
+      const theirs = sections.map((section) => section.outcomes.find((one) => one.code === code));
+      return {
+        code,
+        direct: mean(theirs.map((one) => one?.value)),
+        indirect: mean(theirs.map((one) => one?.indirect)),
+      };
+    }),
+  }));
+
+  const links = new Set(
+    records.flatMap(({ courseId, cells }) =>
+      cells.flatMap(({ coId, outcome }) => (outcomeCodes.includes(outcome) ? [] : [`${outcome}:${courseId}:${coId}`])),
+    ),
+  );
+  const missing = [...Map.groupBy(links, (link) => link.split(':')[0])].sort(([a], [b]) => byOutcomeCode(a, b));
   return {
-    courses: courses.map((c) => ({
-      courseId: c.courseId,
-      outcomes: c.outcomes.map((o) => ({ code: o.code, value: o.value === null ? null : roundHalfUp(o.value, 2) })),
+    courses: courses.map(({ courseId, means }) => ({
+      courseId,
+      outcomes: means.map(({ code, direct, indirect }) => valueOf(code, direct, indirect)),
     })),
-    outcomes,
+    outcomes: outcomeCodes.map((code, i) =>
+      valueOf(code, mean(courses.map((c) => c.means[i].direct)), mean(courses.map((c) => c.means[i].indirect))),
+    ),
+    warnings: missing.map(
+      ([code, { length }]) =>
+        `${length} ${length === 1 ? 'link goes' : 'links go'} to ${code}, which this programme does not have.`,
+    ),
   };
 }
-
-// The worked example, shared by its test and Settings › Attainment, which works it out with the saved settings:
-// "C Programming" (3-0-0), 10 students, quiz q1 (CO1, 5) and q2 (CO2, 5), assignment a1 (CO2, 10) and a2 (CO3, 10),
-// the theory external out of 50 (null: AB).
-const EXAMPLE_ROWS: [number, number, number, number, number | null][] = [
-  [5, 4, 9, 8, 40],
-  [4, 3, 7, 6, 32],
-  [3, 2, 5, 5, 25],
-  [5, 5, 10, 9, 45],
-  [2, 1, 4, 3, null],
-  [4, 4, 8, 7, 30],
-  [3, 3, 6, 4, 29],
-  [5, 2, 6, 6, 35],
-  [1, 3, 5, 8, 31],
-  [4, 5, 9, 2, 20],
-];
-export const ATTAINMENT_EXAMPLE = {
-  cos: [
-    { id: 'co1', code: 'CO1', statement: 'Write, compile and run a C program' },
-    { id: 'co2', code: 'CO2', statement: 'Use control flow and loops' },
-    { id: 'co3', code: 'CO3', statement: 'Use arrays and functions' },
-  ],
-  cells: [
-    { coId: 'co1', outcome: 'PO1', level: 3 },
-    { coId: 'co1', outcome: 'PO2', level: 1 },
-    { coId: 'co1', outcome: 'PSO3', level: 3 },
-    { coId: 'co2', outcome: 'PO1', level: 2 },
-    { coId: 'co2', outcome: 'PO2', level: 2 },
-    { coId: 'co2', outcome: 'PO3', level: 1 },
-    { coId: 'co2', outcome: 'PSO3', level: 3 },
-    { coId: 'co3', outcome: 'PO1', level: 2 },
-    { coId: 'co3', outcome: 'PO2', level: 3 },
-    { coId: 'co3', outcome: 'PO3', level: 2 },
-    { coId: 'co3', outcome: 'PSO1', level: 1 },
-  ] satisfies { coId: string; outcome: OutcomeCode; level: number }[],
-  students: EXAMPLE_ROWS.map(([q1, q2, a1, a2, endSem]) => ({
-    items: [
-      { coIds: ['co1'], maxMarks: 5, marks: q1 },
-      { coIds: ['co2'], maxMarks: 5, marks: q2 },
-      { coIds: ['co2'], maxMarks: 10, marks: a1 },
-      { coIds: ['co3'], maxMarks: 10, marks: a2 },
-    ],
-    see: externalPct({ theory: 3, practice: 0, project: 0 }, [
-      { component: 'theory', marks: endSem, max: 50, absent: endSem === null },
-    ]),
-  })),
-};

@@ -1,18 +1,17 @@
 'use client';
 
 import { useState, useTransition, type KeyboardEvent } from 'react';
-import Link from 'next/link';
 import { ArrowCounterClockwiseIcon, CircleNotchIcon, CopyIcon, EraserIcon, SparkleIcon } from '@phosphor-icons/react';
 import { suggestCoMap } from '@/app/(app)/catalog/actions';
-import { levelTone, MatrixFrame, type OutcomeColumn } from '@/components/co-po-matrix';
+import { levelTone, MatrixFrame } from '@/components/co-po-matrix';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
 import { mappingCoverage } from '@/lib/domain/catalog';
+import type { OutcomeColumn } from '@/lib/domain/outcomes';
 
 type Suggestion = {
   cells: { coId: string; outcome: string; level: number; rationale: string }[];
-  untitled: string[];
-  titlesAt: { id: string; code: string }[];
+  unsaid: string[];
 };
 
 const list = new Intl.ListFormat('en-IN', { type: 'conjunction' });
@@ -212,28 +211,10 @@ export function CoPoEditor({
               ))}
             </ul>
           )}
-          {suggestion.untitled.length > 0 && (
+          {suggestion.unsaid.length > 0 && (
             <p className="text-muted-foreground text-xs">
-              Not asked about {list.format(suggestion.untitled)}: the programme has not given them titles yet.{' '}
-              {suggestion.titlesAt.length > 0 ? (
-                <>
-                  Add titles on{' '}
-                  {suggestion.titlesAt.map((p, i) => (
-                    <span key={p.id}>
-                      {i > 0 && ', '}
-                      <Link
-                        href={`/structure/programmes/${p.id}`}
-                        className="text-foreground underline underline-offset-2"
-                      >
-                        {p.code}
-                      </Link>
-                    </span>
-                  ))}{' '}
-                  and suggest again.
-                </>
-              ) : (
-                'An administrator adds them on the programme’s page; then suggest again.'
-              )}
+              Not asked about {list.format(suggestion.unsaid)}: no programme says what{' '}
+              {suggestion.unsaid.length === 1 ? 'it means' : 'they mean'} yet.
             </p>
           )}
         </div>

@@ -142,6 +142,7 @@ const FORMS: { [K in SettingsKey]: Form<K> } = {
           <TargetLevel value={page.value.defaultTargetLevel} hint={page.fieldHelp.defaultTargetLevel} />
         ),
       },
+      { name: 'directPct', label: 'Share of marks in a programme outcome', unit: '%', range: [0, 100, 5], step: 2 },
     ],
   },
   projects: {

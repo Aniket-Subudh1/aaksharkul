@@ -3,7 +3,7 @@ import { cacheLife, cacheTag } from 'next/cache';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, type Model, type Types } from 'mongoose';
 import { can, scopeDepartments } from '@/lib/auth/access';
-import { hasModule } from '@/lib/auth/modules';
+import { hasModule, requireModule, requireOneOf } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
 import { presetRoles, rolesGranting } from '@/lib/data/members';
@@ -11,6 +11,7 @@ import { termChoices } from '@/lib/data/terms';
 import { db } from '@/lib/db';
 import { creditTotal, type Credits } from '@/lib/domain/catalog';
 import { activeOn } from '@/lib/domain/membership';
+import { byOutcomeCode, removable } from '@/lib/domain/outcomes';
 import { semesterAt, setupDone, termStatus, type SetupDone, type TermStatus } from '@/lib/domain/setup';
 import { istDayKey } from '@/lib/domain/time';
 import { Intake } from '@/lib/models/intake';
@@ -24,7 +25,8 @@ import { Program } from '@/lib/models/program';
 import { School } from '@/lib/models/school';
 import { Term } from '@/lib/models/term';
 import { pageSize } from '@/lib/schemas/common';
-import { OUTCOME_CODES, type BASKET_SCOPES } from '@/lib/schemas/structure';
+import type { Outcome } from '@/lib/schemas/outcomes';
+import type { BASKET_SCOPES } from '@/lib/schemas/structure';
 import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
 
 const skip = (page: number) => (page - 1) * pageSize;
@@ -393,7 +395,6 @@ export type ProgramDetail = {
   department: string | null;
   durationSemesters: number | null;
   status: 'active' | 'archived';
-  outcomes: { code: (typeof OUTCOME_CODES)[number]; title: string }[];
   baskets: BasketSummary[];
   // Courses listed with no basket.
   unbasketed: { courses: number; credits: number };
@@ -424,7 +425,6 @@ export async function getProgram(id: string): Promise<ProgramDetail> {
       credits: listed.reduce((sum, e) => sum + (credits.get(String(e.courseId)) ?? 0), 0),
     };
   };
-  const titles = new Map(p.outcomeTitles.map((o) => [o.code, o.title]));
   return {
     id: String(p._id),
     code: p.code,
@@ -433,7 +433,6 @@ export async function getProgram(id: string): Promise<ProgramDetail> {
     department: department?.name ?? null,
     durationSemesters: p.durationSemesters ?? null,
     status: p.status,
-    outcomes: OUTCOME_CODES.map((code) => ({ code, title: titles.get(code) ?? '' })),
     baskets: p.baskets.map((b) => ({
       id: String(b._id),
       name: b.name,
@@ -449,6 +448,54 @@ export async function getProgram(id: string): Promise<ProgramDetail> {
     })),
     noSemester: entries.filter((e) => !e.semester).length,
     intakes,
+  };
+}
+
+type MappedCourse = { id: string; code: string | null; title: string };
+export type ProgramOutcomes = {
+  program: { id: string; code: string; name: string };
+  canEdit: boolean;
+  // Each with the courses of the programme whose map links to it.
+  outcomes: (Outcome & { removable: boolean; courses: MappedCourse[] })[];
+  // What courses of the programme link to and it does not have, which counts for nothing in its attainment.
+  missing: { code: string; courses: MappedCourse[] }[];
+};
+
+// UNI-03: a programme's outcomes, for whoever sets them, keeps the structure or reads the reports, in their part of the
+// university.
+export async function getProgramOutcomes(programId: string): Promise<ProgramOutcomes> {
+  const { viewer, permission } = await requireOneOf(['outcomes.manage', 'structure.manage', 'reports.view']);
+  await requireModule('outcomes');
+  if (!isValidObjectId(programId)) notFound();
+  await db();
+  const program = await Program.findOne(
+    { _id: programId, ...inDepartments(await scopeDepartments(viewer, permission)) },
+    { code: 1, name: 1, outcomes: 1 },
+  ).lean();
+  if (!program) notFound();
+  // A programme lists at most 1,000 courses.
+  const taught = await CurriculumEntry.distinct('courseId', { programId });
+  const mapped = await Course.aggregate<{ _id: Types.ObjectId; code?: string | null; title: string; to: string[] }>([
+    { $match: { _id: { $in: taught }, 'coMap.0': { $exists: true } } },
+    { $sort: { code: 1 } },
+    { $project: { code: 1, title: 1, to: { $setUnion: '$coMap.outcome' } } },
+  ]);
+  const linking = (outcome: string) =>
+    mapped
+      .filter((course) => course.to.includes(outcome))
+      .map(({ _id, code, title }) => ({ id: String(_id), code: code ?? null, title }));
+  const outcomes = program.outcomes ?? [];
+  const missing = new Set(mapped.flatMap((course) => course.to));
+  for (const { code } of outcomes) missing.delete(code);
+  return {
+    program: { id: String(program._id), code: program.code, name: program.name },
+    canEdit: viewer.permissions.has('outcomes.manage'),
+    outcomes: outcomes.map((one) => ({
+      ...one,
+      removable: removable(outcomes, one.code),
+      courses: linking(one.code),
+    })),
+    missing: [...missing].sort(byOutcomeCode).map((code) => ({ code, courses: linking(code) })),
   };
 }
 

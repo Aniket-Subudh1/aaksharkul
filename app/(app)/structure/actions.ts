@@ -1,15 +1,18 @@
 'use server';
 
+import { isDeepStrictEqual } from 'node:util';
 import { refresh, updateTag } from 'next/cache';
 import mongoose, { Types, type ClientSession } from 'mongoose';
 import { action } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
 import { can, canAtRun, requireWhole, scopeDepartments } from '@/lib/auth/access';
 import type { Viewer } from '@/lib/auth/session';
+import { viewerHas } from '@/lib/auth/modules';
 import { cacheTags } from '@/lib/cache-tags';
 import { db, isDuplicateKey } from '@/lib/db';
-import { DEFAULT_OUTCOME_TITLES, formatCredits, normalizeCode } from '@/lib/domain/catalog';
+import { formatCredits, normalizeCode } from '@/lib/domain/catalog';
 import { retitled } from '@/lib/domain/classes';
+import { byOutcomeCode, nextCode, removable } from '@/lib/domain/outcomes';
 import { academicYearOf, addedWords, intakeName, sectionNames, termCode } from '@/lib/domain/setup';
 import { istDateToDate, istDayKey } from '@/lib/domain/time';
 import { AppError } from '@/lib/errors';
@@ -22,6 +25,16 @@ import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
 import { School } from '@/lib/models/school';
 import { Term } from '@/lib/models/term';
+import {
+  AddOutcome,
+  EditOutcome,
+  NBA_ENGINEERING_POS,
+  OUTCOME_LIMITS,
+  OutcomeRef,
+  ProgramRef,
+  type Outcome,
+} from '@/lib/schemas/outcomes';
+import type { Permission } from '@/lib/schemas/permissions';
 import {
   AddCourses,
   AddDepartments,
@@ -36,7 +49,6 @@ import {
   SaveIntake,
   SaveProgram,
   SaveProgrammeCourse,
-  SaveProgramOutcomes,
   SaveSchool,
   SaveTerm,
 } from '@/lib/schemas/structure';
@@ -75,9 +87,9 @@ async function change(
 }
 
 // The programme the viewer may change.
-async function programOf(viewer: Viewer, programId: string) {
+async function programOf(viewer: Viewer, programId: string, permission: Permission = 'structure.manage') {
   const program = await Program.findById(programId).lean();
-  if (!program || !(await canAtRun(viewer, 'structure.manage', { departmentId: program.departmentId }))) {
+  if (!program || !(await canAtRun(viewer, permission, { departmentId: program.departmentId }))) {
     throw new AppError('NOT_FOUND', 'Programme not found.');
   }
   return program;
@@ -205,30 +217,78 @@ export const saveProgram = action({ input: SaveProgram, can: 'structure.manage' 
   refresh();
 });
 
-export const saveProgramOutcomes = action(
-  { input: SaveProgramOutcomes, can: 'structure.manage' },
-  async ({ programId, outcomeTitles }, viewer) => {
-    await db();
-    const program = await programOf(viewer, programId);
-    const before = program.outcomeTitles.map(({ code, title }) => ({ code, title }));
-    if (JSON.stringify(before) === JSON.stringify(outcomeTitles)) return;
-    await mongoose.connection.transaction(async (session) => {
-      await Program.updateOne({ _id: programId }, { $set: { outcomeTitles } }, { session });
-      await writeAudit(
-        {
-          actorId: viewer.id,
-          action: 'programme.outcomes_changed',
-          entity: 'program',
-          entityId: programId,
-          before,
-          after: outcomeTitles,
-        },
-        session,
-      );
+// A programme's outcomes with one change made to them, in one transaction with its line in the activity log: what two people
+// change at once is changed one after the other.
+async function changeOutcomes(viewer: Viewer, programId: string, change: (outcomes: Outcome[]) => Outcome[]) {
+  await db();
+  await programOf(viewer, programId, 'outcomes.manage');
+  await mongoose.connection.transaction(async (session) => {
+    const before = (await Program.findById(programId, { outcomes: 1 }, { session }).lean())?.outcomes ?? [];
+    const outcomes = change(before);
+    if (isDeepStrictEqual(outcomes, before)) return;
+    await Program.updateOne({ _id: programId }, { $set: { outcomes } }, { session });
+    await writeAudit(
+      {
+        actorId: viewer.id,
+        action: 'programme.outcomes_changed',
+        entity: 'program',
+        entityId: programId,
+        before,
+        after: outcomes,
+      },
+      session,
+    );
+  });
+  refresh();
+}
+const SETS_OUTCOMES = { can: 'outcomes.manage', module: ['structure', 'outcomes'] } as const;
+
+export const addOutcome = action(
+  { input: AddOutcome, ...SETS_OUTCOMES },
+  async ({ programId, kind, name, statement }, viewer) => {
+    await changeOutcomes(viewer, programId, (outcomes) => {
+      const code = nextCode(outcomes, kind);
+      if (!code) {
+        const what = kind === 'po' ? 'programme outcomes' : 'programme-specific outcomes';
+        throw new AppError('CONFLICT', `A programme has at most ${OUTCOME_LIMITS[kind]} ${what}.`);
+      }
+      return [...outcomes, { code, kind, name, statement }].sort((a, b) => byOutcomeCode(a.code, b.code));
     });
-    refresh();
   },
 );
+
+export const startOutcomes = action({ input: ProgramRef, ...SETS_OUTCOMES }, async ({ programId }, viewer) => {
+  await changeOutcomes(viewer, programId, (outcomes) => {
+    if (outcomes.some((one) => one.kind === 'po')) {
+      throw new AppError('CONFLICT', 'This programme has outcomes already.');
+    }
+    return [...NBA_ENGINEERING_POS, ...outcomes];
+  });
+});
+
+const outcomeOf = (outcomes: readonly Outcome[], code: string) => {
+  if (!outcomes.some((one) => one.code === code)) {
+    throw new AppError('NOT_FOUND', `This programme has no ${code} any more.`);
+  }
+};
+
+export const editOutcome = action(
+  { input: EditOutcome, ...SETS_OUTCOMES },
+  async ({ programId, code, name, statement }, viewer) => {
+    await changeOutcomes(viewer, programId, (outcomes) => {
+      outcomeOf(outcomes, code);
+      return outcomes.map((one) => (one.code === code ? { ...one, name, statement } : one));
+    });
+  },
+);
+
+export const removeOutcome = action({ input: OutcomeRef, ...SETS_OUTCOMES }, async ({ programId, code }, viewer) => {
+  await changeOutcomes(viewer, programId, (outcomes) => {
+    outcomeOf(outcomes, code);
+    if (!removable(outcomes, code)) throw new AppError('CONFLICT', 'Only the last PO or PSO can be removed.');
+    return outcomes.filter((one) => one.code !== code);
+  });
+});
 
 // One change to what a programme teaches, with its line in the activity log: what `write` answers, or no line for null.
 async function changeCurriculum(
@@ -564,6 +624,7 @@ export const addPrograms = action({ input: AddPrograms, can: 'structure.manage' 
     Department.distinct('_id', { _id: { $in: rows.map((row) => row.departmentId) }, status: 'active' }),
     scopeDepartments(viewer, 'structure.manage'),
   ]);
+  const outcomes = viewerHas(viewer, 'outcomes');
   const { fresh, wrong, here } = newRows(rows, byCode(programs), {
     same: (row, there) =>
       plain(row.name) === plain(there.name) &&
@@ -584,12 +645,12 @@ export const addPrograms = action({ input: AddPrograms, can: 'structure.manage' 
     { step: 'programmes', words: ['programme', 'programmes'], wrong, added: codes(fresh), here },
     (session) =>
       Program.insertMany(
-        fresh.map(({ code, name, departmentId, semesters }) => ({
+        fresh.map(({ code, name, departmentId, semesters, start }) => ({
           code,
           name,
           departmentId,
           durationSemesters: semesters,
-          outcomeTitles: DEFAULT_OUTCOME_TITLES.map((o) => ({ ...o })),
+          outcomes: outcomes && start === 'engineering' ? NBA_ENGINEERING_POS : [],
         })),
         { session },
       ),

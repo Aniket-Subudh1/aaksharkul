@@ -19,13 +19,6 @@ export const courseMode = (c: Credits): 'credit' | 'noncredit' => (creditTotal(c
 
 export const normalizeCode = (raw: string) => raw.toUpperCase().replace(/[\s_-]+/g, '');
 
-// CPP-02's PSO titles, given to a new programme until an admin changes them (Q-08).
-export const DEFAULT_OUTCOME_TITLES = [
-  { code: 'PSO1', title: 'Higher education' },
-  { code: 'PSO2', title: 'Entrepreneurship' },
-  { code: 'PSO3', title: 'Placement' },
-] as const;
-
 const KIND_PREFIX = /^(practice|practical|lab|project)\s*:\s*/i;
 
 // The session plan as the form posts it (a row each in its editor): one session per line, "Practice:" or "Project:"

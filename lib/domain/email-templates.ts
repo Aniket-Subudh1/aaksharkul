@@ -870,7 +870,7 @@ export type CoursePlanMail = {
   syllabusPdfHref: string | null;
   objectives: string[];
   cos: { code: string; statement: string; bloomLevels: string[] }[];
-  // The offering programme's titled outcomes (PO1–PO12, PSO1–PSO3).
+  // The outcomes of the class's programme, by name.
   outcomes: { code: string; title: string }[];
 };
 

@@ -38,6 +38,7 @@ import {
   makeUser,
   markedBy,
   newId,
+  outcome,
   paperFields,
   RULES,
   signInAs,
@@ -114,10 +115,7 @@ async function world(size = MARKS.length) {
   const departmentId = newId();
   const program = await makeProgram({
     departmentId,
-    outcomeTitles: [
-      { code: 'PO1', title: 'Engineering knowledge' },
-      { code: 'PO2', title: 'Problem analysis' },
-    ],
+    outcomes: [outcome('PO1', 'Engineering knowledge'), outcome('PO2', 'Problem analysis')],
   });
   const term = await Term.create({
     code: `2026-ODD-A${i}`,
@@ -288,7 +286,7 @@ describe('working attainment out', () => {
       ['CO3', { assessed: 10, attained: 6, pct: 60, level: 2 }, 2, true],
     ]);
     expect(r?.see).toEqual({ considered: 10, attained: 6, pct: 60, level: 2, withoutMarks: 0 });
-    expect(values(r)).toMatchObject({ PO1: 2.21, PO2: 2.08, PO3: 2, PO4: null, PSO1: 2, PSO2: null, PSO3: 2.25 });
+    expect(values(r)).toEqual({ PO1: 2.21, PO2: 2.08, PO3: 2, PSO1: 2, PSO3: 2.25 });
     // The record keeps the settings and the map it used (A-181), and its denormalized keys for the programme report.
     expect(r).toMatchObject({
       config: SETTINGS.attainment.schema.parse({}),
@@ -510,6 +508,33 @@ describe('who reads it', () => {
     await expect(getOfferingAttainment(w.id)).rejects.toThrow(NOT_FOUND);
   });
 
+  it('one worked out before there were surveys is the marks alone, with the same values', async () => {
+    const w = await world();
+    await example(w);
+    await recomputeAttainment(w.id, new Date());
+    await signInAs(w.admin);
+    const input = { programId: String(w.program._id), intakeId: String(w.intake._id) };
+    const [view, report] = [await getOfferingAttainment(w.id), await getProgramAttainment(input)];
+    expect(report.outcomes.map(({ code, overall }) => [code, overall])).toEqual([
+      ['PO1', 2.21],
+      ['PO2', 2.08],
+    ]);
+    // As that release wrote it: every one of its fifteen codes, and nothing of a survey.
+    const kept = values(await record(w));
+    const codes = [...Array.from({ length: 12 }, (_, i) => `PO${i + 1}`), 'PSO1', 'PSO2', 'PSO3'];
+    await Attainment.collection.updateOne(
+      { offeringId: w.offering._id },
+      {
+        $set: { outcomes: codes.map((code) => ({ code, value: kept[code] ?? null })) },
+        $unset: { 'config.directPct': 1, 'cos.$[].indirect': 1 },
+      },
+    );
+    const old = await getOfferingAttainment(w.id);
+    expect(old?.record?.cos).toEqual(view?.record?.cos);
+    expect(old?.record?.outcomes.filter((one) => one.direct !== null)).toEqual(view?.record?.outcomes);
+    expect(await getProgramAttainment(input)).toEqual(report);
+  });
+
   it('the programme report counts a course’s sections once and keeps a head to their department (A-182)', async () => {
     const w = await world(1);
     const other = await makeCourse({ credits: { theory: 3, practice: 0, project: 0 } });
@@ -542,14 +567,24 @@ describe('who reads it', () => {
     const input = { programId: String(w.program._id), intakeId: String(w.intake._id) };
     await signInAs(w.hod);
     const report = await getProgramAttainment(input);
-    expect(report.courses.map((c) => [c.code, c.outcomes?.find((o) => o.code === 'PO1')?.value])).toEqual(
+    expect(report.courses.map((c) => [c.code, c.outcomes?.find((o) => o.code === 'PO1')?.direct])).toEqual(
       [
         [w.course.code, 2.25],
         [other.code, 1.5],
       ].sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
     );
-    expect(report.outcomes.find((o) => o.code === 'PO1')?.value).toBe(1.88);
-    expect(report).toMatchObject({ target: 2, tooMany: false, program: { titles: { PO1: 'Engineering knowledge' } } });
+    expect(report.outcomes).toEqual([
+      {
+        code: 'PO1',
+        name: 'Engineering knowledge',
+        direct: 1.88,
+        indirect: null,
+        overall: 1.88,
+        directOnly: true,
+      },
+      { code: 'PO2', name: 'Problem analysis', direct: null, indirect: null, overall: null, directOnly: false },
+    ]);
+    expect(report).toMatchObject({ target: 2, directPct: 80, tooMany: false, warnings: [] });
     await signInAs(w.otherHod);
     await expect(getProgramAttainment(input)).rejects.toThrow(NOT_FOUND);
     await signInAs(w.faculty);

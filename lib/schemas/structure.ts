@@ -1,27 +1,10 @@
 import { z } from 'zod';
 import { istDate, objectId, readRows } from '@/lib/schemas/common';
+import { OUTCOME_CELL } from '@/lib/schemas/outcomes';
 import { uploadedFiles } from '@/lib/schemas/uploads';
 
 export const CATEGORIES = ['ugc', 'skill'] as const;
 export const BLOOM_LEVELS = ['remember', 'understand', 'apply', 'analyse', 'evaluate', 'create'] as const;
-// CO-PO-PSO maps use these fixed codes; each programme gives them its own titles (CPP-02, Q-08).
-export const OUTCOME_CODES = [
-  'PO1',
-  'PO2',
-  'PO3',
-  'PO4',
-  'PO5',
-  'PO6',
-  'PO7',
-  'PO8',
-  'PO9',
-  'PO10',
-  'PO11',
-  'PO12',
-  'PSO1',
-  'PSO2',
-  'PSO3',
-] as const;
 export const SESSION_KINDS = ['theory', 'practice', 'project'] as const;
 export const BASKET_SCOPES = ['core', 'choice'] as const;
 // Sizes of a catalogue course's content, shared by the editors' schemas and the model.
@@ -72,7 +55,6 @@ const code = (max: number) =>
 const blankToUndefined = (v: unknown) => (v === '' ? undefined : v);
 const num = z.preprocess(blankToUndefined, z.coerce.number('Enter a number.'));
 const optionalId = z.preprocess(blankToUndefined, objectId.optional());
-const asRecord = (raw: unknown): Record<string, unknown> => z.record(z.string(), z.unknown()).safeParse(raw).data ?? {};
 const lines = (v: string) =>
   v
     .split(/\r?\n/)
@@ -133,28 +115,6 @@ export const SaveProgram = z.object({
   status: z.enum(['active', 'archived']),
 });
 
-// CPP-02 since M01b: the codes are fixed and the programme titles them; a box left empty shows the code itself.
-export const SaveProgramOutcomes = z.preprocess(
-  (raw) => {
-    const r = asRecord(raw);
-    return {
-      programId: r.programId,
-      outcomeTitles: OUTCOME_CODES.map((code) => ({ code, title: String(r[`title_${code}`] ?? '').trim() })).filter(
-        (row) => row.title !== '',
-      ),
-    };
-  },
-  z.object({
-    programId: objectId,
-    outcomeTitles: z.array(
-      z.object({
-        code: z.enum(OUTCOME_CODES),
-        title: z.string().max(200, 'Titles use at most 200 characters.'),
-      }),
-    ),
-  }),
-);
-
 // Its name is worked out from the programme and the year (`intakeName`).
 export const SaveIntake = z.object({
   id: objectId,
@@ -183,7 +143,14 @@ const whole = (least: number, most: number) => {
 export const AddSchools = rowsOf(z.object({ name: text(120), code: code(10) }));
 export const AddDepartments = rowsOf(z.object({ name: text(120), code: code(10), schoolId: optionalId }));
 export const AddPrograms = rowsOf(
-  z.object({ name: text(160), code: code(20), departmentId: objectId, semesters: whole(1, 12) }),
+  z.object({
+    name: text(160),
+    code: code(20),
+    departmentId: objectId,
+    semesters: whole(1, 12),
+    // Which outcomes it starts from; asked where the university keeps outcomes.
+    start: z.preprocess((value) => value || 'none', z.enum(['engineering', 'none'], 'Choose one.')),
+  }),
 );
 export const AddTerms = rowsOf(z.object({ name: text(80), ...termDays }).refine(startsFirst, startsFirstWords));
 
@@ -261,15 +228,13 @@ export const AddCo = z.object(coFields);
 export const UpdateCo = z.object({ ...coFields, coId: objectId });
 export const CoRef = z.object({ courseId: objectId, coId: objectId });
 
-const OUTCOME_CELL = new RegExp(`^[a-f\\d]{24}:(?:${OUTCOME_CODES.join('|')}):[123]$`);
-
 // The CO–PO grid sends one `<coId>:<code>:<level>` per linked cell; a cleared grid sends none.
 export const SaveCoMap = z.object({
   courseId: objectId,
   'cell[]': z.preprocess(
     noneChecked,
     z
-      .array(z.string().regex(OUTCOME_CELL, 'Links go from a CO to PO1–PO12 or PSO1–PSO3 at level 1, 2 or 3.'))
+      .array(z.string().regex(OUTCOME_CELL, 'Each link is 1, 2 or 3.'))
       .max(CATALOG_LIMITS.coMap, `A course has at most ${CATALOG_LIMITS.coMap} links.`),
   ),
 });

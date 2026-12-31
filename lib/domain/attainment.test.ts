@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ATTAINMENT_EXAMPLE,
+  coIndirect,
   computeOfferingAttainment,
   computeProgramAttainment,
   externalPct,
   level,
   missedItems,
+  overallOf,
 } from '@/lib/domain/attainment';
 import { SETTINGS } from '@/lib/schemas/settings';
 
@@ -74,7 +75,49 @@ describe('missedItems (A-179)', () => {
   });
 });
 
-const { cos: COS, cells: CELLS, students: STUDENTS } = ATTAINMENT_EXAMPLE;
+// "C Programming" (3-0-0), 10 students, quiz q1 (CO1, 5) and q2 (CO2, 5), assignment a1 (CO2, 10) and a2 (CO3, 10), the
+// theory external out of 50 (null: AB).
+const ROWS: [q1: number, q2: number, a1: number, a2: number, endSem: number | null][] = [
+  [5, 4, 9, 8, 40],
+  [4, 3, 7, 6, 32],
+  [3, 2, 5, 5, 25],
+  [5, 5, 10, 9, 45],
+  [2, 1, 4, 3, null],
+  [4, 4, 8, 7, 30],
+  [3, 3, 6, 4, 29],
+  [5, 2, 6, 6, 35],
+  [1, 3, 5, 8, 31],
+  [4, 5, 9, 2, 20],
+];
+const COS = [
+  { id: 'co1', code: 'CO1', statement: 'Write, compile and run a C program' },
+  { id: 'co2', code: 'CO2', statement: 'Use control flow and loops' },
+  { id: 'co3', code: 'CO3', statement: 'Use arrays and functions' },
+];
+const CELLS = [
+  { coId: 'co1', outcome: 'PO1', level: 3 },
+  { coId: 'co1', outcome: 'PO2', level: 1 },
+  { coId: 'co1', outcome: 'PSO3', level: 3 },
+  { coId: 'co2', outcome: 'PO1', level: 2 },
+  { coId: 'co2', outcome: 'PO2', level: 2 },
+  { coId: 'co2', outcome: 'PO3', level: 1 },
+  { coId: 'co2', outcome: 'PSO3', level: 3 },
+  { coId: 'co3', outcome: 'PO1', level: 2 },
+  { coId: 'co3', outcome: 'PO2', level: 3 },
+  { coId: 'co3', outcome: 'PO3', level: 2 },
+  { coId: 'co3', outcome: 'PSO1', level: 1 },
+];
+const STUDENTS = ROWS.map(([q1, q2, a1, a2, endSem]) => ({
+  items: [
+    { coIds: ['co1'], maxMarks: 5, marks: q1 },
+    { coIds: ['co2'], maxMarks: 5, marks: q2 },
+    { coIds: ['co2'], maxMarks: 10, marks: a1 },
+    { coIds: ['co3'], maxMarks: 10, marks: a2 },
+  ],
+  see: externalPct({ theory: 3, practice: 0, project: 0 }, [
+    { component: 'theory', marks: endSem, max: 50, absent: endSem === null },
+  ]),
+}));
 
 describe('computeOfferingAttainment', () => {
   it('works out the documented example (AC-M09-01)', () => {
@@ -94,17 +137,7 @@ describe('computeOfferingAttainment', () => {
       PO1: 2.21,
       PO2: 2.08,
       PO3: 2,
-      PO4: null,
-      PO5: null,
-      PO6: null,
-      PO7: null,
-      PO8: null,
-      PO9: null,
-      PO10: null,
-      PO11: null,
-      PO12: null,
       PSO1: 2,
-      PSO2: null,
       PSO3: 2.25,
     });
     expect(r.warnings).toEqual([]);
@@ -191,19 +224,102 @@ describe('computeOfferingAttainment', () => {
   });
 });
 
-describe('computeProgramAttainment', () => {
-  const record = (courseId: string, po1: number | null) => ({
-    courseId,
-    outcomes: [{ code: 'PO1' as const, value: po1 }],
+// What ten students' five answers say of each outcome, 0 to 3.
+const RATINGS = { co1: [3, 2, 2, 3, 1], co2: [2, 2, 1, 1, 0], co3: [3, 3, 2, 2, 3] };
+const said = new Map(Object.entries(RATINGS).map(([coId, ratings]) => [coId, coIndirect(ratings)]));
+const example = (indirect?: ReadonlyMap<string, number | null>) =>
+  computeOfferingAttainment({ cos: COS, cells: CELLS, students: STUDENTS, settings, indirect });
+
+describe('what a class says of its outcomes', () => {
+  it('is the mean of the answers to each (A1)', () => {
+    expect([...said.values()]).toEqual([2.2, 1.2, 2.6]);
+    expect(coIndirect([])).toBeNull();
+    expect(coIndirect([1, 1, 0])).toBe(0.67);
   });
+
+  it('reaches the programme’s outcomes by the levels of the links, beside the marks (A2)', () => {
+    const r = example(said);
+    expect(r.cos.map((co) => co.indirect)).toEqual([2.2, 1.2, 2.6]);
+    expect(r.outcomes).toEqual([
+      { code: 'PO1', value: 2.21, indirect: 2.03 },
+      { code: 'PO2', value: 2.08, indirect: 2.07 },
+      { code: 'PO3', value: 2, indirect: 2.13 },
+      { code: 'PSO1', value: 2, indirect: 2.6 },
+      { code: 'PSO3', value: 2.25, indirect: 1.7 },
+    ]);
+  });
+
+  it('leaves out a course outcome nobody was asked about', () => {
+    const r = example(new Map([...said, ['co3', null]]));
+    expect(r.outcomes.find((o) => o.code === 'PO1')?.indirect).toBe(1.8);
+    expect(r.outcomes.find((o) => o.code === 'PSO1')).toEqual({ code: 'PSO1', value: 2, indirect: null });
+  });
+});
+
+describe('overallOf', () => {
+  const overall = (directPct: number, indirect?: ReadonlyMap<string, number | null>) =>
+    example(indirect).outcomes.map((o) => overallOf(o.value, o.indirect, directPct));
+
+  it('is 80 % of the marks and 20 % of the answers (A3)', () => {
+    expect(overall(80, said).map((o) => o.overall)).toEqual([2.17, 2.08, 2.03, 2.12, 2.14]);
+    expect(overall(80, said).some((o) => o.directOnly)).toBe(false);
+  });
+  it('is the marks alone without answers, and says so (A4)', () => {
+    expect(overall(80)).toEqual([2.21, 2.08, 2, 2, 2.25].map((value) => ({ overall: value, directOnly: true })));
+  });
+  it('is the marks alone where only they count (A5)', () => {
+    expect(overall(100, said).map((o) => o.overall)).toEqual([2.21, 2.08, 2, 2, 2.25]);
+  });
+  it('is nothing without marks', () => {
+    expect(overallOf(null, 2, 80)).toEqual({ overall: null, directOnly: false });
+  });
+});
+
+describe('computeProgramAttainment', () => {
+  const record = (courseId: string, value: number | null, indirect: number | null = null) => ({
+    courseId,
+    outcomes: [{ code: 'PO1', value, indirect }],
+    cells: [{ coId: `${courseId}1`, outcome: 'PO1' }],
+  });
+  const program = (...records: Parameters<typeof computeProgramAttainment>[0]) =>
+    computeProgramAttainment(records, ['PO1', 'PO2'], 80);
+
   it('averages the courses, leaving out a course with no value', () => {
-    const r = computeProgramAttainment([record('a', 2.21), record('b', 1.79), record('c', null)]);
-    expect(r.outcomes.find((o) => o.code === 'PO1')?.value).toBe(2);
-    expect(r.outcomes.find((o) => o.code === 'PO2')?.value).toBeNull();
+    const r = program(record('a', 2.21), record('b', 1.79), record('c', null));
+    expect(r.outcomes).toEqual([
+      { code: 'PO1', direct: 2, indirect: null, overall: 2, directOnly: true },
+      { code: 'PO2', direct: null, indirect: null, overall: null, directOnly: false },
+    ]);
   });
   it('counts a course taught in sections once, as their mean, and rounds once (A-182)', () => {
-    const r = computeProgramAttainment([record('a', 2.5), record('a', 2), record('b', 1.5)]);
-    expect(r.courses.find((c) => c.courseId === 'a')?.outcomes[0]).toEqual({ code: 'PO1', value: 2.25 });
-    expect(r.outcomes.find((o) => o.code === 'PO1')?.value).toBe(1.88);
+    const r = program(record('a', 2.5), record('a', 2), record('b', 1.5));
+    expect(r.courses.find((c) => c.courseId === 'a')?.outcomes[0].direct).toBe(2.25);
+    expect(r.outcomes[0].direct).toBe(1.88);
+  });
+  it('takes the answers of the courses that have them (A6)', () => {
+    const r = program(record('a', 2.21, 2.03), record('b', 1.79));
+    expect(r.outcomes[0]).toEqual({ code: 'PO1', direct: 2, indirect: 2.03, overall: 2.01, directOnly: false });
+    expect(r.courses.map((c) => c.outcomes[0].directOnly)).toEqual([false, true]);
+  });
+  it('leaves out what the programme does not have, and says how many links go there (A7)', () => {
+    const elsewhere = (courseId: string, ...links: [coId: string, outcome: string][]) => ({
+      courseId,
+      outcomes: links.map(([, code]) => ({ code, value: 3, indirect: 3 })),
+      cells: links.map(([coId, outcome]) => ({ coId, outcome })),
+    });
+    expect(program(record('a', 2), elsewhere('b', ['b1', 'PO12']))).toMatchObject({
+      outcomes: [{ code: 'PO1', direct: 2 }, { code: 'PO2' }],
+      warnings: ['1 link goes to PO12, which this programme does not have.'],
+    });
+    // Two sections of one course have the same links.
+    const links: [string, string][] = [
+      ['b1', 'PSO3'],
+      ['b2', 'PSO3'],
+      ['b1', 'PO12'],
+    ];
+    expect(program(elsewhere('b', ...links), elsewhere('b', ...links)).warnings).toEqual([
+      '1 link goes to PO12, which this programme does not have.',
+      '2 links go to PSO3, which this programme does not have.',
+    ]);
   });
 });

@@ -35,7 +35,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M22b Uploads that go on | In progress: T0 to T4 built and live | Started 29 Dec 2026 on a plan the owner approved that day (D37), and built by the next: a lesson's video in parts, a record of every video file and the sweep of what no lesson took, a phone's HDR film in ordinary colours, and what the videos take and cost on the superadmin's screens. Live on both servers since 30 Dec 2026 (`aa9c038`). Open: the owner's walk of M22b §10 with a real iPhone and a real Android phone |
 | M23 Institutes | In progress: T0 to T14 built and live | Started 28 Dec 2026; the plan approved that day (D34). The server side is complete (T1 to T9); the mock-ups (T10) were approved on 29 Dec 2026; the batch screens (T11), the test and language screens (T12), Profile's reminder setting and the stop page (T13) and the checks with a batch of 20,000 (T14) are done, and every suite passed on this laptop. Live since 29 Dec 2026 (`b8ef579`), with the edge service. Open: the owner's walk of M23 §17 |
 | M23b Large live classes | Not started | Begun when a school wants to pay for live classes (D34) |
-| M24 University pack | In progress | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). Part 1, T0 to T5, is live since 31 Dec 2026 (`dcd9164`), its screens as the owner approved them; the walk of the milestone's §17 is his. Part 2, T6 to T9, is live since the same day (`5bc22f0`), its screens as he approved them too, and its part of that walk is his. Part 3 is next |
+| M24 University pack | In progress | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). Part 1, T0 to T5, is live since 31 Dec 2026 (`dcd9164`), its screens as the owner approved them; the walk of the milestone's §17 is his. Part 2, T6 to T9, is live since the same day (`5bc22f0`), its screens as he approved them too, and its part of that walk is his. Part 3 is being built: its server side first (T10 done, not pushed) |
 | M25 Own domain and site builder | Not started | |
 | M26 Hardening and launch | In progress: part 1 | Split in two by the owner on 29 Dec 2026 (D35). Part 1, ready to sell (M26 §3.4), comes before M24: P0, P2 and P4 to P8 done and live that day (`ac177ce`). P1 and P3 (copies) wait for the first real customer, on the owner's word; P9 (mail from our domain) and the monitor for his consoles; P10 (the load night) for his word and a larger database plan; P11 is the walk of Gate A |
 
@@ -6163,3 +6163,36 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 - `deployed 5bc22f0` on the main server ten minutes after the push, on the live-class server after two. Web processes, both workers and LiveKit active; no restart, no warning and no error since they started.
 - The sign-in page was asked for every three seconds from the push until the switch was over: 172 times, answered each time, the slowest in 1.5 s.
 - From outside: both sign-in pages and every file they name answer 200, `/api/health` is `"ok":true`, `live.` answers `OK`, the test service refuses a stranger; `/exams` and `/settings/marking-policy` ask one to sign in, and the exam section's file is not there for one.
+
+### 2026-12-31 · M24/T10, the outcomes of a programme and its attainment · Claude Code
+
+**Created** — `lib/schemas/outcomes.ts`, `lib/domain/outcomes.ts`, each with its tests; `tests/integration/outcomes.test.ts`.
+
+**Changed**
+
+- **A programme has outcomes of its own** (`lib/models/program.ts`, `lib/data/structure.ts`, `app/(app)/structure/actions.ts`): up to 15 POs and 5 PSOs, each with a name and what a student can do, in place of a title for each of fifteen fixed codes. A code is given by its place, never typed and never given again; only the last of a kind goes. A new programme starts from the NBA's eleven or from none, as its row says. Whoever sets the outcomes, runs the structure or reads the reports sees them, each in their departments; `outcomes.manage` alone changes them.
+- **A course's map has the columns of the programmes that teach it** (`columnsOf`, `lib/data/courses.ts`), in the words of the class's own. A link to an outcome no programme has stays on the map, and is left out of the programme's attainment with a line that says so.
+- **Direct, indirect and overall** (`lib/domain/attainment.ts`, `lib/data/attainment-views.ts`): the survey's part is worked out by the same weights as the marks', and the two are put together by a new setting, 80 to 20 at first. Without a survey the value is the marks alone, and says so. The survey itself is T11, so every value is that for now.
+- **What exists moves over** (`scripts/migrate-m24.ts`): each title becomes an outcome under the code it had. What Part 2 left for the release before is gone: `offerings.evaluation`, the two old settings, `lib/domain/old-marking.ts`, `lib/schemas/old-marking.ts`.
+- The AI's suggestions for a map and the plan's e-mail read the programme's outcomes. `requireOneOf` (`lib/auth/modules.ts`) is the check for a page that several permissions open.
+- The pages that show all this (a programme's Outcomes tab, a course's, Reports › Attainment, the window that adds programmes, Settings) work, plainly: they are drawn, shown to the owner and finished in T13.
+- Documents: the milestone (§5.2, §5.3, §8.4, §10.1, §13, §14), `docs/03-ENGINEERING.md` (settings, what the AI is sent, the inventory).
+
+**Not done**
+
+- No browser test was run: the pages change again in T13.
+- After the move, a title given on the release before in the last moments before the switch is lost, unless its programme was made then too.
+
+**Assumptions**
+
+- Codes between two that were in use are filled in, with the code for a name, so that a programme has no gap. A title of more than 80 characters becomes the statement.
+- A class's record is not worked out again when its programme's outcomes change: it depends on the course's map alone.
+
+**Open questions** — none.
+
+**Verification**
+
+- The eleven statements were compared with the milestone's table by a script: equal, word for word.
+- `npm test` → 2,214 pass; the vectors A1 to A7 are among them, and those of before give the same numbers. Two tests fewer than before are those of the old arithmetic, which went.
+- Integration, the files that touch what changed: `outcomes`, `attainment`, `structure`, `structure-setup`, `course`, `catalog`, `classroom`, `mail-worker`, `ai-suggestions`, `isolation`, `isolation-routes`, `migrate-m24`, `marking-policies`, `internal-marks`, `exams`, `mobile` → all pass. `migrate-m24` runs `scripts/sync-indexes.ts` itself, as a deploy does, on a database the release before wrote. A record of that release reads with the same values (`attainment`).
+- Types clean; lint without an error, and the one old warning in `tests/integration/meetings.test.ts`.

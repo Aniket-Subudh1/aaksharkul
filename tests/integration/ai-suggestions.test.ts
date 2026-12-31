@@ -7,7 +7,17 @@ import { Course } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
-import { form, makeAssessment, makeCourse, makeOffering, makeProgram, makeUser, newId, signInAs } from '../factories';
+import {
+  form,
+  makeAssessment,
+  makeCourse,
+  makeOffering,
+  makeProgram,
+  makeUser,
+  newId,
+  outcome,
+  signInAs,
+} from '../factories';
 
 // M09 T5 (CPP-07, AC-M09-04): the two AI suggestions, with the AI replaced by these answers.
 type Tags = { coCodes: string[]; bloomLevel: string; rationale: string } | null;
@@ -50,7 +60,8 @@ async function world() {
   });
   const program = await makeProgram({
     code: `ZZ${String(course._id).slice(-6)}`,
-    outcomeTitles: [{ code: 'PO1', title: 'Engineering knowledge' }],
+    // PO2 as the first build left it: its code for a name, and nothing said of it.
+    outcomes: [outcome('PO1', 'Engineering knowledge', 'Apply what engineers know.'), outcome('PO2', 'PO2')],
   });
   const faculty = await makeUser({
     presets: ['teacher'],
@@ -113,7 +124,7 @@ describe('suggestItemTags', () => {
 });
 
 describe('suggestCoMap', () => {
-  it('asks with the programme’s titled outcomes only, names the untitled, and changes no map', async () => {
+  it('asks with the outcomes that say what they mean, names the others, and changes no map', async () => {
     const w = await world();
     const admin = await makeUser({ presets: ['admin'] });
     await signInAs(admin);
@@ -123,18 +134,18 @@ describe('suggestCoMap', () => {
       ok: true,
       data: { cells: [{ coId: w.co2, outcome: 'PO1', level: 3, rationale: 'Files are core knowledge.' }] },
     });
-    expect(result.ok && result.data?.untitled).toContain('PO2');
-    // An admin is shown where to give the untitled codes their titles.
-    expect(result.ok && result.data?.titlesAt).toEqual([{ id: String(w.program._id), code: w.program.code }]);
-    expect(ai.map.mock.calls.at(-1)?.[0].outcomes).toEqual([{ code: 'PO1', title: 'Engineering knowledge' }]);
+    expect(result.ok && result.data?.unsaid).toEqual(['PO2']);
+    expect(ai.map.mock.calls.at(-1)?.[0].outcomes).toEqual([
+      { code: 'PO1', title: 'Engineering knowledge: Apply what engineers know.' },
+    ]);
     expect((await Course.findById(w.course._id).lean())?.coMap).toHaveLength(1);
   });
 
-  it('on the catalogue course takes each code’s first title among the programmes listing it, by programme code', async () => {
+  it('on the catalogue course takes each code’s first words among the programmes listing it, by programme code', async () => {
     const w = await world();
     const earlier = await makeProgram({
       code: `AA${String(w.course._id).slice(-6)}`,
-      outcomeTitles: [{ code: 'PO2', title: 'Problem analysis' }],
+      outcomes: [outcome('PO2', 'Problem analysis')],
     });
     await CurriculumEntry.create([
       { programId: w.program._id, courseId: w.course._id, courseCode: w.course.code ?? '', basket: 'Core' },
@@ -144,7 +155,7 @@ describe('suggestCoMap', () => {
     ai.map.mockResolvedValue(null);
     expect(await suggestCoMap({ courseId: String(w.course._id) })).toEqual({ ok: true, data: null });
     expect(ai.map.mock.calls.at(-1)?.[0].outcomes).toEqual([
-      { code: 'PO1', title: 'Engineering knowledge' },
+      { code: 'PO1', title: 'Engineering knowledge: Apply what engineers know.' },
       { code: 'PO2', title: 'Problem analysis' },
     ]);
   });

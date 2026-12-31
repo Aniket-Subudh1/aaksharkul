@@ -103,9 +103,12 @@ export const AddDepartments = ({ schools }: { schools: Option[] }) => (
 export const AddProgrammes = ({
   departments,
   department,
+  outcomes,
 }: {
   departments: DepartmentOption[];
   department?: string;
+  // Whether the university keeps outcomes, and is asked which ones a programme starts from.
+  outcomes: boolean;
 }) => (
   <Adding
     what="programmes"
@@ -139,6 +142,21 @@ export const AddProgrammes = ({
           start: '8',
           follows: 'same',
         },
+        ...(outcomes
+          ? [
+              {
+                key: 'start',
+                label: 'Outcomes',
+                width: '9rem',
+                follows: 'same' as const,
+                options: [
+                  { value: 'engineering', label: 'The 11 for engineering' },
+                  { value: 'none', label: 'None yet' },
+                ],
+                start: 'engineering',
+              },
+            ]
+          : []),
       ]}
       hint="Batches and classes are called by the short code, like BTCSE 2026–30."
     />

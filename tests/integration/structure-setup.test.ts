@@ -15,7 +15,6 @@ import {
   saveIntake,
   saveProgram,
   saveProgrammeCourse,
-  saveProgramOutcomes,
   saveSchool,
   saveTerm,
 } from '@/app/(app)/structure/actions';
@@ -49,6 +48,7 @@ import { School } from '@/lib/models/school';
 import { Term } from '@/lib/models/term';
 import { Workspace } from '@/lib/models/workspace';
 import { FIRST_RULES } from '@/lib/schemas/marking';
+import { NBA_ENGINEERING_POS } from '@/lib/schemas/outcomes';
 import type { Permission } from '@/lib/schemas/permissions';
 import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
 import {
@@ -312,13 +312,13 @@ describe('programmes', () => {
     expect(await additions()).toBe(before);
   });
 
-  it('adds them, each with the titles its own outcomes begin with', async () => {
+  it('adds them, each with the outcomes it starts from', async () => {
     await asAdmin();
     const department = await Department.create({ code: 'PD2', name: 'Two' });
     const departmentId = String(department._id);
     const rows = [
-      { name: 'B.Tech X', code: 'btx', departmentId, semesters: '8' },
-      { name: 'M.Tech X', code: 'MTX', departmentId, semesters: '4' },
+      { name: 'B.Tech X', code: 'btx', departmentId, semesters: '8', start: 'engineering' },
+      { name: 'M.Sc. X', code: 'MSX', departmentId, semesters: '4', start: 'none' },
     ];
     expect(await addPrograms(rowsForm(rows))).toEqual(said('2 programmes added.'));
     expect(await Program.findOne({ code: 'BTX' }).lean()).toMatchObject({
@@ -327,13 +327,10 @@ describe('programmes', () => {
       durationSemesters: 8,
       status: 'active',
       baskets: [],
-      outcomeTitles: [
-        { code: 'PSO1', title: 'Higher education' },
-        { code: 'PSO2', title: 'Entrepreneurship' },
-        { code: 'PSO3', title: 'Placement' },
-      ],
+      outcomes: NBA_ENGINEERING_POS,
     });
-    expect(await lastAdded()).toEqual({ what: 'programmes', added: ['BTX', 'MTX'] });
+    expect((await Program.findOne({ code: 'MSX' }).lean())?.outcomes).toEqual([]);
+    expect(await lastAdded()).toEqual({ what: 'programmes', added: ['BTX', 'MSX'] });
     expect(
       await addPrograms(rowsForm([...rows, { name: 'Ph.D. X', code: 'PHDX', departmentId, semesters: '12' }])),
     ).toEqual(said('1 programme added, 2 here already.'));
@@ -999,7 +996,6 @@ describe('someone who keeps one department', () => {
       code: 'NOT_FOUND',
       message: 'This batch is no longer here.',
     });
-    expect(await saveProgramOutcomes(form({ programId, title_PO1: 'X' }))).toEqual(notFound);
     const basket = { programId, basketId: String(theirs.baskets[0]._id) };
     expect(await saveBasket(form({ programId, name: 'X' }))).toEqual(notFound);
     expect(await saveBasket(form({ ...basket, name: 'X' }))).toEqual(notFound);

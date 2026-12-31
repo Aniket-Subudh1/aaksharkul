@@ -462,7 +462,7 @@ Every key has a Zod schema with defaults; `getSettings(key)` returns `Schema.par
 | `proctoring` | `snapshotRetentionDays` (90; 7–365) |
 | `ceTrend` | `window` (6; 3–12), `minPoints` (3; at most `window`), `slopeThreshold` (2; 0.5–20 in steps of 0.5) |
 | `projects` | `lastMinuteHours` (48; 1–168), `hugeCommitLines` (1000; 100–100,000), `messageStopWords` (up to 50) |
-| `attainment` | `targetPct` (60), level thresholds 70 / 60 / 50, `cieWeight` and `seeWeight` (0.5 each, steps of 0.05, adding to 1), `defaultTargetLevel` (2) |
+| `attainment` | `targetPct` (60), level thresholds 70 / 60 / 50, `cieWeight` and `seeWeight` (0.5 each, steps of 0.05, adding to 1), `directPct` (80, steps of 5: how much of a programme outcome's value the marks are, the rest being the students' survey), `defaultTargetLevel` (2) |
 | `engagement` | `windowDays` (28), weights 30 / 20 / 25 / 15 / 10 (attendance, video, timeliness, practice, activity), `highBand` (70), `mediumBand` (40), `trendDelta` (10) |
 
 **Marking policies** (M24; `lib/schemas/marking.ts`, the collection `markingPolicies`, at most 50 a workspace) say how a university marks and whom each of them is for: the batches that began in `fromYear` or later (empty: every batch), of the programmes and courses it names (none: all). `policyFor` (`lib/domain/marking.ts`) gives a class the one that names its course, else its programme, else one for all, and of those the one that begins last. Its `rules`:
@@ -645,7 +645,7 @@ On every path: `Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'
 
 ### 5.11 AI data policy — `lib/integrations/ai.ts`
 
-- **Sent:** question text; a topic a teacher types; outcome statements and thinking levels; programme outcome titles; numeric engagement figures with labels; and, for a mark suggestion, the question, its model answer, its criteria and the answer's text, never who wrote it.
+- **Sent:** question text; a topic a teacher types; outcome statements and thinking levels; a programme's outcomes, by name and statement; numeric engagement figures with labels; and, for a mark suggestion, the question, its model answer, its criteria and the answer's text, never who wrote it.
 - **Never sent:** names, roll numbers, emails, file contents, the marks of identifiable people.
 - AI output is a suggestion: a mark suggestion fills the grading form and counts only when the grader saves; drafts wait in the bank or the test as AI drafts, and a test holding one cannot be published until a teacher accepts it.
 - The key is server-only (`OPENAI_API_KEY`); without it the helpers say "AI suggestions are not set up." and send nothing. Live captions are the host's own speech, recognised by the host's browser, which sends it to the browser's maker; the host turns them on, the menu says so, and nothing is stored.
@@ -766,7 +766,7 @@ A file is here only if two or more routes use it, or it is a required client bou
 | `brand-mark` (server) | `BrandMark` | The product mark | `(app)` and `(auth)` layouts, `not-found` |
 | `checklist` (server) | `Checklist`, `ChecklistStep` | A set-up checklist; on a phone only the step to do now is explained. M24: a step may open a window of its own page, wait for another step, and say what it brought | `/catalog/[id]`, Overview, `/structure` |
 | `choice` (client) | `Choice`, `Several`, `FilterChoice`, `Option`; `Dropdown` and `Combobox`, the bare controls for a box of a table (M24) | The control that follows how many options there are (UX-15): radios, a dropdown, or a search; several as tick boxes or a search; a filter's dropdown. M20b: radios that each carry an icon stand as one joined list; `Several` keeps what was ticked on another page of a list that comes a page at a time, and lists it | Most forms and filter rows |
-| `course-outcomes`, `co-po-matrix` (server); `co-po-editor` (client) | `CourseOutcomes`; `CoPoMatrix`, `MatrixFrame`, `OutcomeColumn`, `AttainmentRow`, `levelTone`; `CoPoEditor` | A course's outcomes; the outcome matrix and attainment rows; the map editor | `/catalog/[id]`, `…/outcomes` |
+| `course-outcomes`, `co-po-matrix` (server); `co-po-editor` (client) | `CourseOutcomes`; `CoPoMatrix`, `MatrixFrame`, `AttainmentRows`, `levelTone`; `CoPoEditor` | A course's outcomes; the outcome matrix and attainment rows; the map editor | `/catalog/[id]`, `…/outcomes` |
 | `course-syllabus` (server), `list-editor` (client) | `CourseSyllabus`; `ListEditor` | A course's syllabus; editing a list of lines | `/catalog/[id]`, `…/syllabus` |
 | `code-editor` (client) | `CodeEditor` | CodeMirror (`value`, `language`, `label`, `onChange`) | in `AssessmentRunner` |
 | `copy-button` (client) | `CopyButton` | Copies a value | `/meetings/[meetingId]`, `/people`, builder, `AppSwitcher` |

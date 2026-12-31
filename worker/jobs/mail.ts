@@ -48,7 +48,6 @@ import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { mailQueue, type MailData, type MailName } from '@/lib/queue';
 import { MailJob, MailSend, PushJob, PushSend } from '@/lib/schemas/jobs';
-import { OUTCOME_CODES } from '@/lib/schemas/structure';
 import { BRAND } from '@/lib/schemas/common';
 import { workspaceInScope } from '@/lib/tenancy';
 import { runInWorkspace } from '@/worker/gate';
@@ -257,7 +256,7 @@ async function coursePlanPublished(offeringId: string, version: number): Promise
   }).lean();
   if (!course) return;
   const [program, enrolled, school] = await Promise.all([
-    Program.findById(offering.programId, { outcomeTitles: 1 }).lean(),
+    Program.findById(offering.programId, { outcomes: 1 }).lean(),
     Enrollment.distinct('studentId', { offeringId, status: 'active' }),
     schoolOfJob(),
   ]);
@@ -286,11 +285,7 @@ async function coursePlanPublished(offeringId: string, version: number): Promise
     syllabusPdfHref: course.syllabusFileKey ? workspaceUrl(school.slug, `/api/files/${course.syllabusFileKey}`) : null,
     objectives: course.objectives,
     cos: course.cos.map(({ code, statement, bloomLevels }) => ({ code, statement, bloomLevels })),
-    // In code order, PO1 … PO12 then PSO1 … PSO3.
-    outcomes: OUTCOME_CODES.flatMap((code) => {
-      const title = program?.outcomeTitles.find((o) => o.code === code)?.title;
-      return title ? [{ code, title }] : [];
-    }),
+    outcomes: (program?.outcomes ?? []).map(({ code, name }) => ({ code, title: name })),
   };
   for (let start = 0; start < enrolled.length; start += 500) {
     const students = await User.find(

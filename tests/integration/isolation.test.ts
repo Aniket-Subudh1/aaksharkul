@@ -133,6 +133,7 @@ import {
   makeProgram,
   makeUser,
   newId,
+  outcome,
   recordsOf,
   recordText as text,
   TEST_WORKSPACE_ID,
@@ -191,7 +192,11 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       status: 'active',
       schoolId: school._id,
     });
-    const program = await makeProgram({ code: 'BTECH', departmentId: department._id });
+    const program = await makeProgram({
+      code: 'BTECH',
+      departmentId: department._id,
+      outcomes: [outcome('PO1', `What ${name} teaches`)],
+    });
     const intake = await Intake.create({ programId: program._id, name: '2025', startYear: 2025, status: 'active' });
     // Their slip is not printed yet (M24).
     const waiting = { programId: program._id, intakeId: intake._id, loginId: 'R002' };
@@ -739,6 +744,14 @@ const TABLE: Record<string, Entry> = {
     a: (c) => courses.getOfferingCourse(id(c.A.offering)),
     b: (c) => courses.getOfferingCourse(id(c.B.offering)),
   },
+  'courses.columnsOf': {
+    a: (c) => courses.columnsOf(c.A.course, c.A.program._id),
+    b: (c) => courses.columnsOf(c.B.course, c.B.program._id),
+  },
+  'courses.getOutcomeColumns': {
+    a: (c) => courses.getOutcomeColumns(id(c.A.offering)),
+    b: (c) => courses.getOutcomeColumns(id(c.B.offering)),
+  },
   'courses.escapeRegex': { skip: pure },
   'engagement-views.getStudentEngagement': {
     a: (c) => engagementViews.getStudentEngagement(id(c.A.offering), id(c.A.student)),
@@ -799,10 +812,6 @@ const TABLE: Record<string, Entry> = {
   'internal-marks.givenMarks': {
     a: (c) => internalMarks.givenMarks(id(c.A.offering)),
     b: (c) => internalMarks.givenMarks(id(c.B.offering)),
-  },
-  'internal-marks.behindMarks': {
-    a: (c) => internalMarks.behindMarks(c.A.offering._id),
-    b: (c) => internalMarks.behindMarks(c.B.offering._id),
   },
   'internal-marks.gradedAttempts': {
     skip: 'a step of recomputeInternalMarks, given the assessments it read in scope (internal-marks.test.ts)',
@@ -1458,6 +1467,10 @@ const TABLE: Record<string, Entry> = {
     a: (c) => structure.getProgram(id(c.A.program)),
     b: (c) => structure.getProgram(id(c.B.program)),
   },
+  'structure.getProgramOutcomes': {
+    a: (c) => structure.getProgramOutcomes(id(c.A.program)),
+    b: (c) => structure.getProgramOutcomes(id(c.B.program)),
+  },
   'structure.listCurriculum': {
     a: (c) => structure.listCurriculum(id(c.A.program), 1, {}),
     b: (c) => structure.listCurriculum(id(c.B.program), 1, {}),
@@ -1696,6 +1709,7 @@ beforeAll(async () => {
   forbidden.set(B.id, 'Workspace B');
   for (const person of [B.owner, B.teacher, B.student]) forbidden.set(id(person), 'a person of B only');
   forbidden.set(APAAR, 'what B keeps of the shared account');
+  forbidden.set('What Beta teaches', 'an outcome of B’s programme');
   ownInB = new Set([
     B.id,
     id(B.offering),

@@ -2,12 +2,17 @@ import 'server-only';
 import { notFound } from 'next/navigation';
 import { isValidObjectId } from 'mongoose';
 import { instructs, offeringAccess, scopeDepartments } from '@/lib/auth/access';
-import { requireModule } from '@/lib/auth/modules';
+import { requireModule, requireOneOf } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { attainmentSettings } from '@/lib/data/attainment';
 import { termChoices } from '@/lib/data/terms';
 import { db } from '@/lib/db';
-import { computeProgramAttainment, type OfferingAttainment, type OutcomeCode } from '@/lib/domain/attainment';
+import {
+  computeProgramAttainment,
+  overallOf,
+  type OfferingAttainment,
+  type OutcomeValue,
+} from '@/lib/domain/attainment';
 import { Attainment } from '@/lib/models/attainment';
 import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
@@ -21,9 +26,10 @@ type Config = SettingsValue<'attainment'>;
 
 // M09 (T3, T4): the attainment records as the Outcomes tab and Reports › Attainment show them.
 
-export type AttainmentRecord = Omit<OfferingAttainment, 'warnings'> & {
+export type AttainmentRecord = Omit<OfferingAttainment, 'warnings' | 'outcomes'> & {
   config: Config;
-  cells: { coId: string; outcome: OutcomeCode; level: number }[];
+  cells: { coId: string; outcome: string; level: number }[];
+  outcomes: OutcomeValue[];
   warnings: string[];
   computedAt: Date;
   computedBy: string | null;
@@ -43,11 +49,13 @@ export async function getOfferingAttainment(offeringId: string): Promise<Offerin
   ]);
   if (offering?.category === 'skill') return null;
   const by = doc?.computedBy ? await User.findById(doc.computedBy, { name: 1 }).lean() : null;
+  // One worked out before there were surveys is the marks alone.
+  const config = doc && { ...doc.config, directPct: doc.config.directPct ?? 80 };
   return {
     canRecompute: instructs(access),
-    record: doc
+    record: config
       ? {
-          config: doc.config,
+          config,
           cos: doc.cos.map((co) => ({
             coId: String(co.coId),
             code: co.code,
@@ -55,10 +63,16 @@ export async function getOfferingAttainment(offeringId: string): Promise<Offerin
             cie: co.cie ?? null,
             value: co.value ?? null,
             met: co.met ?? null,
+            indirect: co.indirect ?? null,
           })),
           see: doc.see ?? null,
           cells: doc.cells.map((cell) => ({ coId: String(cell.coId), outcome: cell.outcome, level: cell.level })),
-          outcomes: doc.outcomes.map((o) => ({ code: o.code, value: o.value ?? null })),
+          outcomes: doc.outcomes.map(({ code, value = null, indirect = null }) => ({
+            code,
+            direct: value,
+            indirect,
+            ...overallOf(value, indirect, config.directPct),
+          })),
           warnings: doc.warnings,
           computedAt: doc.computedAt,
           computedBy: by?.name ?? null,
@@ -68,8 +82,10 @@ export async function getOfferingAttainment(offeringId: string): Promise<Offerin
 }
 
 export type ProgramAttainment = {
-  program: { id: string; code: string; name: string; titles: Partial<Record<OutcomeCode, string>> };
+  program: { id: string; code: string; name: string };
   target: number;
+  // How much of the overall value the marks are.
+  directPct: number;
   // Over 200 credit offerings in the batch across every term: the viewer is asked to pick a term.
   tooMany: boolean;
   courses: {
@@ -80,32 +96,32 @@ export type ProgramAttainment = {
     sections: number;
     // An offering of it, for the link to its Outcomes tab.
     offeringId: string;
-    outcomes: { code: OutcomeCode; value: number | null }[] | null;
+    outcomes: OutcomeValue[] | null;
   }[];
-  outcomes: { code: OutcomeCode; value: number | null }[];
+  outcomes: (OutcomeValue & { name: string })[];
+  // What its courses link to and it does not have.
+  warnings: string[];
 };
 
+// Whoever reads the reports, and whoever sets the outcomes, each in their part of the university.
+async function reader() {
+  const { viewer, permission } = await requireOneOf(['reports.view', 'outcomes.manage']);
+  await requireModule('outcomes');
+  await db();
+  return scopeDepartments(viewer, permission);
+}
+
 // T4 (M09 decision 4): a programme's attainment for one batch, in one term or every term, worked out from the
-// courses' stored records when the report opens. Admins see every programme; a head of department their own
-// department's.
+// courses' stored records when the report opens.
 export async function getProgramAttainment(input: {
   programId: string;
   intakeId: string;
   termId?: string;
 }): Promise<ProgramAttainment> {
-  const viewer = await requireViewer('reports.view');
-  await requireModule('outcomes');
+  const departments = await reader();
   if (![input.programId, input.intakeId, input.termId ?? input.intakeId].every(isValidObjectId)) notFound();
-  await db();
-  const program = await Program.findById(input.programId, {
-    code: 1,
-    name: 1,
-    departmentId: 1,
-    outcomeTitles: 1,
-  }).lean();
+  const program = await Program.findById(input.programId, { code: 1, name: 1, departmentId: 1, outcomes: 1 }).lean();
   if (!program) notFound();
-  // M19: a programme's report is for whoever sees the workspace's reports within their scope.
-  const departments = await scopeDepartments(viewer, 'reports.view');
   if (departments && !departments.some((id) => program.departmentId?.equals(id))) notFound();
   const offerings = await Offering.find(
     {
@@ -118,28 +134,27 @@ export async function getProgramAttainment(input: {
   )
     .limit(201)
     .lean();
-  const settings = await attainmentSettings();
-  const base = {
-    program: {
-      id: String(program._id),
-      code: program.code,
-      name: program.name,
-      titles: Object.fromEntries(program.outcomeTitles.map((t) => [t.code, t.title])),
-    },
-    target: settings.defaultTargetLevel,
-  };
-  if (offerings.length > 200) return { ...base, tooMany: true, courses: [], outcomes: [] };
+  const { defaultTargetLevel: target, directPct } = await attainmentSettings();
+  const base = { program: { id: String(program._id), code: program.code, name: program.name }, target, directPct };
+  if (offerings.length > 200) return { ...base, tooMany: true, courses: [], outcomes: [], warnings: [] };
   const [records, courses, terms] = await Promise.all([
-    Attainment.find({ offeringId: { $in: offerings.map((o) => o._id) } }, { offeringId: 1, outcomes: 1 }).lean(),
+    Attainment.find(
+      { offeringId: { $in: offerings.map((o) => o._id) } },
+      { offeringId: 1, outcomes: 1, cells: 1 },
+    ).lean(),
     Course.find({ _id: { $in: offerings.map((o) => o.courseId) } }, { code: 1, title: 1 }).lean(),
     Term.find({ _id: { $in: offerings.map((o) => o.termId) } }, { code: 1 }).lean(),
   ]);
   const courseOf = new Map(offerings.map((o) => [String(o._id), String(o.courseId)]));
+  const named = new Map((program.outcomes ?? []).map(({ code, name }) => [code, name]));
   const merged = computeProgramAttainment(
     records.map((r) => ({
       courseId: courseOf.get(String(r.offeringId)) ?? '',
-      outcomes: r.outcomes.map((o) => ({ code: o.code, value: o.value ?? null })),
+      outcomes: r.outcomes.map(({ code, value = null, indirect = null }) => ({ code, value, indirect })),
+      cells: r.cells.map(({ coId, outcome }) => ({ coId: String(coId), outcome })),
     })),
+    [...named.keys()],
+    directPct,
   );
   const termCode = new Map(terms.map((t) => [String(t._id), t.code]));
   return {
@@ -159,7 +174,8 @@ export async function getProgramAttainment(input: {
         };
       })
       .sort((a, b) => (a.code ?? a.title).localeCompare(b.code ?? b.title)),
-    outcomes: merged.outcomes,
+    outcomes: merged.outcomes.map((one) => ({ ...one, name: named.get(one.code) ?? '' })),
+    warnings: merged.warnings,
   };
 }
 
@@ -180,10 +196,7 @@ export async function getAttainmentFilters(filter: {
   intakeId?: string;
   termId?: string;
 }): Promise<AttainmentFilters> {
-  const viewer = await requireViewer('reports.view');
-  await requireModule('outcomes');
-  await db();
-  const departments = await scopeDepartments(viewer, 'reports.view');
+  const departments = await reader();
   const [programs, terms] = await Promise.all([
     !departments || departments.length > 0
       ? Program.find(departments ? { departmentId: { $in: departments } } : {}, { code: 1, name: 1 })

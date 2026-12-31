@@ -23,7 +23,7 @@ import { requireModule } from '@/lib/auth/modules';
 import { getCatalogCourse, type CatalogCourse } from '@/lib/data/courses';
 import { creditTotal, formatCredits, type ReadinessKey } from '@/lib/domain/catalog';
 import { statusTone, wordLabel } from '@/lib/format';
-import { CATALOG_LIMITS, OUTCOME_CODES } from '@/lib/schemas/structure';
+import { CATALOG_LIMITS } from '@/lib/schemas/structure';
 
 // The session plan's kinds; a theory session is written without a prefix (parseSessionLines).
 const SESSION_KIND_CHOICES = [
@@ -43,8 +43,6 @@ const Search = z.object({
   new: z.string().max(60).optional().catch(undefined),
 });
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-// Fixed codes; a programme gives them titles, so the catalogue grid shows the codes alone.
-const OUTCOMES = OUTCOME_CODES.map((code) => ({ code, title: '' }));
 // Each readiness step opens its editor (FormDialog `openParam`) or the tab where it is done.
 const EDITOR: Record<ReadinessKey, string> = {
   coordinator: '?new=coordinator',
@@ -141,7 +139,7 @@ async function Course({
       )}
       {tab === 'syllabus' && <CourseSyllabus course={course} base={href('syllabus')} open={search.new} />}
       {tab === 'outcomes' && (
-        <CourseOutcomes course={course} outcomes={OUTCOMES} base={href('outcomes')} open={search.new} />
+        <CourseOutcomes course={course} outcomes={course.outcomes} base={href('outcomes')} open={search.new} />
       )}
       {tab === 'sessions' && <SessionPlan course={course} />}
     </>

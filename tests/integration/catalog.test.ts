@@ -202,7 +202,7 @@ describe('course outcomes, one at a time (M03b)', () => {
 });
 
 describe('saveCoMap (AC-M01b-05)', () => {
-  it('refuses codes outside PO1–PO12 and PSO1–PSO3 and levels outside 1–3, and audits the changed cells', async () => {
+  it('refuses codes outside PO1–PO15 and PSO1–PSO5 and levels outside 1–3, and audits the changed cells', async () => {
     const coId = newId();
     const coordinator = await makeUser({ presets: ['teacher'] });
     const course = await makeCourse({
@@ -211,7 +211,7 @@ describe('saveCoMap (AC-M01b-05)', () => {
     });
     const courseId = String(course._id);
     await signInAs(coordinator);
-    expect(await saveCoMap(form({ courseId, 'cell[]': `${coId}:PO13:2` }))).toMatchObject({
+    expect(await saveCoMap(form({ courseId, 'cell[]': `${coId}:PO16:2` }))).toMatchObject({
       ok: false,
       code: 'VALIDATION',
     });

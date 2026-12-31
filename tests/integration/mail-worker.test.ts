@@ -536,9 +536,9 @@ describe('mail worker', () => {
       name: 'B.Tech CSE',
       departmentId,
       durationSemesters: 8,
-      outcomeTitles: [
-        { code: 'PSO1', title: 'Higher education' },
-        { code: 'PO1', title: 'Engineering knowledge' },
+      outcomes: [
+        { code: 'PO1', kind: 'po', name: 'Engineering knowledge', statement: 'Apply what engineers know.' },
+        { code: 'PSO1', kind: 'pso', name: 'Higher education', statement: '' },
       ],
     });
     const course = await m.Course.create({
@@ -597,7 +597,7 @@ describe('mail worker', () => {
       expect(mail.html).toContain('Arrays (2+4+2 hours)');
       expect(mail.html).toContain('Understand, Apply');
       expect(mail.html).toContain('credits 1-2-1');
-      // Programme outcome titles, in code order.
+      // The programme's outcomes by name, in code order.
       expect(mail.html.indexOf('Engineering knowledge')).toBeLessThan(mail.html.indexOf('Higher education'));
       // T7b: students open their course at the workspace's address.
       expect(mail.html).toMatch(new RegExp(`http://test-[a-f\\d]{24}\\.localhost:3000/courses/${offering._id}`));
