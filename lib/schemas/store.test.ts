@@ -355,6 +355,8 @@ describe('the platform’s settings (STO-13, D12)', () => {
     expect(PLATFORM_SETTINGS.payoutTax.parse({})).toEqual({ confirmed: false, ratePct: null });
     const none = { doc: null, version: 0, updatedAt: null };
     expect(PLATFORM_SETTINGS.policies.parse({})).toEqual({ terms: none, teachers: none, refunds: none, privacy: none });
+    // M25: nor a price for the own-domain add-on.
+    expect(PLATFORM_SETTINGS.addon.parse({})).toEqual({ price: null });
   });
 
   it('start the rules and the fees at the numbers the owner chose', () => {
@@ -406,6 +408,14 @@ describe('the platform’s settings (STO-13, D12)', () => {
     ['fees', { marketPct: '5.125' }, false],
     ['payoutTax', { ratePct: '51' }, false],
     ['payoutTax', { ratePct: '0' }, true],
+    // The add-on's price a year, in paise: from Rs 1 to Rs 10,00,000, or none.
+    ['addon', { price: null }, true],
+    ['addon', { price: 99 }, false],
+    ['addon', { price: 100 }, true],
+    ['addon', { price: 299_900 }, true],
+    ['addon', { price: 2999.5 }, false],
+    ['addon', { price: 100_000_000 }, true],
+    ['addon', { price: 100_000_001 }, false],
   ] as const)('%s %o → %s', (key, value, ok) => {
     expect(PLATFORM_SETTINGS[key].safeParse(value).success).toBe(ok);
   });

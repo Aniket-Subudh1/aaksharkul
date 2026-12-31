@@ -15,17 +15,28 @@ export const SITE_LIMITS = {
   // How long we look for a new domain's record before we give up, and how long its certificate may take.
   waitHours: 72,
   issueHours: 24,
+  // The console lists an add-on as ending from this many days before its last paid day.
+  endingDays: 30,
 } as const;
 
-export const RequestAddon = z.object({
-  note: z.string().trim().max(SITE_LIMITS.note, `Use at most ${SITE_LIMITS.note} characters.`).default(''),
-});
+const note = z.string().trim().max(SITE_LIMITS.note, `Use at most ${SITE_LIMITS.note} characters.`).default('');
 
-// The superadmin's: the last day the add-on is paid for. An empty day takes it away.
+export const RequestAddon = z.object({ note });
+
+// The superadmin's: the last day the add-on is paid for, and a word on the payment for the activity log. An empty day
+// takes it away.
 export const SetSitePaid = z.object({
   workspaceId: objectId,
   paidUntil: z.union([istDate, z.literal('')], 'Enter a date.'),
+  note,
 });
+
+// The superadmin's: what the add-on costs a year, in rupees as typed and before GST. Empty: no price is shown.
+export const SetAddonPrice = z.object({ price: z.string().trim().max(20, 'Enter a price like 2999.') });
+
+// The console's list, by the add-on: workspaces that asked for it, and those whose paid day is near or over.
+export const ADDON_FILTERS = ['asked', 'ending'] as const;
+export type AddonFilter = (typeof ADDON_FILTERS)[number];
 
 export const AddDomain = z.object({
   host: z

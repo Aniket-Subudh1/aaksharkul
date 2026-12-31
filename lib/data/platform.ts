@@ -13,6 +13,7 @@ import { Complaint } from '@/lib/models/complaint';
 import { EngagementDaily } from '@/lib/models/engagement-daily';
 import { Membership } from '@/lib/models/membership';
 import { PlatformDay } from '@/lib/models/platform-day';
+import { SiteDomain } from '@/lib/models/site-domain';
 import { Offering } from '@/lib/models/offering';
 import { Order } from '@/lib/models/order';
 import { NO_ID } from '@/lib/models/tenant';
@@ -23,6 +24,7 @@ import { Workspace } from '@/lib/models/workspace';
 import { computeQueue, mailQueue, mediaQueue, syncQueue, workerReports } from '@/lib/queue';
 import { pageSize } from '@/lib/schemas/common';
 import type { ModuleKey, WorkspaceKind } from '@/lib/schemas/modules';
+import { SITE_LIMITS, type AddonFilter, type DomainStatus } from '@/lib/schemas/sites';
 import type { WORKSPACE_STATUSES } from '@/lib/schemas/workspace';
 import { acrossWorkspaces, jobWorkspace, withWorkspace } from '@/lib/tenancy';
 
@@ -39,6 +41,8 @@ export type WorkspaceRow = {
   members: number;
   courses: number;
   createdAt: Date;
+  // M25 (SIT-01): when its Owner asked for the own-domain add-on, until it is turned on; and its last paid day.
+  addon: { askedAt: Date | null; paidUntil: Date | null };
   // People who learned there, today and in each of the last 12 weeks (a sum of each day's), oldest first.
   learnersToday: number;
   trend: number[];
@@ -93,24 +97,35 @@ async function trendsOf(ids: Types.ObjectId[], today: string) {
   return out;
 }
 
+// The console's list by the add-on: the workspaces that asked for it, the longest wait first; or those that have it
+// and whose last paid day is over or within thirty days, the nearest first. Each reads its own index.
+function byAddon(addon: AddonFilter, today: Date) {
+  if (addon === 'asked') return { query: { siteRequestedAt: { $gt: new Date(0) } }, sort: 'siteRequestedAt' };
+  const until = new Date(today.getTime() + SITE_LIMITS.endingDays * 86_400_000);
+  return { query: { sitePaidUntil: { $lte: until }, modules: 'site' as const }, sort: 'sitePaidUntil' };
+}
+
 // Newest first; a word is looked for in names and addresses.
 export async function listWorkspaces(filter: {
   q?: string;
   kind?: WorkspaceKind;
   status?: Status;
+  addon?: AddonFilter;
   page: number;
 }): Promise<{ rows: WorkspaceRow[]; total: number }> {
   await requirePlatform();
   await db();
   const q = filter.q?.trim();
+  const addon = filter.addon ? byAddon(filter.addon, istDateToDate(istDayKey(new Date()))) : null;
   const query = {
     ...(q ? { $or: [{ $text: { $search: q } }, { slug: q.toLowerCase() }] } : {}),
     ...(filter.kind ? { kind: filter.kind } : {}),
     ...(filter.status ? { status: filter.status } : {}),
+    ...addon?.query,
   };
   const [docs, total] = await Promise.all([
-    Workspace.find(query, { name: 1, slug: 1, kind: 1, status: 1, createdAt: 1 })
-      .sort({ _id: -1 })
+    Workspace.find(query, { name: 1, slug: 1, kind: 1, status: 1, createdAt: 1, siteRequestedAt: 1, sitePaidUntil: 1 })
+      .sort(addon?.sort ?? { _id: -1 })
       .skip((filter.page - 1) * pageSize)
       .limit(pageSize)
       .lean(),
@@ -130,6 +145,7 @@ export async function listWorkspaces(filter: {
       members: members.get(String(w._id)) ?? 0,
       courses: courses.get(String(w._id)) ?? 0,
       createdAt: w.createdAt,
+      addon: { askedAt: w.siteRequestedAt ?? null, paidUntil: w.sitePaidUntil ?? null },
     })),
     total,
   };
@@ -154,6 +170,8 @@ export type WorkspaceDetail = WorkspaceRow & {
   paid: { orders: number; amount: number; older: number };
   // M22b (VID-14): what its lesson videos take in storage.
   videoBytes: number;
+  // M25 (SIT-02): its own domain, and how that stands.
+  ownDomain: { host: string; status: DomainStatus } | null;
 };
 
 // One workspace, for its window (`/platform/workspaces?workspace=<id>`). Null when there is none.
@@ -165,7 +183,7 @@ export async function getWorkspace(id: string): Promise<WorkspaceDetail | null> 
   if (!w) return null;
   const today = istDayKey(new Date());
   const monday = Types.ObjectId.createFromTime(istDateToDate(weekOf(today)).getTime() / 1000);
-  const [{ members, courses }, people, trends, year, week, hand, running, videos] = await Promise.all([
+  const [{ members, courses }, people, trends, year, week, hand, running, videos, domain] = await Promise.all([
     countsOf([w._id]),
     User.find({ _id: { $in: [w.ownerId, w.transfer?.toUserId ?? w.ownerId] } }, { name: 1, email: 1 }).lean(),
     trendsOf([w._id], today),
@@ -185,6 +203,7 @@ export async function getWorkspace(id: string): Promise<WorkspaceDetail | null> 
     withWorkspace(id, () => handStanding()),
     withWorkspace(id, () => runningOrders(new Date(), 5_000)),
     withWorkspace(id, videoBytes),
+    withWorkspace(id, () => SiteDomain.findOne({}, { host: 1, status: 1 }).lean()),
   ]);
   const byDay = new Map(year.map((r) => [r.day, r.learners]));
   const busiest = Math.max(0, ...byDay.values());
@@ -203,6 +222,8 @@ export async function getWorkspace(id: string): Promise<WorkspaceDetail | null> 
     members: members.get(id) ?? 0,
     courses: courses.get(id) ?? 0,
     createdAt: w.createdAt,
+    addon: { askedAt: w.siteRequestedAt ?? null, paidUntil: w.sitePaidUntil ?? null },
+    ownDomain: domain && { host: domain.host, status: domain.status },
     modules: w.modules,
     learnersToday: trends.get(id)?.today ?? 0,
     trend: trends.get(id)?.trend ?? Array<number>(WEEKS).fill(0),

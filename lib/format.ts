@@ -3,6 +3,7 @@ import type { EngagementBand, EngagementSignal, EngagementTrend } from '@/lib/sc
 import { roundHalfUp } from '@/lib/domain/round';
 import type { Component } from '@/lib/schemas/exams';
 import type { PartSource } from '@/lib/schemas/marking';
+import type { DomainStatus } from '@/lib/schemas/sites';
 import type { Trend } from '@/lib/schemas/marks';
 import type { ClassState, OFFERING_STATUSES } from '@/lib/schemas/structure';
 
@@ -138,6 +139,9 @@ const TONE: Record<string, Tone> = {
   graded: 'success',
   to_grade: 'warning',
   missing: 'outline',
+  // M25: a workspace's own domain on its way (connected is `active`, given up `failed`).
+  waiting: 'warning',
+  issuing: 'warning',
   // M10: an engagement band.
   high: 'success',
   medium: 'warning',
@@ -283,6 +287,14 @@ export const TREND_LABEL: Record<Trend, string> = {
 
 // M10: engagement's bands, signals and trend.
 export const BAND_LABEL: Record<EngagementBand, string> = { high: 'High', medium: 'Medium', low: 'Low' };
+
+// M25: how a workspace's own domain stands.
+export const DOMAIN_LABEL: Record<DomainStatus, string> = {
+  waiting: 'Waiting for its record',
+  issuing: 'Getting its certificate',
+  active: 'Connected',
+  failed: 'Not connected',
+};
 export const CLASS_STATE: Record<ClassState, string> = {
   no_teacher: 'No teacher',
   draft: 'Not open yet',

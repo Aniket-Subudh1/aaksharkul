@@ -17,6 +17,7 @@ const PARSE: { [K in PlatformKey]: (stored: unknown) => PlatformSettings[K] } = 
   fees: (stored) => PLATFORM_SETTINGS.fees.parse(stored ?? {}),
   payoutTax: (stored) => PLATFORM_SETTINGS.payoutTax.parse(stored ?? {}),
   policies: (stored) => PLATFORM_SETTINGS.policies.parse(stored ?? {}),
+  addon: (stored) => PLATFORM_SETTINGS.addon.parse(stored ?? {}),
 };
 
 export const parseSetting = <K extends PlatformKey>(key: K, stored: unknown): PlatformSettings[K] => PARSE[key](stored);

@@ -1,8 +1,9 @@
 import 'server-only';
 import { requireOneOf } from '@/lib/auth/modules';
+import { getPlatformSetting } from '@/lib/data/platform-settings';
 import { cacheTags, expireTags } from '@/lib/cache-tags';
 import { db } from '@/lib/db';
-import { addressUrl } from '@/lib/domain/hosts';
+import { addressUrl, ownUrl } from '@/lib/domain/hosts';
 import { connectName } from '@/lib/domain/sites';
 import { env } from '@/lib/env';
 import { SiteDomain } from '@/lib/models/site-domain';
@@ -16,13 +17,19 @@ export type SiteSection = {
   on: boolean;
   requestedAt: Date | null;
   paidUntil: Date | null;
+  // What the add-on costs a year, in paise and before GST; null while the platform has named no price.
+  price: number | null;
   // The free address, as its students type it.
   address: string;
   domain: {
     host: string;
+    // Where it opens once it is connected.
+    url: string;
     status: DomainStatus;
     // The one record its provider needs: the domain points to this name.
     pointsTo: string;
+    // Whether its record was found: what it then waits for is its certificate, not anything its owner does.
+    seen: boolean;
     // What is wrong, in words for whoever set it up.
     reason: string | null;
     checkedAt: Date | null;
@@ -35,22 +42,26 @@ export async function getSiteSection(): Promise<SiteSection> {
   const { viewer } = await requireOneOf(['workspace.settings', 'site.manage']);
   await db();
   const { APP_URL, SITE_DOMAIN } = env();
-  const [workspace, domain] = await Promise.all([
+  const [workspace, domain, addon] = await Promise.all([
     Workspace.findById(viewer.workspace?.id, { slug: 1, modules: 1, siteRequestedAt: 1, sitePaidUntil: 1 }).lean(),
-    SiteDomain.findOne({}, { host: 1, token: 1, status: 1, reason: 1, checkedAt: 1 }).lean(),
+    SiteDomain.findOne({}, { host: 1, token: 1, status: 1, reason: 1, checkedAt: 1, seenAt: 1 }).lean(),
+    getPlatformSetting('addon'),
   ]);
   const on = workspace?.modules.includes('site') ?? false;
   return {
     on,
     requestedAt: workspace?.siteRequestedAt ?? null,
     paidUntil: workspace?.sitePaidUntil ?? null,
+    price: addon.price,
     address: workspace ? new URL(addressUrl(workspace.slug, '/', APP_URL, SITE_DOMAIN)).host : '',
     domain:
       on && domain
         ? {
             host: domain.host,
+            url: ownUrl(domain.host, '/', APP_URL),
             status: domain.status,
             pointsTo: connectName(domain.token, SITE_DOMAIN),
+            seen: Boolean(domain.seenAt),
             reason: domain.reason ?? null,
             checkedAt: domain.checkedAt ?? null,
           }

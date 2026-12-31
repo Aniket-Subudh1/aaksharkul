@@ -29,6 +29,9 @@ const DAY = 24 * 60 * 60_000;
 // J1: the Owner asks. Nothing is turned on by it: the platform's people are told, and turn the add-on on once it is
 // paid for.
 export const requestSiteAddon = action({ input: RequestAddon, can: 'workspace.settings' }, async ({ note }, viewer) => {
+  if (viewer.workspace?.modules.includes('site')) {
+    throw new AppError('CONFLICT', 'Your workspace has its own domain already.');
+  }
   const workspaceId = await workspaceInScope();
   await limit('site-request', workspaceId, 1, DAY);
   await db();

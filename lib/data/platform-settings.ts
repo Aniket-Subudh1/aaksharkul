@@ -24,22 +24,15 @@ export async function getPlatformSetting<K extends PlatformKey>(key: K): Promise
   return parseSetting(key, await readStored(key));
 }
 
-async function everySetting(): Promise<PlatformSettings> {
-  const [seller, grievance, tax, rules, fees, payoutTax, policies] = await Promise.all([
+// STO-13, D12: whether anything may be sold, and what is still needed. Public: every page that sells asks it.
+export async function getStoreState(): Promise<{ open: boolean; missing: string[] }> {
+  const [seller, grievance, tax, policies] = await Promise.all([
     getPlatformSetting('seller'),
     getPlatformSetting('grievance'),
     getPlatformSetting('tax'),
-    getPlatformSetting('rules'),
-    getPlatformSetting('fees'),
-    getPlatformSetting('payoutTax'),
     getPlatformSetting('policies'),
   ]);
-  return { seller, grievance, tax, rules, fees, payoutTax, policies };
-}
-
-// STO-13, D12: whether anything may be sold, and what is still needed. Public: every page that sells asks it.
-export async function getStoreState(): Promise<{ open: boolean; missing: string[] }> {
-  const missing = storeMissing(await everySetting(), paymentsConfigured());
+  const missing = storeMissing({ seller, grievance, tax, policies }, paymentsConfigured());
   return { open: missing.length === 0, missing };
 }
 
@@ -62,6 +55,7 @@ export async function getPlatformSettings(): Promise<{
     fees: parseSetting('fees', of('fees')?.value ?? null),
     payoutTax: parseSetting('payoutTax', of('payoutTax')?.value ?? null),
     policies: parseSetting('policies', of('policies')?.value ?? null),
+    addon: parseSetting('addon', of('addon')?.value ?? null),
   };
   const changedAt: Partial<Record<PlatformKey, Date>> = {};
   for (const key of platformKey.options) {

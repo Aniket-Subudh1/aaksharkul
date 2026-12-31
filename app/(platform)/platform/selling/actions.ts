@@ -6,8 +6,10 @@ import { z } from 'zod';
 import { platformAction } from '@/lib/action';
 import { cacheTags } from '@/lib/cache-tags';
 import { db } from '@/lib/db';
+import { toPaise } from '@/lib/domain/money';
 import { AppError } from '@/lib/errors';
 import { PlatformSetting } from '@/lib/models/platform-setting';
+import { SetAddonPrice } from '@/lib/schemas/sites';
 import { PLATFORM_SETTINGS, platformKey, SavePolicy, STORE_LIMITS, type PlatformKey } from '@/lib/schemas/store';
 
 // M21 (STO-13; J9): the superadmin's settings for selling. They belong to no workspace's activity log, so each
@@ -32,7 +34,7 @@ async function keep(
   refresh();
 }
 
-const SaveSection = z.looseObject({ key: platformKey.exclude(['policies']) });
+const SaveSection = z.looseObject({ key: platformKey.exclude(['policies', 'addon']) });
 
 // One section: the seller, the grievance officer, the tax, the rules, the fees or the tax on payouts. A modal may
 // show a part of a section: what it does not send stays as it is.
@@ -64,4 +66,20 @@ export const savePolicy = platformAction(SavePolicy, async ({ policy, doc }, vie
   // The history says which policy changed and its versions; the texts themselves would not fit fifty times over.
   const versions = (value: typeof before) => ({ policy, version: value[policy].version });
   await keep('policies', after, { before: versions(before), after: versions(after) }, viewer.id);
+});
+
+// M25 (SIT-01): what a workspace pays a year for its own domain, typed in rupees and before GST. An empty box takes the
+// price away, and a workspace that asks is told to ask for it.
+export const saveAddonPrice = platformAction(SetAddonPrice, async ({ price: typed }, viewer) => {
+  const parsed = PLATFORM_SETTINGS.addon.safeParse({ price: typed === '' ? null : toPaise(typed) });
+  if (!parsed.success || (typed !== '' && parsed.data.price === null)) {
+    const message = 'Enter a price from 1 to 10,00,000 rupees, or leave it empty.';
+    throw new AppError('VALIDATION', message, { price: [message] });
+  }
+  await db();
+  const before = PLATFORM_SETTINGS.addon.parse(
+    (await PlatformSetting.findById('addon', { value: 1 }).lean())?.value ?? {},
+  );
+  if (before.price === parsed.data.price) return;
+  await keep('addon', parsed.data, { before, after: parsed.data }, viewer.id);
 });

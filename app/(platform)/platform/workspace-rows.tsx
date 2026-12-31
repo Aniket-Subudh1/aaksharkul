@@ -6,6 +6,7 @@ import type { WorkspaceRow } from '@/lib/data/platform';
 import { formatDate } from '@/lib/format';
 
 const count = new Intl.NumberFormat('en-IN');
+const dayOf = (day: Date | null) => (day ? formatDate(day) : '');
 export const KIND_NAME = { individual: 'Individual', institute: 'Institute', university: 'University' } as const;
 
 // J8: workspaces as rows of their building, name, people and the last 12 weeks of learning; a row opens the workspace's
@@ -14,11 +15,16 @@ export function WorkspaceRows({
   rows,
   at,
   full = false,
+  last,
 }: {
   rows: WorkspaceRow[];
   at: (id: string) => string;
   full?: boolean;
+  // M25: the list by the own-domain add-on ends in the day it was asked for, or the last paid day.
+  last?: 'asked' | 'ending';
 }) {
+  const when = ({ addon, createdAt }: WorkspaceRow) =>
+    last === 'asked' ? addon.askedAt : last === 'ending' ? addon.paidUntil : createdAt;
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[44rem] border-separate border-spacing-0 text-sm">
@@ -36,7 +42,9 @@ export function WorkspaceRows({
               Learned today
             </th>
             <th scope="col">Status</th>
-            {full && <th scope="col">Created</th>}
+            {full && (
+              <th scope="col">{last === 'asked' ? 'Asked on' : last === 'ending' ? 'Paid until' : 'Created'}</th>
+            )}
           </tr>
         </thead>
         <tbody className="[&>tr:not(:last-child)>td]:border-b [&>tr>td]:px-3 [&>tr>td]:py-2.5">
@@ -67,7 +75,7 @@ export function WorkspaceRows({
                   {w.status === 'suspended' ? 'Suspended' : 'Active'}
                 </Badge>
               </td>
-              {full && <td className="whitespace-nowrap">{formatDate(w.createdAt)}</td>}
+              {full && <td className="whitespace-nowrap">{dayOf(when(w))}</td>}
             </tr>
           ))}
         </tbody>

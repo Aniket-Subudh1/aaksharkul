@@ -95,7 +95,7 @@ At the end: the `site` module works end to end for own domains; the superadmin t
 
 - **SIT-01** The add-on: asked for by the Owner, turned on by the superadmin, with a last paid day.
 - **SIT-02** One own domain per workspace (a sub-domain such as `learn.acme.com`), proved by a TXT record, routed by a CNAME, its certificate issued and renewed automatically; refused unless the workspace has the add-on and the proof passes; checked again every night.
-- **SIT-03** The own domain opens the workspace as its address does: `classifyHost` gains `own`, and M19's session, sign-in and hop apply unchanged. The address goes on working and leads to the domain (308), so no link sent before is lost.
+- **SIT-03** The own domain opens the workspace as its address does: `classifyHost` gains `own`, and M19's session, sign-in and hop apply unchanged. The address goes on working and leads to the domain, so no link sent before is lost: the start of a hop by a 308, the pages anyone opens from inside the page, as an old address has done since M20 (M25 Q2).
 - **SIT-04** A full-screen site editor: three templates; name and logo (from the workspace), two colours, up to seven sections in any order, up to 24 courses; live preview; **Publish site** renders static pages to R2; prices republished within a minute of a change; Buy goes to the live checkout.
 - **SIT-05** Titles, descriptions, canonical address, share previews, `robots.txt` and `sitemap.xml` for every workspace address.
 - **SIT-06** With the add-on on: no "Powered by Aaksharkul" on pages, e-mails and files; mail from the workspace's own domain once its records are there (§8.6).
@@ -119,20 +119,20 @@ At the end: the `site` module works end to end for own domains; the superadmin t
 
 ### J1 · The Owner asks for the add-on (typed: 0, or 1 optional)
 
-1. Settings → section **Workspace** (M20) shows a read-only line: "Own domain and site · Not included" and a link button "Get your own domain".
-2. Modal "Get your own domain": "Your own domain, a landing page you design, and no mention of Aaksharkul on your pages." Price line from the platform settings, for example "Rs 2,999 a year + 18% GST (Rs 3,538.82 in all)" (§19 Q1), or, while the owner has not set a price, "Ask us for the price." One field: "Anything we should know (optional)", a text area. Main button "Send request".
-3. Success in the modal: "Request sent. We will write to you at owner@example.com within two working days." The line now reads "Own domain and site · Requested on 16 Dec 2026".
+1. Settings → section **Your brand** (M20) shows a read-only line under the address: "Own domain · Not included" and the button "Get your own domain".
+2. Modal "Get your own domain": what it brings, as three lines (the domain in place of the address, "Powered by Aaksharkul" gone from pages and e-mails, the address leading to the domain; the landing page joins them in Part 3). Price line from the platform settings, for example "Rs 2,999 a year + 18% GST (Rs 3,538.82 in all)" (§19 Q1), or, while the owner has not set a price, "Ask us for the price." One field: "Anything we should know (optional)", a text area. Main button "Send request".
+3. Success in the modal: "Request sent. We will write to you at owner@example.com within two working days." The line now reads "Own domain · Requested on 16 Dec 2026".
 4. The superadmin gets an e-mail and sees the workspace under the console filter "Asked for an own domain".
 
 ### J2 · The superadmin turns it on after payment (typed: 1)
 
 1. Payment is collected outside the app at first (§19 Q2); the platform's accounts issue the GST invoice.
-2. Console → the workspace → section **Own domain**: "Requested on 16 Dec 2026 · Paid until: not paid". Edit opens modal "Own domain add-on": "Paid until" (date picker, typed 1) and "Note (optional)". Main button "Save changes".
+2. Console → the workspace's window says "Asked for an own domain on 16 Dec 2026". **Change add-on** opens "Own domain add-on" inside it: "Paid until" (date picker, typed 1) and "Note". Main button "Save changes".
 3. The modules modal (M20, UX-11) turns on **Own site**. The workspace's Owner is e-mailed: "Your own domain and site are ready. Open Settings to set them up."
 
 ### J3 · The Owner sees what the add-on opened (typed: 0)
 
-Settings gains the section **Own domain and site**: "Your address · asha.<SITE_DOMAIN> (free; change it in Your brand)"; "Your domain · None" with **Add domain**; "Mail from your domain · Not set up"; "Site · Not published" with **Open site editor**.
+Settings gains the section **Own domain**: "Your address · asha.<SITE_DOMAIN> · free, and yours to keep"; "Your domain · None yet. Add one if you own a domain: your address works without it." with **Add domain**; "Included until". The site's rows join it in Part 3, and mail from the domain with the mail service.
 
 ### J4 · The Owner connects their own domain (typed: 1, plus one record at their DNS provider)
 
@@ -230,10 +230,14 @@ Indexes: `{ workspaceId: 1 }` unique (the plugin keeps it per workspace; the edi
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `siteRequestedAt` | Date | no | J1 |
+| `siteRequestedAt` | Date | no | J1: when its Owner asked. Taken away when the add-on is turned on: the request is answered |
 | `sitePaidUntil` | Date | no | J2: the last paid day, at its start; the Owner is reminded 14 days and 1 day before it |
 | `domain` | String \| null | no | its own domain while that is connected, written by the domain's look and by **Remove domain** alone; every link to the workspace is built from it (`workspaceUrl`) |
 | `mailDomain` | — | — | with the mail, later (D40) |
+
+Indexes (new): `{ siteRequestedAt: 1 }` and `{ sitePaidUntil: 1 }`, both sparse, for the console's list (§7.8): who asked, the longest wait first, and whose last paid day is over or within thirty days (`SITE_LIMITS.endingDays`), the nearest first.
+
+The add-on's price is a setting of the platform, not of a workspace: `platformSettings` gains the key `addon`, `{ price }` in paise a year before GST, or null while the owner has named none (`lib/schemas/store.ts`).
 
 ### 5.4 Storage
 
@@ -258,22 +262,26 @@ Presets (01 §7.3): **Owner** and **Admin** hold `site.manage` (Admin has all bu
 
 Patterns from 04-UX §2; controls from 04-UX §3. Every screen: one main button (UX-25), main information and button on the first screen at 1366×768 and 360×800 (UX-21).
 
-### 7.1 Settings → section "Workspace" (M20's page) · line "Own domain and site"
+### 7.1 Settings → section "Your brand" (M20's page) · line "Own domain"
 
-- Pattern: a read-only line in an existing section (UX-01). Who: `workspace.settings`. Live region (it shows the request date, set by an action; pre-loadable would also be allowed, but the section around it is M20's decision).
-- Values: "Not included" + link button "Get your own domain" · "Requested on <date>" · "Included until <date>".
-- Modal **Get your own domain** (medium): price text (read-only); "Anything we should know (optional)": text area, ≤ 500. Main button "Send request". Rate: one request a day per workspace.
+- Pattern: a read-only line in an existing section (UX-01), under **Address**, where a workspace looks at its address (the owner's yes to the mock-ups, 1 Jan 2027; December had it in **Workspace**). Who: `workspace.settings`. Live region.
+- Values: "Not included" with the button **Get your own domain** · "Requested on <date>" and "We will write to you within two working days." · with the add-on, the domain and how it stands, or "Included", with **Open**, which leads to §7.2's section.
+- The small picture of the sign-in page beside the section loses "Powered by Aaksharkul" for a workspace with the add-on (SIT-06).
+- Modal **Get your own domain** (medium; `?new=own-domain`, UX-14): what the add-on brings, as three lines; the price a year with its GST and the sum, or "Ask us for the price" while the platform has named none; "Anything we should know": a text area that grows, at most 500 characters, which may stay empty (UX-15, UX-20). Main button **Send request** (UX-25). One request a day per workspace, and none from a workspace that has the add-on.
 
-### 7.2 Settings → section "Own domain and site" (with the module on)
+### 7.2 Settings → section "Own domain" (with the module on)
 
-- Pattern: a section of the one Settings page (UX-11), label and value pairs, each with its button. Who sees: `site.manage` sees buttons; anyone with `workspace.settings` sees values only (UX-03). Region: **live** (`await connection()`), because the domain's status is changed by the worker, not by an action of the viewer.
-- Rows: "Your address" (the free one, value only) · "Your domain" (value, status sentence, and when waiting the two records as label and value with Copy) · Add domain / Check now / Remove domain · "Site" ("Published <time> · Open site", "Not published", "Offline") · Open site editor · "Included until" (read-only).
-- **Mail from your domain**: "Not set up" with **Set up**, which shows the records of §8.6 as label and value with Copy, and **Check now**; then "courses@acme.com".
-- Modal **Add your domain** (small): text box "Domain", `inputmode="url"`, example placeholder "learn.yourschool.com" (UX-17: the label stays above it). Main button "Add domain". Opens at `?edit=domain`.
-- Confirm **Remove learn.yourschool.com?** (small): words in J4 step 5; button "Remove domain"; nothing preselected.
-- "Check now": a plain button (not a form field); disabled for 60 s after use with the words "Checking… we will update this in a minute."
-- Empty state: "No domain yet. Add one if you own a domain; your address above works without it."
-- Errors: beside the field (UX-19); vendor failures: "We could not reach our certificate service. Try again in a few minutes."
+- Pattern: a section of the one Settings page (UX-11). Who sees: `site.manage` sees the buttons; anyone with `workspace.settings` sees the values only (UX-03). Region: **live**; while a domain is on its way the page asks again every ten seconds (`AutoRefresh`), because the worker changes how it stands, not the viewer.
+- It is called "Own domain" until Part 3 adds the site's rows; then "Own domain and site" (the owner's yes, 1 Jan 2027).
+- **With no domain:** the rows "Your address" (the free one, "free, and yours to keep"), "Your domain" ("None yet. Add one if you own a domain: your address works without it.", UX-28) and "Included until". Main button **Add domain**.
+- **With a domain:** its name, how it stands as one small label (UX-16; `statusTone` and `DOMAIN_LABEL` of `lib/format.ts`) and **Remove domain**, on one line. Until it is connected, three steps under it (Add the record, Secure certificate, Connected), in the circles of the set-up checklist.
+  - *Waiting:* "Add this record where you bought your domain", then the record as three values, "Type" CNAME, "Name (or Host)" and "Points to (or Value)", the last two each with its **Copy** button, and under them what the last look found and when. Main button **Check now**.
+  - *Its record found:* a notice (`ui/alert`), "We found your record". No button: there is nothing to do.
+  - *Connected:* one sentence on what that means, and **Open**. After a night without the record: the notice "Its record needs a look" with the reason and the record again, and **Check now** beside **Open**.
+  - *Given up:* the notice "We stopped looking" with the reason and the record; or, where the record was found and no certificate came, "Not connected" with the word that nothing is to be changed at the domain's provider. **Check now** starts again.
+- Modal **Add your domain** (small; `?new=domain`): one text box "Domain", `inputmode="url"`, with the example "learn.yourschool.com" as its placeholder (UX-17: the label stays above it) and the hint "Use a name under your domain, like learn. or www. The main name alone (yourschool.com) cannot be used." Main button **Add domain**. What is wrong is said at the box (UX-19).
+- Confirm **Remove <domain>?** (small; UX-27: it cannot be undone at once, as a domain added again gets a new record): "Visitors to it will no longer reach your site. You can add it again later, but its record will be checked again." Button **Remove domain**.
+- **Check now** is a plain button. A second press within a minute is refused in words.
 
 ### 7.3 Site editor `app/(site-editor)/site/page.tsx`
 
@@ -315,14 +323,14 @@ Built in M19 T7b (the sign-in on an address, `/not-a-member`); an own domain use
 
 M19 J14's page, also for an own domain that is unknown, removed or whose workspace is suspended.
 
-### 7.8 Console → workspace → section "Own domain" (M19's console, extended)
+### 7.8 Console → a workspace's window (M19's console, extended)
 
-- Section, read-only: "Requested on", "Paid until", "Domain and its status", "Mail", "Site published". Edit opens modal **Own domain add-on**: "Paid until" date picker; "Note (optional)" text area. Main button "Save changes". The module itself stays in M20's modules modal.
-- Console list filter (a dropdown, UX-16): "Asked for an own domain" · "Add-on ends within 30 days".
+- The window is full at 1366×768, so the add-on has no section of its own there (the owner's yes to the mock-ups, 1 Jan 2027): its facts are lines at the left of the window ("Asked for an own domain on <date>", or "Own domain add-on, paid until <date>"; the domain and how it stands), and **Change add-on**, beside **Change limit**, opens the step **Own domain add-on** inside the window (UX-12's exception; `?do=site`). The step has "Paid until", a date picker that may stay empty; "Note", a text area of at most 500 characters, kept in the activity log; and a line that says whether Own site is on, with the way to **What it has**, where the module is turned on as every module is. Main button **Save changes**.
+- The list's third filter (a dropdown, UX-16): "Own domain: any" · "Asked for an own domain" (the longest wait first) · "Add-on ending or over" (within thirty days of its last paid day, or past it, the nearest first). An add-on that is over stays listed until it is turned off: nothing is turned off by itself (the owner's yes, 1 Jan 2027). With the filter on, the list's last column is the day asked, or the last paid day.
 
-### 7.9 Settings for the platform (M21's screen, one more row)
+### 7.9 Selling settings (M21's screen, one more section)
 
-- Section "Own domain add-on": "Price a year, before GST (rupees)": text box with the decimal keypad and ₹ before it. Empty means "Ask us for the price".
+- Section **Own domain**: read first ("Price a year, before GST" and, with a price, "With 18 % GST"); **Edit** opens the modal with "Price a year, before GST (rupees)", a text box with the decimal keypad and ₹ inside its edge (04-UX §3), which may stay empty. Without a price a workspace that asks reads "Ask us for the price". In the list of sections it stands with a tick and its price, or as neither given nor missing: the store never waits for it.
 
 ## 8. Server
 
@@ -340,18 +348,19 @@ M19 J14's page, also for an own domain that is unknown, removed or whose workspa
 
 | Function | Gate | Does |
 |---|---|---|
-| `getSiteSection()` | `workspace.settings` or `site.manage` | `{ on, requestedAt, paidUntil, address, domain: { host, status, pointsTo, reason, checkedAt } \| null, may: { ask, manage } }`; the domain only with the module on |
+| `getSiteSection()` | `workspace.settings` or `site.manage` | `{ on, requestedAt, paidUntil, price, address, domain: { host, url, status, pointsTo, seen, reason, checkedAt } \| null, may: { ask, manage } }`; the domain only with the module on; `price` is the platform's (null: none named); `seen` says that the record was found |
 | `expireOwnHost(workspaceId)` | its caller's | forgets what is kept of that workspace's domain: after its address or its modules changed |
 
 | Action | Gate | Input | Does | Errors | Audit | Jobs |
 |---|---|---|---|---|---|---|
-| `requestSiteAddon` | `workspace.settings` | `{ note ≤ 500 }` | sets `siteRequestedAt`; mails the platform's people | `RATE_LIMITED` (`site-request`, workspace, 1 a day) | `site.requested` | `mail/send` `mail-site-request-<wsId>-<userId>-<day>` |
+| `requestSiteAddon` | `workspace.settings` | `{ note ≤ 500 }` | sets `siteRequestedAt`; mails the platform's people | `CONFLICT` for a workspace that has the add-on; `RATE_LIMITED` (`site-request`, workspace, 1 a day) | `site.requested` | `mail/send` `mail-site-request-<wsId>-<userId>-<day>` |
 | `addDomain` | `site.manage`, module `site` | `{ host }` | `checkOwnDomain` (§10.3); a `waiting` record with a new token | `VALIDATION` at the box; `CONFLICT` "This domain is connected to another workspace."; `CONFLICT` "Your workspace has a domain already. Remove it first." | `site.domain_added` | `sync/checkDomain` |
 | `checkDomainNow` | the same | `{}` | a look now; one that was given up waits anew | `RATE_LIMITED` (`domain-check`, workspace, 1 a minute); `NOT_FOUND` | — | `sync/checkDomain` |
 | `removeDomain` | the same | `{}` | deletes the record, clears `workspaces.domain` | `NOT_FOUND` | `site.domain_removed` | — (tags `site-host:<host>`, `store:ws:<id>`) |
-| `setSitePaidUntil` (superadmin, `app/(platform)/platform/actions.ts`) | superadmin | `{ workspaceId, paidUntil }`, an empty day taking it away | sets `sitePaidUntil` | `VALIDATION` | `site.addon_paid`, in that workspace's log |
+| `setSitePaidUntil` (superadmin, `app/(platform)/platform/actions.ts`) | superadmin | `{ workspaceId, paidUntil, note ≤ 500 }`, an empty day taking it away | sets `sitePaidUntil` | `VALIDATION` | `site.addon_paid`, in that workspace's log, with the note |
+| `saveAddonPrice` (superadmin, `app/(platform)/platform/selling/actions.ts`) | superadmin | `{ price }`, rupees as typed; empty takes the price away | the platform setting `addon`, from Rs 1 to Rs 10,00,000 | `VALIDATION` at the box | the setting's own history, as every platform setting |
 
-`platformSetModules` calls `expireOwnHost` and, when `site` has just been turned on, mails the Owner "Your own domain and site are ready" (J2). `changeAddress` calls `expireOwnHost`. The site's own actions (`saveSiteDraft`, `publishSite`, `takeSiteOffline`) are Part 3's.
+`platformSetModules` calls `expireOwnHost` and, when `site` has just been turned on, takes `siteRequestedAt` away and mails the Owner "Your own domain and site are ready" (J2). `changeAddress` calls `expireOwnHost`. The site's own actions (`saveSiteDraft`, `publishSite`, `takeSiteOffline`) are Part 3's.
 
 ### 8.3 Session, hop and sign-out
 
@@ -383,9 +392,9 @@ M19 §8.2, §8.9 and §8.10, unchanged: the session holds `h` and is refused on 
 
 Each look asks the public DNS (`lookupDomain`, §9.2) and sets what it finds against the name the domain must point to (`recordFound`, `recordProblem`, §10.3). A resolver that does not answer fails the job, which is tried again: no domain is given up for trouble of our own.
 
-1. **`waiting`, the record not right:** the reason is kept for the section; the next look comes in 10 minutes during the first hour of waiting, then hourly (`nextLookMs`); 72 hours after `waitingSince` the domain is `failed` and its Owner e-mailed.
+1. **`waiting`, the record not right:** the reason is kept for the section; the next look comes in 10 minutes during the first hour of waiting, then hourly (`nextLookMs`); 72 hours after `waitingSince` the domain is `failed` and its Owner e-mailed; where no record was found at all, the reason then says so in the days it took ("We found no record for … in 3 days.").
 2. **The record right:** `issuing`, with `seenAt`. From here `/api/address/known` says yes. The look opens the domain's own health page once (`domainAnswers`), which makes our server fetch the certificate. If it answers: `active`, `workspaces.domain` set, the tags `site-host:<host>` and `store:ws:<id>` expired, `site.domain_connected` written, the Owner e-mailed. If not: the next look in 2 minutes, and `failed` 24 hours after `seenAt`. A name another workspace has connected meanwhile is `failed` too.
-3. **`active`, each night** (`siteNightly`, `20 4 * * *` IST, for every workspace with the module): the record alone is looked at, never whether the domain answers, so that a fault of our own server gives nobody's domain up. `nextDomainState` (§10.4) decides: the first night without the record the Owner is e-mailed; after three nights running the domain is disconnected (`waiting` anew, `workspaces.domain` cleared, the tags expired, `site.domain_disconnected`, the Owner e-mailed), and looked for hourly for three more days.
+3. **`active`, each night** (`siteNightly`, `20 4 * * *` IST, for every workspace with the module): the record alone is looked at, never whether the domain answers, so that a fault of our own server gives nobody's domain up. `nextDomainState` (§10.4) decides: the first night without the record the Owner is e-mailed; after three nights running the domain is disconnected (`waiting` anew, `workspaces.domain` cleared, the tags expired, `site.domain_disconnected`, the Owner e-mailed), and looked for hourly for three more days. Only the night's look counts: one that somebody asked for (**Check now**) says at once that the record is back, or keeps the reason, and brings no disconnection nearer.
 4. The same nightly job tells the Owner 14 days and 1 day before `sitePaidUntil` (`addonReminder`).
 
 Every note is the one template `siteEmail`, once a day at most for each kind (`mail-site-<kind>-<wsId>-<day>`).
@@ -610,7 +619,7 @@ Three parts (D40), each live by itself. Within a part the order is a dependency 
 | T7 | The domain opens the workspace | `proxy.ts`, `lib/auth/{host,address}.ts`, `lib/data/sites.ts`, `lib/cache-tags.ts`, `app/api/address/known`, `app/(auth)/hop/**`, `app/api/beacon`, 02 §6.3, §8.5 | a request on an own domain finds its workspace; a cookie of the address fails there; the address leads to the domain; every link to a student follows | `M25(tenancy): a workspace opens on its own domain` |
 | T8 | Jobs: a new domain checked, each one checked nightly, a reminder before the add-on ends | `worker/jobs/sites.ts`, `lib/schemas/jobs.ts`, `lib/queue.ts`, `worker/index.ts` | §15's cases | `M25(worker): check domains, and remind before the add-on ends` |
 | T9 | Our name off its pages and e-mails; the seller's line stays | `components/lockup.tsx` and its callers, `lib/domain/email-templates.ts` | AC-M25-05 | `M25(brand): our name goes with the add-on` |
-| T10 | Mock-ups for the owner, then the screens as drawn: Settings "Own domain and site", "Get your own domain", "Add your domain", the console's add-on step and filter, the price | `app/(app)/settings/**`, `app/(platform)/platform/**`, M21's platform settings | J1 to J4 work in the browser | `M25(settings): own domain and the add-on` |
+| T10 | Mock-ups for the owner, then the screens as drawn: the line in Your brand, Settings "Own domain", "Get your own domain", "Add your domain", the console's add-on step and filter, the price | `app/(app)/settings/**`, `app/(platform)/platform/**`, M21's platform settings | J1 to J4 work in the browser | `M25(settings): own domain and the add-on` |
 | T11 | Tests, and one real domain on the live server | `tests/integration/sites.test.ts`, `tests/integration/isolation.test.ts`, `tests/e2e/sites.spec.ts`, `tests/e2e/ux.spec.ts`, `playwright.config.ts` | §15 green; AC-M25-07 | `M25(tests): own domains, the hop and their screens` |
 
 **Part 3 · The landing page** (SIT-04)
@@ -639,7 +648,7 @@ Three parts (D40), each live by itself. Within a part the order is a dependency 
 **Integration** (`tests/integration/sites.test.ts`, MongoDB and Redis, adapters mocked):
 
 - Two workspaces A and B, both with the module: every function of `lib/data/sites.ts` called as A's Owner returns nothing of B (isolation suite, 02 §7.7); `readOwnHost` for B's domain never returns A.
-- The address of a workspace with an active domain answers 308 to the same path there; with the domain failed, removed or the module off, it serves again.
+- The address of a workspace with an active domain leads to the same path there (AC-M25-04); with the domain failed, removed or the module off, it serves again.
 - `addDomain`: under `SITE_DOMAIN` → VALIDATION; taken active → CONFLICT; another workspace's `waiting` claim older than 24 h is taken over with a new token; without `CF_*` → "Own domains are not set up yet."
 - `checkDomain`: TXT missing → reason, still `waiting`; both records → `addCustomHostname` called once, `issuing`; edge active → `active`, tags expired, `publishSite` enqueued; SOA at the host → the apex reason; three failed nights → `waiting`, edge removal enqueued.
 - Hop to an own domain: as M19 §15.2, with the domain as the host; a domain that is not `active` is refused.
@@ -664,7 +673,7 @@ Three parts (D40), each live by itself. Within a part the order is a dependency 
 - **AC-M25-01** `npm run check` passes, including every vector of §10 (`lib/domain/sites.test.ts`).
 - **AC-M25-02** `npm run test:integration -- sites` passes, and the isolation suite covers every function of `lib/data/sites.ts`.
 - **AC-M25-03** With the module off, the own domain leads to the free address, which works as before.
-- **AC-M25-04** With the domain active, the free address answers 308 to the same path on it (`curl -sI` shows `Location`).
+- **AC-M25-04** With the domain active, the free address leads to the same page on it: the start of a hop answers 308 (`curl -sI` shows `Location`), and what the workspace sells, a page that sells, the checkout and the sign-in send the browser on from inside the page, at once and to the same path (a page that arrives in parts cannot change its status once it has begun; the owner's yes, 1 Jan 2027, M25 Q2). With the domain given up or removed, or the module off, the address serves by itself again.
 - **AC-M25-05** With the add-on on, "Aaksharkul" is on no page, e-mail or file a student gets, except as the seller where they pay and on the invoice; with it off, "Powered by Aaksharkul" is back.
 - **AC-M25-06** `addDomain` refuses `x.<SITE_DOMAIN>` and a domain active elsewhere; a seeded TXT and CNAME (mocked DNS) take the record to `issuing` and, with the edge mocked active, to `active`.
 - **AC-M25-07** On staging (T1), a real sub-domain of a domain the owner controls shows a valid certificate in a browser within 15 minutes of adding the two records.

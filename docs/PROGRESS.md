@@ -112,7 +112,8 @@ Write it to help the person who walks the checklist, not to look complete.
 | M21 Q34 | An order of a court or the government has 3 hours (M21 §10.10, `05-CASES.md` G1) and is "entered by the superadmin", but no screen of §7.4 enters one | @owner | **Enter an order** on `/platform/complaints`, a small modal, shown with the mock-ups first | the 3-hour clock of an order (M21 T20c) |
 | M21 Q29–Q33 | The teacher's own payment account later; our standing under the IT Rules (counsel); no refund by request once a paid test was started (counsel); the gateway's window from a sub-domain; the hand limit for a University | @owner, @dev | Later; build as an intermediary; yes; keep `/pay` on the main site; none until its price is set | the refund policy's text; launch gate A |
 | M25 Q1 | The add-on's price a year (the other questions of the milestone's §19 were settled on 31 Dec 2026 with the plan, D40) | @owner | His to set in the console at any time; until then the screen says "Ask us for the price". December suggested Rs 2,999 + GST, where others charge Rs 20,000 to 25,000 | — |
-| M25 Q2 | With a domain connected, the free address sends a browser on to it from inside the page: the answer's status is 200, as an old address has had it since M20, because a page that arrives in parts cannot change its status once it has begun (the hop's route does answer 308). AC-M25-04 asks for a 308 at the same path. Only `proxy.ts` can give that, by asking at every request to an address whether its workspace has a domain: a read `02-ARCHITECTURE.md` §4 keeps out of it, and one more thing every student's page would wait for. Seen on a build on 1 Jan 2027 | @owner | Keep the pages' lead, and let AC-M25-04 say what it does: nobody loses a link, a shared link still shows its title and picture, and no page view gains a read. A true 308 can be added later without changing what anyone sees | The wording of AC-M25-04 (T11) |
+| M25 Q2 | With a domain connected, the free address sends a browser on to it from inside the page: the answer's status is 200, as an old address has had it since M20, because a page that arrives in parts cannot change its status once it has begun (the hop's route does answer 308). AC-M25-04 asks for a 308 at the same path. Only `proxy.ts` can give that, by asking at every request to an address whether its workspace has a domain: a read `02-ARCHITECTURE.md` §4 keeps out of it, and one more thing every student's page would wait for. Seen on a build on 1 Jan 2027 | @owner | Settled 1 Jan 2027: "yes build the screens as drawn, push it and deploy both", his answer to "with the five points as I recommend". The pages' lead stays; AC-M25-04 and SIT-03 in the milestone say what it does. A true 308 can be added later without changing what anyone sees | — |
+| M25 T10 | The mock-ups of Part 2 (https://claude.ai/artifact/3XnuBohPufLnxf94bHumkF), drawn from the finished screens, with four points: the line "Own domain" stands under Address in Your brand, not in Workspace; the section is called "Own domain" until Part 3 adds the landing page; an add-on whose paid day is over stays on the console's list until it is turned off, and nothing is turned off by itself; in the console the add-on is lines at the left of the workspace's window and **Change add-on**, not a section of its own | @owner | Settled 1 Jan 2027: "yes build the screens as drawn, push it and deploy both". Approved as drawn, with all four points | — |
 | M26 Q19 | While the main server builds a release, its pages take about twice as long (0.5 s where 0.26 s), and in each of the last two deploys one request of about 150 from the laptop got no answer within 15 s. Whether the server stalled or the laptop's line did is not proven. Give the build less of the disk and the processor than the site (the deploy unit has `Nice=10` and nothing for the disk), or build off the server? | @dev | Weights for the deploy unit first (`IOWeight`, `CPUWeight`), measured over a deploy with a probe from the other server; building off the server when a second web server comes | — |
 | M26 Q18 | Google's monitoring agent came with both servers and has sent nothing since 20 Dec 2026: their account in Google's console lacks the two permissions it needs. It takes about 120 MB of memory and 4 % of a processor on each, and writes about 1,500 failures an hour into the server's log. Take it off, or give it the permissions? | @owner | Settled 31 Dec 2026: "yes remove it from both servers". Done the same evening | — |
 | M26 Q15–Q16 | Consent for children a school gives IDs to; the mail service (SES with tenants) | @owner | The school's, recorded; SES | M26 B11, T18 |
@@ -6653,3 +6654,48 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 - Browser, on that build, in four parts at once: `door`, `auth`, `signup`, `workspaces` → 15 pass; `store` → 14 pass; `simple-course`, `edge` → 10 pass, and the UX walks of a student, a student where there are only tests, a visitor at an address that sells and a visitor of the marketplace → 4 pass; `tests-only`, `people`, `navigation` → 14 pass.
 - On the build the drawn screens are photographed from (this code's hosts and leads unchanged, the screens of T10 on top), with made-up workspaces, asked by `curl` under each name: a connected domain serves its workspace's sign-in (200) and `/api/health`; `/api/address/known` says 200 for a connected domain and for one whose record was found, 404 for one that waits and for a name nobody has; at the free address of a workspace with a domain `/hop` answers 308 to the same path on the domain, and `/`, `/sign-in` and `/c/…` answer 200 with the page's own lead (M25 Q2).
 - Not run on that build: the other browser suites, which nothing in T6 to T9 reaches; anything on a server.
+
+### 2027-01-01 · M25/T10, a workspace's own domain on its screens · Claude Code
+
+**Created** — no file: the section is a part of the Settings page, as §2.2 of `03-ENGINEERING.md` asks of what one page uses.
+
+**Changed**
+
+- `app/(app)/settings/page.tsx`, `frame.tsx`, `brand-fields.tsx`: the line "Own domain" under the address in Your brand, with **Get your own domain** and its window; the section "Own domain" (none yet, the record to add, the certificate, connected, a record that changed, given up; **Add domain**, **Check now**, **Open**, **Remove domain** with its question); the small picture of the sign-in page without our name for a workspace that has the add-on.
+- `app/(platform)/platform/workspaces/page.tsx`, `workspace-rows.tsx`: the list's filter by the add-on, the add-on's lines in a workspace's window, **Change add-on** and its step.
+- `app/(platform)/platform/selling/page.tsx`, `actions.ts`: the section "Own domain" with the price a year, and `saveAddonPrice`.
+- `lib/schemas/store.ts`, `lib/data/platform-rules.ts`, `lib/data/platform-settings.ts`, `lib/domain/store.ts`: the platform's setting `addon`. What the store asks of the settings is now its own type (`StoreSettings`), so a page that sells reads the four it needs, not all of them.
+- `lib/schemas/sites.ts`, `lib/data/sites.ts`, `lib/data/platform.ts`, `lib/models/workspace.ts`: the price, the domain's address and whether its record was found, for the section; who asked and whose add-on ends, for the console, each by an index of its own.
+- `app/(app)/settings/site-actions.ts`, `app/(platform)/platform/actions.ts`: a workspace that has the add-on cannot ask for it; turning it on answers the request; the paid day takes a note for the activity log.
+- `worker/jobs/sites.ts`: a look somebody asked for never counts as a failed night (as built in T8, **Check now** on a connected domain would have); a domain given up without any record says so in the days it took.
+- `lib/format.ts`: `DOMAIN_LABEL`, and the tones of a domain on its way.
+- `tests/integration/sites.test.ts` (24 cases), `lib/schemas/store.test.ts`, `lib/domain/store.test.ts`.
+- The milestone (J1 to J3, SIT-03, §5.3, §7.1, §7.2, §7.8, §7.9, §8.2, §8.5, §14, AC-M25-04), `docs/02-ARCHITECTURE.md` (the platform's settings), `docs/03-ENGINEERING.md` (§5.5, §6.4's rows of `auto-refresh` and `copy-button`).
+
+**Not done**
+
+- The server's own part (T5): until the main server lets other names in, a domain's look stays at "Getting its certificate". The owner was asked on 1 Jan and has not answered that question.
+- The browser tests of these screens and the walk of a student's pages for our name (T11), which follow in the next commit; one real domain on the live server.
+- The site's rows and mail from the domain: Part 3, and the mail service.
+
+**Assumptions**
+
+- **The price is from Rs 1 to Rs 10,00,000 a year**, before GST. No price is "Ask us for the price".
+- **Turning the add-on on answers the request:** `siteRequestedAt` is taken away then, so the console's "Asked" list holds only who still waits.
+- **"Add-on ending or over" lists a workspace only while it has the add-on.**
+- **While a domain is on its way the section asks again every ten seconds.** Nothing else on Settings does.
+- **Removing a domain asks first** (UX-27): added again it gets a new record, so there is no Undo.
+- **A domain given up for its certificate** says that its record is right and shows no record to change.
+- The steps over a domain on its way use the circles of the set-up checklist; the notices are `ui/alert`.
+
+**Open questions** — none. M25 Q2 and the four points of the mock-ups are settled (§3, M25 T10).
+
+**Verification**
+
+- `npm test` → 2,301 pass.
+- `npx tsc --noEmit` → no error in the repository's own files, and `-p edge`, `-p runner` clean. `npm run typecheck` itself stops at 9 errors, all in `.next/dev/types/validator.ts`: a file a dev server wrote on 31 Dec before M24's part 3 took away the pages it names. I did not write it and left it.
+- `eslint` over every file the repository holds → 0 errors (the one old warning in `tests/integration/meetings.test.ts`). Over the folder as it stands on this laptop it also reads the git-ignored copies under `.mockups/`, which are not the repository's.
+- Integration, whole, in six parts, before the last two small changes → 1,576 of 1,577 pass. The one that failed, "give the staff every result in Excel and every hand-in in one PDF, made anew on request" (`results.test.ts`), looked for the old file's deletion before it had happened, with a second server and worker running beside the six parts; its file run again alone → 8 of 8. Nothing here touches it. After the changes: `sites.test` → 24 of 24.
+- `npm run build:e2e` on the working tree → built. Browser, on that build: the UX walks of an admin, of the superadmin, of the owner of an institute and of someone who sells, and "what the server says of a box" → 5 pass; `platform` → 2 pass.
+- The checker's own measurements (`look` of `tests/e2e/ux.spec.ts`, run by a script of the mock-ups) on each of the 24 drawn screens and windows, at 1366×768 with a mouse and 360×800 with a finger → nothing found but UX-01 on the sign-in page, which is its recorded exception. The tallest page is 1.29 screens on the laptop and 1.64 on the phone.
+- Not run: a browser test that reaches the new section in the suite itself (T11); anything on a server.

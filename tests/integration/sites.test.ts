@@ -16,17 +16,21 @@ import { GET as hopIssue } from '@/app/(auth)/hop/issue/route';
 import { GET as hopStart } from '@/app/(auth)/hop/route';
 import { addDomain, checkDomainNow, removeDomain, requestSiteAddon } from '@/app/(app)/settings/site-actions';
 import { platformSetModules, setSitePaidUntil } from '@/app/(platform)/platform/actions';
+import { saveAddonPrice } from '@/app/(platform)/platform/selling/actions';
 import { GET as addressKnown } from '@/app/api/address/known/route';
 import { POST as beacon } from '@/app/api/beacon/route';
 import { workspaceUrl } from '@/lib/auth/address';
 import { hostSchool, leadsToAddress, requestHost, schoolOf } from '@/lib/auth/host';
 import { getViewer, signIn, signInAt } from '@/lib/auth/session';
+import { getWorkspace, listWorkspaces } from '@/lib/data/platform';
 import { getSiteSection } from '@/lib/data/sites';
 import { getSitemap, getWorkspaceStore, marketLink } from '@/lib/data/store-public';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
+import { istDateToDate, istDayKey } from '@/lib/domain/time';
 import { AuditLog } from '@/lib/models/audit-log';
 import { Listing } from '@/lib/models/listing';
+import { PlatformSetting } from '@/lib/models/platform-setting';
 import { SiteDomain } from '@/lib/models/site-domain';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
@@ -228,7 +232,8 @@ describe('the look at a new domain (SIT-02)', () => {
     const added = await domainOf();
     const later = new Date((added?.waitingSince.getTime() ?? 0) + 72 * HOUR);
     expect(await look(new Date(later.getTime() - 60_000))).toMatchObject({ status: 'waiting' });
-    expect(await look(later)).toMatchObject({ status: 'failed' });
+    expect(await look(later)).toMatchObject({ status: 'failed', reason: `We found no record for ${HOST} in 3 days.` });
+    expect((await getSiteSection()).domain).toMatchObject({ status: 'failed', seen: false });
     expect(await mails()).toEqual([{ to: owner.email, subject: `We could not connect ${HOST}` }]);
     // Given up: a look does nothing more.
     pointTo(HOST, expectedOf(added?.token ?? ''));
@@ -254,6 +259,8 @@ describe('the look at a new domain (SIT-02)', () => {
       status: 'failed',
       reason: `We could not get a secure certificate for ${HOST}.`,
     });
+    // Its record was found: what the section then says is not to change it.
+    expect((await getSiteSection()).domain).toMatchObject({ status: 'failed', seen: true });
     expect((await addressKnown(new Request(`http://localhost:3100/?domain=${HOST}`))).status).toBe(404);
   });
 
@@ -449,6 +456,23 @@ describe('the nightly look (SIT-02)', () => {
     expect(logged).toMatchObject({ before: { host: HOST } });
   });
 
+  it('counts the nights alone: a look somebody asks for brings no disconnection nearer', async () => {
+    const connectedAt = await connected();
+    await mailQueue().obliterate({ force: true });
+    pointTo(HOST, null);
+    for (const minutes of [1, 2, 3, 4]) await look(new Date(Date.now() + minutes * 60_000));
+    expect(await domainOf()).toMatchObject({
+      status: 'active',
+      failures: 0,
+      reason: `We have not found a record for ${HOST} yet. A new record can take up to an hour to show.`,
+    });
+    expect((await Workspace.findById(TEST_WORKSPACE_ID).lean())?.domain).toBe(HOST);
+    expect(await mails()).toEqual([]);
+    // The record is back: that is said at once.
+    pointTo(HOST, expectedOf(connectedAt?.token ?? ''));
+    expect(await look()).not.toHaveProperty('reason');
+  });
+
   it('tells the Owner fourteen days and one day before the add-on’s last paid day, and on no other', async () => {
     await signInAs(await makeUser({ presets: ['owner'], platformRoles: ['superadmin'] }));
     expect(await setSitePaidUntil(form({ workspaceId: TEST_WORKSPACE_ID, paidUntil: '2027-03-15' }))).toMatchObject({
@@ -486,5 +510,91 @@ describe('asking for the add-on (SIT-01)', () => {
     const sent = (await mails()).filter((mail) => mail.to === superadmin.email);
     expect(sent.map((mail) => mail.subject)).toEqual([expect.stringMatching(/ asks for its own domain$/)]);
     expect(await requestSiteAddon(form({ note: '' }))).toMatchObject({ ok: false, code: 'RATE_LIMITED' });
+
+    // Turning it on answers the request, and a workspace that has it cannot ask for it.
+    await signInAs(superadmin);
+    await platformSetModules(form({ workspaceId: TEST_WORKSPACE_ID, 'modules[]': WITH_SITE }));
+    expect(await Workspace.findById(TEST_WORKSPACE_ID).lean()).not.toHaveProperty('siteRequestedAt');
+    await signInAs(owner);
+    expect((await getSiteSection()).requestedAt).toBeNull();
+    expect(await requestSiteAddon(form({ note: '' }))).toMatchObject({ ok: false, code: 'CONFLICT' });
+  });
+});
+
+describe('the platform’s side of the add-on (SIT-01)', () => {
+  it('names a price a year, which a workspace that asks then reads', async () => {
+    await PlatformSetting.deleteOne({ _id: 'addon' });
+    await signInAs(owner);
+    expect(await saveAddonPrice(form({ price: '2999' }))).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+    expect((await getSiteSection()).price).toBeNull();
+
+    const superadmin = await makeUser({ presets: ['owner'], platformRoles: ['superadmin'] });
+    await signInAs(superadmin);
+    const refused = 'Enter a price from 1 to 10,00,000 rupees, or leave it empty.';
+    for (const typed of ['two thousand', '0.50', '1000000.01', '-5']) {
+      expect(await saveAddonPrice(form({ price: typed }))).toMatchObject({
+        ok: false,
+        code: 'VALIDATION',
+        fieldErrors: { price: [refused] },
+      });
+    }
+    expect(await PlatformSetting.findById('addon').lean()).toBeNull();
+    expect(await saveAddonPrice(form({ price: '2,999' }))).toMatchObject({ ok: true });
+    expect((await PlatformSetting.findById('addon').lean())?.value).toEqual({ price: 299_900 });
+    await signInAs(owner);
+    expect((await getSiteSection()).price).toBe(299_900);
+
+    // An empty box takes the price away.
+    await signInAs(superadmin);
+    expect(await saveAddonPrice(form({ price: '' }))).toMatchObject({ ok: true });
+    expect((await PlatformSetting.findById('addon').lean())?.value).toEqual({ price: null });
+  });
+
+  it('lists who asked for it, and whose paid day is near or over', async () => {
+    await signInAs(await makeUser({ presets: ['owner'], platformRoles: ['superadmin'] }));
+    const today = istDateToDate(istDayKey(new Date()));
+    const day = (n: number) => new Date(today.getTime() + n * DAY);
+    const paidUntil = (on: Date) => Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { sitePaidUntil: on } });
+    const listed = async (addon: 'asked' | 'ending') =>
+      (await listWorkspaces({ addon, page: 1 })).rows.map((row) => row.id);
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $unset: { siteRequestedAt: 1 } });
+    await paidUntil(day(30));
+    await Workspace.updateOne(
+      { _id: other.id },
+      { $set: { siteRequestedAt: day(-1) }, $pull: { modules: 'site' }, $unset: { sitePaidUntil: 1 } },
+    );
+    expect(await listed('asked')).toEqual([other.id]);
+    expect(await listed('ending')).toEqual([TEST_WORKSPACE_ID]);
+    expect((await listWorkspaces({ addon: 'asked', page: 1 })).rows[0]?.addon).toEqual({
+      askedAt: day(-1),
+      paidUntil: null,
+    });
+
+    // Thirty-one days off is not near yet. A day that is over stays listed until the add-on is turned off.
+    await paidUntil(day(31));
+    expect(await listed('ending')).toEqual([]);
+    await paidUntil(day(-3));
+    expect(await listed('ending')).toEqual([TEST_WORKSPACE_ID]);
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $pull: { modules: 'site' } });
+    expect(await listed('ending')).toEqual([]);
+  });
+
+  it('shows the console what a workspace paid and connected, with the note in its activity log', async () => {
+    await connected();
+    await signInAs(await makeUser({ presets: ['owner'], platformRoles: ['superadmin'] }));
+    const paid = { workspaceId: TEST_WORKSPACE_ID, paidUntil: '2027-12-31', note: 'Invoice 14, by bank transfer' };
+    expect(await setSitePaidUntil(form(paid))).toMatchObject({ ok: true });
+    expect(await getWorkspace(TEST_WORKSPACE_ID)).toMatchObject({
+      addon: { askedAt: null, paidUntil: istDateToDate('2027-12-31') },
+      ownDomain: { host: HOST, status: 'active' },
+    });
+    expect(await getWorkspace(other.id)).toMatchObject({ ownDomain: null });
+    const logged = await AuditLog.findOne({ workspaceId: TEST_WORKSPACE_ID, action: 'site.addon_paid' })
+      .sort({ _id: -1 })
+      .lean();
+    expect(logged).toMatchObject({
+      support: true,
+      after: { paidUntil: istDateToDate('2027-12-31'), note: 'Invoice 14, by bank transfer' },
+    });
   });
 });

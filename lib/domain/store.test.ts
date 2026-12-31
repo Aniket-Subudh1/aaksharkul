@@ -292,6 +292,7 @@ describe('storeMissing (STO-13, D12)', () => {
     fees: PLATFORM_SETTINGS.fees.parse({}),
     payoutTax: PLATFORM_SETTINGS.payoutTax.parse({}),
     policies: { terms: written, teachers: written, refunds: written, privacy: written },
+    addon: PLATFORM_SETTINGS.addon.parse({}),
   };
   const nothing: PlatformSettings = {
     seller: PLATFORM_SETTINGS.seller.parse({}),
@@ -301,6 +302,7 @@ describe('storeMissing (STO-13, D12)', () => {
     fees: PLATFORM_SETTINGS.fees.parse({}),
     payoutTax: PLATFORM_SETTINGS.payoutTax.parse({}),
     policies: PLATFORM_SETTINGS.policies.parse({}),
+    addon: PLATFORM_SETTINGS.addon.parse({}),
   };
 
   it('counts nineteen things, each under its section, given or not', () => {

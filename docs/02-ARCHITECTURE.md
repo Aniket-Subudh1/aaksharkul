@@ -300,7 +300,7 @@ Built in M19 (WSP-07, WSP-08). Research: `research/2026-12-notes/multi-tenant-ar
 | `auditlogs` | An entry names the workspace it happened in, or none for the account's own events (a password set, a GitHub account linked); the activity log reads only its workspace's entries (`lib/data/audit.ts`) |
 | `invoices`, `documentCounters` (M21) | The platform is the seller (D12): an invoice and a credit note are its documents, numbered in one series a kind and financial year across the platform. An invoice names the order's workspace; it is read only for its buyer and by the console |
 | `complaints` (M21) | A complaint or a report is made to the platform, by anyone, signed in or not, and worked by the superadmin; it names a workspace when the order or the page tells it |
-| `platformSettings` (M21) | The seller's details, the tax, the rules, the fees and the policies are the platform's own; `settings` belongs to a workspace |
+| `platformSettings` (M21) | The seller's details, the tax, the rules, the fees, the policies and, since M25, the price of the own-domain add-on are the platform's own; `settings` belongs to a workspace |
 
 Everything else is tenant-owned, including `memberships` and `roles` (M19), settings, and M21's `listings`, `orders`, `coupons`, `earnings`, `payouts`, `payoutAccounts` and `reviews`, M22's `videoPackages`, M22b's `uploads`, M23's `runinvites` and M25's `sitedomains`; the marketplace reads published listings across workspaces through the allow-listed DAL (§7.4).
 

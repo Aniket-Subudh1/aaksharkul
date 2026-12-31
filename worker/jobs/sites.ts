@@ -171,16 +171,36 @@ async function giveUp(domain: Domain, reason: string, now: Date): Promise<void> 
   );
 }
 
-export async function checkDomain({ domainId }: CheckDomainJob, now: Date): Promise<void> {
+// `night`: the look of each night, which alone counts towards giving a connected domain up. A look somebody asked for
+// brings good news at once (the record is back), and never a disconnection nearer.
+export async function checkDomain({ domainId }: CheckDomainJob, now: Date, night = false): Promise<void> {
   const domain = await SiteDomain.findById(domainId).lean();
   if (!domain || domain.status === 'failed') return;
   const { APP_URL, SITE_DOMAIN } = env();
   const expected = connectName(domain.token, SITE_DOMAIN);
-  const problem = recordProblem(domain.host, expected, recordFound(await lookupDomain(domain.host), expected));
-  if (domain.status === 'active') return afterNight(domain, problem, now);
+  const found = recordFound(await lookupDomain(domain.host), expected);
+  const problem = recordProblem(domain.host, expected, found);
+  if (domain.status === 'active') {
+    if (night) return afterNight(domain, problem, now);
+    await SiteDomain.updateOne(
+      { _id: domain._id },
+      problem === null
+        ? { $set: { failures: 0, checkedAt: now }, $unset: { reason: 1 } }
+        : { $set: { checkedAt: now, reason: problem } },
+    );
+    return;
+  }
   if (problem !== null) {
     const next = nextLookMs(now.getTime() - domain.waitingSince.getTime());
-    if (next === null) return giveUp(domain, problem, now);
+    if (next === null) {
+      // After days of looking, "it can take an hour to show" is no longer what there is to say.
+      const days = SITE_LIMITS.waitHours / 24;
+      return giveUp(
+        domain,
+        found.kind === 'none' ? `We found no record for ${domain.host} in ${days} days.` : problem,
+        now,
+      );
+    }
     await SiteDomain.updateOne(
       { _id: domain._id },
       { $set: { status: 'waiting', reason: problem, checkedAt: now }, $unset: { seenAt: 1 } },
@@ -207,7 +227,7 @@ export async function siteNightly(now: Date): Promise<void> {
     SiteDomain.findOne({ status: 'active' }, { _id: 1 }).lean(),
     Workspace.findById(await workspaceInScope(), { sitePaidUntil: 1 }).lean(),
   ]);
-  if (domain) await checkDomain({ domainId: String(domain._id) }, now);
+  if (domain) await checkDomain({ domainId: String(domain._id) }, now, true);
   const until = workspace?.sitePaidUntil;
   const days = until ? addonReminder(istDayKey(now), istDayKey(until)) : null;
   if (!until || days === null) return;

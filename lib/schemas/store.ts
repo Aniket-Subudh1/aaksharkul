@@ -449,8 +449,11 @@ export const PLATFORM_SETTINGS = {
     ratePct: z.preprocess((value) => (value === '' ? null : value), pct(50).nullable()).default(null),
   }),
   policies: z.object({ terms: policy, teachers: policy, refunds: policy, privacy: policy }),
+  // M25 (SIT-01): what a workspace pays a year for its own domain, in paise and before GST. Null until the owner sets
+  // it: a workspace that asks is then told to ask for the price.
+  addon: z.object({ price: z.number().int().min(100).max(100_000_000).nullable().default(null) }),
 } as const;
-export const platformKey = z.enum(['seller', 'grievance', 'tax', 'rules', 'fees', 'payoutTax', 'policies']);
+export const platformKey = z.enum(['seller', 'grievance', 'tax', 'rules', 'fees', 'payoutTax', 'policies', 'addon']);
 export type PlatformKey = z.infer<typeof platformKey>;
 export type PlatformSettings = { [K in PlatformKey]: z.infer<(typeof PLATFORM_SETTINGS)[K]> };
 

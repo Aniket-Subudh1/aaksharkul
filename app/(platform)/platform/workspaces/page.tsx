@@ -14,6 +14,7 @@ import {
   platformSetModules,
   platformSuspend,
   setHandLimit,
+  setSitePaidUntil,
 } from '../actions';
 import { KindChoice } from '../kind-choice';
 import { NewWorkspace } from '../new-workspace';
@@ -40,14 +41,15 @@ import { calendarGrid, heatScaled, niceTicks } from '@/lib/domain/activity';
 import { storageCents } from '@/lib/domain/cost';
 import { istDayKey } from '@/lib/domain/time';
 import { cn } from '@/lib/cn';
-import { formatBytes, formatDate, formatDollars, formatRupees, initials } from '@/lib/format';
+import { DOMAIN_LABEL, formatBytes, formatDate, formatDollars, formatRupees, initials } from '@/lib/format';
 import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
 import { KIND_MODULES, MODULE_KEYS, MODULE_NAMES, WORKSPACE_KINDS, type ModuleKey } from '@/lib/schemas/modules';
+import { ADDON_FILTERS, SITE_LIMITS } from '@/lib/schemas/sites';
 import { WORKSPACE_LIMITS, WORKSPACE_STATUSES } from '@/lib/schemas/workspace';
 
 export const metadata: Metadata = { title: 'Workspaces' };
 
-const STEPS = ['kind', 'modules', 'enter', 'suspend', 'restore', 'transfer', 'limit'] as const;
+const STEPS = ['kind', 'modules', 'enter', 'suspend', 'restore', 'transfer', 'limit', 'site'] as const;
 type Step = (typeof STEPS)[number];
 
 const Search = z.object({
@@ -55,6 +57,8 @@ const Search = z.object({
   q: z.string().trim().max(80).optional().catch(undefined),
   kind: z.enum(WORKSPACE_KINDS).optional().catch(undefined),
   status: z.enum(WORKSPACE_STATUSES).optional().catch(undefined),
+  // M25: by the own-domain add-on: who asked for it, and whose paid day is near or over.
+  addon: z.enum(ADDON_FILTERS).optional().catch(undefined),
   workspace: z.string().max(40).optional().catch(undefined),
   do: z.enum(STEPS).optional().catch(undefined),
   // M21: the report this workspace is being closed for, which suspending then settles.
@@ -93,11 +97,12 @@ export default async function WorkspacesPage({ searchParams }: PageProps<'/platf
   await connection();
   await requirePlatform();
   const search = Search.parse(await searchParams);
-  const { page, q, kind, status } = search;
+  const { page, q, kind, status, addon } = search;
   const query: Record<string, string> = {
     ...(q && { q }),
     ...(kind && { kind }),
     ...(status && { status }),
+    ...(addon && { addon }),
   };
   const pageQuery = page > 1 ? { ...query, page: String(page) } : query;
   const list = new URLSearchParams(pageQuery);
@@ -105,7 +110,7 @@ export default async function WorkspacesPage({ searchParams }: PageProps<'/platf
     `/platform/workspaces?${new URLSearchParams({ ...pageQuery, workspace: id, ...(step && { do: step }) })}`;
   const now = new Date().getTime();
   const [{ rows, total }, open] = await Promise.all([
-    listWorkspaces({ q, kind, status, page }),
+    listWorkspaces({ q, kind, status, addon, page }),
     search.workspace ? getWorkspace(search.workspace) : null,
   ]);
   return (
@@ -142,15 +147,27 @@ export default async function WorkspacesPage({ searchParams }: PageProps<'/platf
             ]}
             defaultValue={status}
           />
+          <FilterChoice
+            name="addon"
+            label="Own domain"
+            all="Own domain: any"
+            options={[
+              { value: 'asked', label: 'Asked for an own domain' },
+              { value: 'ending', label: 'Add-on ending or over' },
+            ]}
+            defaultValue={addon}
+          />
         </FilterForm>
         {rows.length === 0 ? (
           <EmptyState
             icon={<PageIcon name="overview" />}
-            text={q || kind || status ? 'No workspace matches. Clear the search to see all.' : 'No workspaces yet.'}
+            text={
+              q || kind || status || addon ? 'No workspace matches. Clear the search to see all.' : 'No workspaces yet.'
+            }
           />
         ) : (
           <div className="mt-3 grid gap-4">
-            <WorkspaceRows rows={rows} at={(id) => at(id)} full />
+            <WorkspaceRows rows={rows} at={(id) => at(id)} full last={addon} />
             <PageNav
               shown={rows.length}
               total={total}
@@ -170,7 +187,14 @@ export default async function WorkspacesPage({ searchParams }: PageProps<'/platf
           aside={<Aside w={open} at={search.do ? null : (step) => at(open.id, step)} />}
         >
           {search.do ? (
-            <StepForm w={open} step={search.do} back={at(open.id)} now={now} report={search.report} />
+            <StepForm
+              w={open}
+              step={search.do}
+              back={at(open.id)}
+              modules={at(open.id, 'modules')}
+              now={now}
+              report={search.report}
+            />
           ) : (
             <Details w={open} at={(step) => at(open.id, step)} now={now} />
           )}
@@ -209,6 +233,20 @@ function Aside({ w, at }: { w: WorkspaceDetail; at: ((step: Step) => string) | n
             ? `${count.format(w.hand.used)} of ${count.format(w.hand.limit)} free students added by hand`
             : 'No limit on students added by hand'}
         </p>
+        {w.modules.includes('site') ? (
+          <p className="text-welcome-ink text-sm">
+            Own domain add-on, {w.addon.paidUntil ? `paid until ${formatDate(w.addon.paidUntil)}` : 'no paid day set'}
+          </p>
+        ) : (
+          w.addon.askedAt && (
+            <p className="text-welcome-ink text-sm">Asked for an own domain on {formatDate(w.addon.askedAt)}</p>
+          )
+        )}
+        {w.ownDomain && (
+          <p className="text-welcome-ink text-sm break-all">
+            {w.ownDomain.host}: {DOMAIN_LABEL[w.ownDomain.status].toLowerCase()}
+          </p>
+        )}
         {w.suspendedReason && <p className="text-welcome-ink text-sm">Why: {w.suspendedReason}</p>}
         {at && (
           <div className="mt-4 grid gap-2 [&_a]:h-10.5 pointer-coarse:[&_a]:h-11">
@@ -228,7 +266,12 @@ function Aside({ w, at }: { w: WorkspaceDetail; at: ((step: Step) => string) | n
                   Change limit
                 </Link>
               </Button>
-              <Button asChild variant="outline" className={cn('bg-card col-span-2', !suspended && 'text-destructive')}>
+              <Button asChild variant="outline" className="bg-card">
+                <Link href={at('site')} replace scroll={false}>
+                  Change add-on
+                </Link>
+              </Button>
+              <Button asChild variant="outline" className={cn('bg-card', !suspended && 'text-destructive')}>
                 <Link href={at(suspended ? 'restore' : 'suspend')} replace scroll={false}>
                   {suspended ? 'Restore' : 'Suspend'}
                 </Link>
@@ -449,12 +492,15 @@ function StepForm({
   w,
   step,
   back,
+  modules,
   now,
   report,
 }: {
   w: WorkspaceDetail;
   step: Step;
   back: string;
+  // Where what it has is changed: the own-domain add-on is turned on there.
+  modules: string;
   now: number;
   report?: string;
 }) {
@@ -608,6 +654,54 @@ function StepForm({
           {head(`Restore ${w.name}?`, `Its ${plural(w.members, 'person', 'people')} can use it again at once.`)}
           <WindowForm action={platformRestore} back={back} submitLabel="Restore workspace">
             {ref}
+          </WindowForm>
+        </>
+      );
+    case 'site':
+      return (
+        <>
+          {head(
+            'Own domain add-on',
+            w.addon.askedAt
+              ? `${w.owner.name} asked for it on ${formatDate(w.addon.askedAt)}. It is paid for outside the app: write down here until when.`
+              : 'It is paid for outside the app: write down here until when.',
+          )}
+          <WindowForm action={setSitePaidUntil} back={back} submitLabel="Save changes">
+            {ref}
+            <Field
+              name="paidUntil"
+              label="Paid until"
+              hint="The last day it is paid for. Its Owner is reminded 14 days and 1 day before. Empty: no day is kept."
+            >
+              <Input
+                name="paidUntil"
+                type="date"
+                defaultValue={w.addon.paidUntil ? istDayKey(w.addon.paidUntil) : ''}
+                className="sm:max-w-48"
+              />
+            </Field>
+            <Field name="note" label="Note" hint="Kept in the activity log: the invoice number, or how it was paid.">
+              <Textarea name="note" rows={2} maxLength={SITE_LIMITS.note} />
+            </Field>
+            <p className="bg-muted/70 text-muted-foreground rounded-2xl px-4 py-3.5 text-[0.8125rem]">
+              {w.modules.includes('site') ? (
+                <>
+                  Own site is <b className="text-foreground">on</b> for this workspace
+                  {w.ownDomain
+                    ? `: ${w.ownDomain.host}, ${DOMAIN_LABEL[w.ownDomain.status].toLowerCase()}.`
+                    : ', and no domain is added yet.'}
+                </>
+              ) : (
+                <>
+                  Own site is <b className="text-foreground">off</b> for this workspace. Once it is paid for, turn it on
+                  under{' '}
+                  <Link href={modules} replace scroll={false} className="text-foreground font-semibold underline">
+                    What it has
+                  </Link>
+                  : its Owner is told by e-mail.
+                </>
+              )}
+            </p>
           </WindowForm>
         </>
       );

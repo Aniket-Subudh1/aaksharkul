@@ -12,10 +12,17 @@ const HEX = /^#[0-9a-f]{6}$/i;
 // Ours, where a workspace has chosen no colour.
 const OURS = '#FF812E';
 
-export type Look = { name: string; kind: WorkspaceKind; logoKey: string | null; colour: string | null };
+// `ownName`: the workspace has the own-domain add-on, so our name is not on its pages (M25).
+export type Look = {
+  name: string;
+  kind: WorkspaceKind;
+  logoKey: string | null;
+  colour: string | null;
+  ownName: boolean;
+};
 
 // A small picture of the workspace's sign-in page in its logo and colour. The values beside it say the same in words.
-export function SignInPicture({ name, kind, logoKey, colour }: Look) {
+export function SignInPicture({ name, kind, logoKey, colour, ownName }: Look) {
   return (
     <div
       role="img"
@@ -35,7 +42,7 @@ export function SignInPicture({ name, kind, logoKey, colour }: Look) {
         <span className="bg-foreground text-background grid h-8.5 w-full place-items-center rounded-full text-xs font-semibold">
           Continue
         </span>
-        <PoweredBy className="mt-2" />
+        {!ownName && <PoweredBy className="mt-2" />}
       </div>
     </div>
   );

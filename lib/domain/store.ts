@@ -356,7 +356,10 @@ export type StoreNeed = {
   given: boolean;
 };
 
-export function storeNeeds(settings: PlatformSettings, paymentsConfigured: boolean): StoreNeed[] {
+// What the store asks of the platform's settings: the rest of them (rules, fees, the add-on's price) never close it.
+export type StoreSettings = Pick<PlatformSettings, 'seller' | 'grievance' | 'tax' | 'policies'>;
+
+export function storeNeeds(settings: StoreSettings, paymentsConfigured: boolean): StoreNeed[] {
   const { seller, grievance, tax, policies } = settings;
   const needed: [string, StoreNeed['section'], boolean][] = [
     ['seller’s legal name', 'seller', seller.legalName !== ''],
@@ -383,7 +386,7 @@ export function storeNeeds(settings: PlatformSettings, paymentsConfigured: boole
 }
 
 // What is still missing. The store is open when the list is empty.
-export function storeMissing(settings: PlatformSettings, paymentsConfigured: boolean): string[] {
+export function storeMissing(settings: StoreSettings, paymentsConfigured: boolean): string[] {
   return storeNeeds(settings, paymentsConfigured).flatMap((need) => (need.given ? [] : [need.name]));
 }
 

@@ -2,9 +2,9 @@ import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { connection } from 'next/server';
-import { CheckIcon, WarningIcon } from '@phosphor-icons/react/ssr';
+import { CheckIcon, MinusIcon, WarningIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import { savePlatformSetting, savePolicy } from './actions';
+import { saveAddonPrice, savePlatformSetting, savePolicy } from './actions';
 import { Field, FieldErrors } from '@/components/action-form';
 import { FilterForm } from '@/components/filter-form';
 import { FormDialog } from '@/components/form-dialog';
@@ -17,9 +17,10 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { getPlatformSettings } from '@/lib/data/platform-settings';
+import { addonTotal, GST_BPS, rupees } from '@/lib/domain/money';
 import { payoutTaxBps, type StoreNeed } from '@/lib/domain/store';
 import { cn } from '@/lib/cn';
-import { formatDate } from '@/lib/format';
+import { formatDate, formatRupees } from '@/lib/format';
 import {
   INDIAN_STATES,
   platformKey,
@@ -46,6 +47,7 @@ const SECTIONS: Record<PlatformKey, { label: string; line: string }> = {
     line: 'The tax held back from each payout, at the rate your accountant gives.',
   },
   policies: { label: 'Policies', line: 'What buyers and teachers agree to. Each save is a new version.' },
+  addon: { label: 'Own domain', line: 'What a workspace pays a year for a domain of its own.' },
 };
 const POLICY_NAME: Record<Policy, string> = {
   terms: 'Terms of use',
@@ -111,10 +113,20 @@ export default async function SellingSettingsPage({ searchParams }: PageProps<'/
                 <span
                   className={cn(
                     'grid size-5.5 shrink-0 place-items-center rounded-full',
-                    ok ? 'bg-success/10 text-success' : 'bg-destructive/10 text-destructive',
+                    ok === null
+                      ? 'bg-muted text-muted-foreground'
+                      : ok
+                        ? 'bg-success/10 text-success'
+                        : 'bg-destructive/10 text-destructive',
                   )}
                 >
-                  {ok ? <CheckIcon className="size-3" /> : <WarningIcon className="size-3" />}
+                  {ok === null ? (
+                    <MinusIcon className="size-3" />
+                  ) : ok ? (
+                    <CheckIcon className="size-3" />
+                  ) : (
+                    <WarningIcon className="size-3" />
+                  )}
                 </span>
                 <span className="min-w-0 flex-1">{SECTIONS[key].label}</span>
                 <span className="text-muted-foreground text-xs font-normal whitespace-nowrap">{words}</span>
@@ -148,7 +160,7 @@ export default async function SellingSettingsPage({ searchParams }: PageProps<'/
                 trigger={<Button variant="outline">Edit</Button>}
                 title={SECTIONS[section].label}
                 description={SECTIONS[section].line}
-                action={savePlatformSetting}
+                action={section === 'addon' ? saveAddonPrice : savePlatformSetting}
                 submitLabel="Save changes"
                 successMessage="Saved."
               >
@@ -165,8 +177,17 @@ export default async function SellingSettingsPage({ searchParams }: PageProps<'/
 }
 
 // How a section stands in the list: what the store still needs of it, or, for the tax on payouts, whether the rate is
-// confirmed (payouts wait for it; the store does not).
-function standingOf(key: PlatformKey, values: PlatformSettings, needs: StoreNeed[]): { ok: boolean; words: string } {
+// confirmed (payouts wait for it; the store does not). The add-on's price is asked of nobody: without one it stands
+// as neither.
+function standingOf(
+  key: PlatformKey,
+  values: PlatformSettings,
+  needs: StoreNeed[],
+): { ok: boolean | null; words: string } {
+  if (key === 'addon') {
+    const { price } = values.addon;
+    return price === null ? { ok: null, words: 'No price' } : { ok: true, words: formatRupees(price) };
+  }
   if (key === 'payoutTax') {
     const confirmed = payoutTaxBps(values.payoutTax) !== null;
     return { ok: confirmed, words: confirmed ? 'Confirmed' : 'Not confirmed' };
@@ -196,6 +217,31 @@ function Rows({ rows }: { rows: [string, ReactNode][] }) {
 }
 
 function Values({ section, v }: { section: Exclude<PlatformKey, 'policies'>; v: PlatformSettings }) {
+  if (section === 'addon') {
+    const { price } = v.addon;
+    return (
+      <Rows
+        rows={[
+          [
+            'Price a year, before GST',
+            price === null ? (
+              <span className="flex flex-wrap items-center gap-2">
+                Not set
+                <span className="text-muted-foreground text-sm">
+                  A workspace that asks reads “Ask us for the price”.
+                </span>
+              </span>
+            ) : (
+              formatRupees(price)
+            ),
+          ],
+          ...(price === null
+            ? []
+            : [[`With ${GST_BPS / 100} % GST`, formatRupees(addonTotal(price).total)] satisfies [string, ReactNode]]),
+        ]}
+      />
+    );
+  }
   if (section === 'seller') {
     return (
       <Rows
@@ -296,6 +342,30 @@ function Tick({ name, label, checked }: { name: string; label: string; checked: 
 }
 
 function Fields({ section, values }: { section: Exclude<PlatformKey, 'policies'>; values: PlatformSettings }) {
+  if (section === 'addon') {
+    const { price } = values.addon;
+    return (
+      <Field
+        name="price"
+        label="Price a year, before GST (rupees)"
+        hint="In rupees. Leave it empty, and a workspace that asks reads “Ask us for the price”."
+      >
+        <span className="border-input bg-card focus-within:border-ring focus-within:ring-ring/50 flex max-w-44 items-center rounded-md border pl-3 focus-within:ring-3">
+          <span aria-hidden="true" className="text-muted-foreground">
+            ₹
+          </span>
+          <Input
+            name="price"
+            inputMode="decimal"
+            maxLength={12}
+            defaultValue={price === null ? '' : price % 100 === 0 ? String(price / 100) : rupees(price)}
+            autoComplete="off"
+            className="border-0 shadow-none focus-visible:ring-0"
+          />
+        </span>
+      </Field>
+    );
+  }
   if (section === 'seller') {
     const v = values.seller;
     return (

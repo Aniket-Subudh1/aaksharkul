@@ -128,8 +128,14 @@ export const platformSetModules = platformAction(SetModulesInput, async (input, 
   const chosen = new Set(input['modules[]']);
   const modules = MODULE_KEYS.filter((key) => key === 'core' || chosen.has(key));
   await inIt(workspaceId, () => assertRunsFit(before, modules));
+  // M25 (J2): turning the own site on answers its Owner's request for it.
+  const siteOn = modules.includes('site') && !before.modules.includes('site');
   await mongoose.connection.transaction(async (session) => {
-    await Workspace.updateOne({ _id: workspaceId }, { $set: { modules } }, { session });
+    await Workspace.updateOne(
+      { _id: workspaceId },
+      { $set: { modules }, ...(siteOn && { $unset: { siteRequestedAt: 1 } }) },
+      { session },
+    );
     await inIt(workspaceId, () =>
       writeAudit(
         {
@@ -148,7 +154,7 @@ export const platformSetModules = platformAction(SetModulesInput, async (input, 
   // M25 (SIT-03): its own domain is served only with the add-on, so what is kept of it is read anew. J2: an Owner
   // whose add-on has just been turned on is told that it is there.
   await expireOwnHost(workspaceId);
-  if (modules.includes('site') && !before.modules.includes('site')) {
+  if (siteOn) {
     const owner = await User.findById(before.ownerId, { name: 1, email: 1 }).lean();
     if (owner?.email) {
       await mailQueue().add(
@@ -172,7 +178,7 @@ export const platformSetModules = platformAction(SetModulesInput, async (input, 
 
 // M25 (SIT-01): the last day a workspace's own-domain add-on is paid for, set once the money has come. The module is
 // turned on and off as every module is; this day is what its Owner is reminded of.
-export const setSitePaidUntil = platformAction(SetSitePaid, async ({ workspaceId, paidUntil }, viewer) => {
+export const setSitePaidUntil = platformAction(SetSitePaid, async ({ workspaceId, paidUntil, note }, viewer) => {
   const before = await workspaceBy(workspaceId);
   // The day itself, at its start: what is told and shown of it is the day.
   const until = paidUntil ? istDateToDate(paidUntil) : null;
@@ -190,7 +196,7 @@ export const setSitePaidUntil = platformAction(SetSitePaid, async ({ workspaceId
           entity: 'workspace',
           entityId: workspaceId,
           before: { paidUntil: before.sitePaidUntil ?? null },
-          after: { paidUntil: until },
+          after: { paidUntil: until, ...(note && { note }) },
         },
         session,
       ),

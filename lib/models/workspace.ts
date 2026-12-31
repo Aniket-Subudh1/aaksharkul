@@ -109,6 +109,9 @@ workspaceSchema.index(
   { unique: true, partialFilterExpression: { previousSlug: { $gt: '' } }, name: 'previousSlug_1_set' },
 );
 workspaceSchema.index({ name: 'text', slug: 'text' });
+// M25: the superadmin's list of who asked for the own-domain add-on, and of whose paid day is near or over.
+workspaceSchema.index({ siteRequestedAt: 1 }, { sparse: true });
+workspaceSchema.index({ sitePaidUntil: 1 }, { sparse: true });
 
 export type WorkspaceDoc = InferSchemaType<typeof workspaceSchema>;
 export const Workspace: Model<WorkspaceDoc> = mongoose.models.Workspace ?? mongoose.model('Workspace', workspaceSchema);
