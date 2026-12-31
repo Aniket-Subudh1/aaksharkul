@@ -6763,3 +6763,39 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 - `bash build-clean.sh` (the commit built in a copy without any settings, as the server builds it) on `c57d9e4` → exit 0. `npm run check:bundle` → 461 files, clean.
 - After this entry's changes: `npm run build:e2e` → built; `sites` → 5 pass; `door`, `store` → 19 pass. `sites` once on a new database and once more on the same one after only the seed → 5 and 5.
 - `npm test` → 2,301 pass; no type error in the repository's own files; `eslint` over them → 0 errors. The first run on this change failed one case, `lib/outside-next.test.ts` ("`scripts/seed.ts` never reaches `next/*`"): the seed had loaded the rate limiter, which reads a request's headers. It now forgets the count by the limiter's key through its own Redis connection; the two runs of `sites` above were made again after that, 5 and 5.
+
+### 2027-01-01 · M25 part 2, the review, and what it leaves to do · Claude Code
+
+One review of the whole part (T6 to T10) by a reader who had not written it, on `f64e21b`. It came back before the push. It found no fault in what the part changes for a workspace without the add-on. All but two of its findings need a domain to be connected, which the main server does not allow until T5; the two that can be reached today cost little (6: a made-up name after `/school/` costs one read and one kept entry; 13: `/api/address/known`, open since M19, would tell a stranger that a name is on its way, and no name is). The owner had asked for the push, so it goes out with these recorded, and they are put right next, before the add-on is offered to anyone.
+
+**Created** — nothing. **Changed** — nothing: this entry is the record.
+
+**Not done: what the review found, most serious first**
+
+1. **With the add-on turned off and the domain still connected, the address and the domain lead to each other.** `workspaces.domain` stays set when the module goes, so every link and the address's own pages still lead to the domain, which leads back. Changing a workspace's kind drops the add-on the same way, without a word. I read both branches and it is so. AC-M25-03 and the last sentence of AC-M25-04 are not met; my test of the add-on turned off asked only the domain's side.
+2. **Storage does not answer a page on an own domain.** The bucket's rule (`scripts/s3-setup.ts`) names our own addresses alone, so there a lesson's video would not play and a file could not be sent. It is a change of the live bucket's rule, which belongs with T5 and needs the owner's word.
+3. **The e-mail with a student's sign-in code links to the free address** (`lib/auth/learner-sign-in.ts`, read and so), and the address's lead to the domain keeps the page asked for but not the step of the code.
+4. **A look writes without asking how the domain stands by then:** one that ends after its domain was removed sets the workspace's domain all the same; two looks at once can undo each other. What the milestone's §5.1 says of `workspaces.domain` is kept by no filter.
+5. **A DNS that fails is always taken for trouble of our own.** After the queue's five tries nothing looks again, so a domain under a broken zone waits for ever; a connected one is never counted as failing; and a night whose look throws sends no reminder that the add-on ends.
+6. **`/school/<an own domain>` opens by its own name on any host**, as `proxy.ts` passes a path that ends in a dot and letters as a file: a workspace's page of what it sells could be shown under another name.
+7. **Each Check now starts one more chain of looks.**
+8. **A night's job that is tried again counts the night twice**, and a connection or disconnection that stops half way is not finished by the next try.
+9. **Two more e-mails a workspace signs still name us with the add-on** (a student moved to another e-mail address, and the plain-text end of "your e-mail was changed"), beside those the entry of T11 lists.
+10. An order of a court or the government that names a page on an own domain is not tied to its workspace.
+11. The marketplace's mark is a cookie without the `__Host-` prefix, which a sister site of an own domain could shadow (found plausible, not shown).
+12. A role with "Own site" alone has no screen to use it on, and that permission's label still says "own address".
+13. Smaller: `/api/address/known` tells anyone that a name is on its way; the header that keeps a name to https for a year also covers what stands under a customer's name; at an address whose workspace has a domain `robots.txt` and the sitemap list the address's pages; a name with only an IPv6 address reads as "no record yet".
+
+14. **A look takes any healthy answer over a valid certificate for our own site** (found plausible, not shown): an owner whose name servers answer the record's question with our name and the address's question with a server of their own would be marked connected without our server ever serving the name. It turns only that workspace's own links.
+
+It also names documents that say what the code does not: the milestone's §11 (still December's), §6 and §12 (`readOwnHost`), and the entry of T7 and T9 where it says our name is in none of a workspace's e-mails.
+
+**What it checked and found sound:** tenancy (a workspace never reads another's domain), claiming a name, when a certificate may be fetched, every redirect to another host, sessions bound to one host, cross-site requests, the add-on's arithmetic, the tags that are expired, the projections behind every link but the one above, the seller's line, and the UX rules on the new screens.
+
+**Assumptions**
+
+- **Pushing with these open is right only because none can do harm there yet:** no workspace on the live site has the add-on, only the superadmin turns it on, and a domain added there cannot get past "Getting its certificate" before T5.
+
+**Open questions** — none for the owner beyond T5, to which the bucket's rule (2) now belongs.
+
+**Verification** — the review ran 171 unit tests of six files and three small runs of its own (the proxy, the e-mail templates, a cookie reader); it ran no database, no browser and no server. Of its findings I have read 1 and 3 in the code myself; the rest I take as it reports them until each is put right with a test. Its thirteen findings became fourteen with a second note it sent on being asked to finish.
