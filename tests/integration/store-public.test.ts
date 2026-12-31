@@ -22,6 +22,7 @@ import { Lesson } from '@/lib/models/lesson';
 import { Listing } from '@/lib/models/listing';
 import { Offering } from '@/lib/models/offering';
 import { PlatformSetting } from '@/lib/models/platform-setting';
+import { SiteDomain } from '@/lib/models/site-domain';
 import { Review } from '@/lib/models/review';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
@@ -273,6 +274,22 @@ describe('a search engine, once the store is open (SIT-05)', () => {
       },
       sitemap: [{ url: `${address}/` }, { url: `${address}/c/${page.slug}`, lastModified: page.updatedAt }],
     });
+
+    // With its own domain connected the list is the domain's: every page of the address leads there.
+    const domain = 'learn.listed.test';
+    await withWorkspace(TEST_WORKSPACE_ID, () =>
+      SiteDomain.create([
+        { host: domain, token: '7f3c2a9b1d4e5f60', status: 'active', waitingSince: new Date(), createdBy: newId() },
+      ]),
+    );
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { domain, modules: [...MODULES, 'site'] } });
+    expect((await askedAt(`${here}.${MAIN_HOST}`)).sitemap).toEqual([]);
+    expect((await askedAt(`${domain}:3000`)).sitemap).toEqual([
+      { url: `http://${domain}:3000/` },
+      { url: `http://${domain}:3000/c/${page.slug}`, lastModified: page.updatedAt },
+    ]);
+    await withWorkspace(TEST_WORKSPACE_ID, () => SiteDomain.deleteMany({}));
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { domain: null, modules: MODULES } });
   });
 
   it('reads nothing at an address that sells nothing, at one nobody has, and at a host that is none of ours', async () => {

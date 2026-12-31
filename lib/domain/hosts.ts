@@ -38,7 +38,10 @@ export function addressUrl(slug: string, path: string, appUrl: string, siteDomai
   return `${main.protocol}//${slug}.${siteDomain}${main.port ? `:${main.port}` : ''}${path}`;
 }
 
-// The session cookie. On https it is a `__Host-` cookie, which a browser takes only from this very host, secure,
-// for the whole path: a page of another host under the same domain cannot set or replace it.
-export const sessionCookie = (appUrl: string): string =>
-  new URL(appUrl).protocol === 'https:' ? '__Host-lms_session' : 'lms_session';
+// The name of a cookie that is one host's alone. On https it is a `__Host-` cookie, which a browser takes only from
+// this very host, secure, for the whole path: a page of another host under the same domain cannot set or replace it.
+// On a workspace's own domain that other host is anybody's (M25).
+export const hostCookie = (name: string, appUrl: string): string =>
+  new URL(appUrl).protocol === 'https:' ? `__Host-${name}` : name;
+
+export const sessionCookie = (appUrl: string): string => hostCookie('lms_session', appUrl);

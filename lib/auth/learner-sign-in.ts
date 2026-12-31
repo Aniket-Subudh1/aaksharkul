@@ -1,18 +1,17 @@
 import 'server-only';
 import type { Types } from 'mongoose';
 import { writeAudit } from '@/lib/audit';
+import { workspaceUrl } from '@/lib/auth/address';
 import type { School } from '@/lib/auth/host';
 import { codeHash, codeMatches, newCode, OTP_TRIES, OTP_TTL_MS, RESEND_AFTER_MS, SIGNUP_ROW_MS } from '@/lib/auth/otp';
 import { hashPassword, verifyPassword } from '@/lib/auth/password';
 import { copyToMemberships } from '@/lib/auth/sign-in';
 import { db, isDuplicateKey } from '@/lib/db';
 import { learnerCodeEmail } from '@/lib/domain/email-templates';
-import { addressUrl } from '@/lib/domain/hosts';
 import { accessOf } from '@/lib/domain/membership';
 import { effectiveModules, moduleOn } from '@/lib/domain/modules';
 import { maskEmail } from '@/lib/domain/test-links';
 import { cleanLoginId } from '@/lib/domain/student-id';
-import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 import { Listing } from '@/lib/models/listing';
 import { Membership } from '@/lib/models/membership';
@@ -54,8 +53,8 @@ async function mayMail(school: School, email: string): Promise<boolean> {
 
 async function mailCode(school: School, otpId: string, email: string, code: string, next?: string): Promise<void> {
   if (!(await mayMail(school, email))) return;
-  const { APP_URL, SITE_DOMAIN } = env();
-  const link = addressUrl(school.slug, codeStep(otpId, next), APP_URL, SITE_DOMAIN);
+  // On its own domain while one is connected (M25): the link is to where the code was asked for.
+  const link = workspaceUrl(school, codeStep(otpId, next));
   await mailQueue().add('send', learnerCodeEmail({ to: email, code, school, link }), {
     jobId: `mail-learner-${otpId}-${Date.now()}`,
     ...CODE_FIRST,

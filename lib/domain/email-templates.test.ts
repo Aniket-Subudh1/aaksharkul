@@ -19,6 +19,10 @@ import {
   refundEmail,
   resetEmail,
   learnerCodeEmail,
+  emailChangedEmail,
+  emailCodeEmail,
+  moveEmail,
+  recordsMovedEmail,
   schoolLook,
   signupCodeEmail,
   deviceCodeEmail,
@@ -141,7 +145,16 @@ describe('email templates', () => {
     expect(school.ownName).toBe(true);
     const code = learnerCodeEmail({ to: 'riya@example.com', code: '482913', school, link });
     const invited = studentInvitationEmail({ to: 'riya@example.com', name: 'Riya', school, inviter: null, link });
-    for (const mail of [code, invited]) {
+    const riya = { to: 'riya@example.com', name: 'Riya', link };
+    for (const mail of [
+      code,
+      invited,
+      testGivenEmail({ ...riya, school, test: 'Mock test 3', when: 'Sunday 10 Jan, 10:00 AM' }),
+      moveEmail({ ...riya, school }),
+      recordsMovedEmail({ ...riya, school, movedTo: null }),
+      emailCodeEmail({ ...riya, school, code: '482913', newEmail: 'riya@example.com' }),
+      emailChangedEmail({ ...riya, school, newEmail: 'riya.new@example.com' }),
+    ]) {
       expect(`${mail.subject} ${mail.html} ${mail.text}`).not.toMatch(/Aaksharkul|Devsomeware|Powered by/);
       expect(mail.html).toContain('Questions? hello@acme.example');
     }

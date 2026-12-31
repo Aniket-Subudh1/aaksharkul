@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addressUrl, classifyHost, normalizeHost, ownUrl, sessionCookie } from './hosts';
+import { addressUrl, classifyHost, hostCookie, normalizeHost, ownUrl, sessionCookie } from './hosts';
 
 // M19 §10.4.
 describe('normalizeHost', () => {
@@ -61,9 +61,11 @@ describe('ownUrl', () => {
   });
 });
 
-describe('sessionCookie', () => {
+describe('a cookie of one host alone', () => {
   it('is a __Host- cookie on https only', () => {
     expect(sessionCookie('https://aaksharkul.com')).toBe('__Host-lms_session');
     expect(sessionCookie('http://localhost:3000')).toBe('lms_session');
+    expect(hostCookie('aak_market', 'https://aaksharkul.com')).toBe('__Host-aak_market');
+    expect(hostCookie('aak_market', 'http://localhost:3000')).toBe('aak_market');
   });
 });

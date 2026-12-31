@@ -1,26 +1,50 @@
 import type { Types } from 'mongoose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// What the public DNS says of each name, and which names answer as our site: both are set by each test.
+// What the public DNS says of each name, and which names answer as our site: both are set by each test. `down`: our
+// own resolver answers for no name. `meanwhile`: what happens while a look waits for the domain to answer, once.
 const dns = vi.hoisted(() => ({
-  records: new Map<string, { cname: string | null; addresses: number; main: boolean }>(),
+  records: new Map<string, { cname: string | null; addresses: number; main: boolean; silent: boolean }>(),
   answering: new Set<string>(),
+  down: false,
+  meanwhile: null as null | (() => Promise<unknown>),
 }));
 vi.mock('@/lib/integrations/dns', () => ({
-  lookupDomain: async (host: string) => dns.records.get(host) ?? { cname: null, addresses: 0, main: false },
-  domainAnswers: async (address: string) => dns.answering.has(new URL(address).hostname),
+  lookupDomain: async (host: string) => {
+    if (dns.down) throw new Error('The resolver does not answer.');
+    return dns.records.get(host) ?? { cname: null, addresses: 0, main: false, silent: false };
+  },
+  domainAnswers: async (address: string) => {
+    const during = dns.meanwhile;
+    dns.meanwhile = null;
+    await during?.();
+    return dns.answering.has(new URL(address).hostname);
+  },
 }));
+// The kept reads' tags, which a test can make fail: what a job does after its change is then left undone.
+const cache = vi.hoisted(() => ({ broken: false }));
+vi.mock(import('@/lib/cache-tags'), async (importOriginal) => {
+  const real = await importOriginal();
+  return {
+    ...real,
+    expireTags: async (tags: string[]) => {
+      if (cache.broken) throw new Error('The cache does not answer.');
+      return real.expireTags(tags);
+    },
+  };
+});
 
 import { GET as hopFinish } from '@/app/(auth)/hop/finish/route';
 import { GET as hopIssue } from '@/app/(auth)/hop/issue/route';
 import { GET as hopStart } from '@/app/(auth)/hop/route';
 import { addDomain, checkDomainNow, removeDomain, requestSiteAddon } from '@/app/(app)/settings/site-actions';
-import { platformSetModules, setSitePaidUntil } from '@/app/(platform)/platform/actions';
+import { platformSetKind, platformSetModules, setSitePaidUntil } from '@/app/(platform)/platform/actions';
 import { saveAddonPrice } from '@/app/(platform)/platform/selling/actions';
 import { GET as addressKnown } from '@/app/api/address/known/route';
 import { POST as beacon } from '@/app/api/beacon/route';
 import { workspaceUrl } from '@/lib/auth/address';
 import { hostSchool, leadsToAddress, requestHost, schoolOf } from '@/lib/auth/host';
+import { sendCode } from '@/lib/auth/learner-sign-in';
 import { getViewer, signIn, signInAt } from '@/lib/auth/session';
 import { getWorkspace, listWorkspaces } from '@/lib/data/platform';
 import { getSiteSection } from '@/lib/data/sites';
@@ -35,6 +59,7 @@ import { SiteDomain } from '@/lib/models/site-domain';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { mailQueue, syncQueue } from '@/lib/queue';
+import { forget } from '@/lib/rate-limit';
 import { MODULE_KEYS } from '@/lib/schemas/modules';
 import { withWorkspace } from '@/lib/tenancy';
 import { checkDomain, siteNightly } from '@/worker/jobs/sites';
@@ -53,17 +78,28 @@ const WITH_SITE = ['core', 'courses', 'assessments', 'tests', 'store', 'site'];
 let slug = '';
 let owner: Awaited<ReturnType<typeof makeUser>>;
 let other: { id: string; slug: string };
-let otherOwner: { _id: Types.ObjectId; sessionVersion: number };
+let otherOwner: { _id: Types.ObjectId; sessionVersion: number; email?: string | null };
 
 const here = <T>(work: () => Promise<T>) => withWorkspace(TEST_WORKSPACE_ID, work);
 const there = <T>(work: () => Promise<T>) => withWorkspace(other.id, work);
 const domainOf = (work: typeof here = here) => work(() => SiteDomain.findOne({}).lean());
 const expectedOf = (token: string) => `${token}.connect.localhost`;
-const pointTo = (host: string, cname: string | null, more: { addresses?: number; main?: boolean } = {}) =>
-  dns.records.set(host, { cname, addresses: more.addresses ?? (cname ? 1 : 0), main: more.main ?? false });
+const pointTo = (
+  host: string,
+  cname: string | null,
+  more: { addresses?: number; main?: boolean; silent?: boolean } = {},
+) =>
+  dns.records.set(host, {
+    cname,
+    addresses: more.addresses ?? (cname ? 1 : 0),
+    main: more.main ?? false,
+    silent: more.silent ?? false,
+  });
+// The look the domain waits for, as the queue runs it: the job named after that moment.
 const look = async (now = new Date(), work: typeof here = here) => {
   const domain = await domainOf(work);
-  await work(() => checkDomain({ domainId: String(domain?._id) }, now));
+  const at = domain?.lookAt?.getTime();
+  await work(() => checkDomain({ domainId: String(domain?._id), ...(at !== undefined && { at }) }, now));
   return domainOf(work);
 };
 const mails = async () =>
@@ -73,6 +109,9 @@ const mails = async () =>
   }));
 const lookQueued = async () =>
   (await syncQueue().getJobs(['waiting', 'delayed'])).filter((job) => job.name === 'checkDomain');
+// The moments looks are queued for, earliest first.
+const looksAt = async () =>
+  (await lookQueued()).flatMap((job) => ('at' in job.data && job.data.at ? [job.data.at] : [])).sort();
 
 beforeAll(async () => {
   await db();
@@ -89,6 +128,9 @@ beforeAll(async () => {
 beforeEach(async () => {
   dns.records.clear();
   dns.answering.clear();
+  dns.down = false;
+  dns.meanwhile = null;
+  cache.broken = false;
   await here(() => SiteDomain.deleteMany({}));
   await there(() => SiteDomain.deleteMany({}));
   await Workspace.updateMany(
@@ -96,6 +138,8 @@ beforeEach(async () => {
     { $set: { domain: null, modules: WITH_SITE } },
   );
   await Promise.all([mailQueue().obliterate({ force: true }), syncQueue().obliterate({ force: true })]);
+  // Check now is for once a minute: each test begins with none pressed.
+  await forget('domain-check', TEST_WORKSPACE_ID, 60_000);
   switchBrowser(new Map());
 });
 
@@ -120,8 +164,10 @@ describe('adding a domain (SIT-02)', () => {
     const domain = await domainOf();
     expect(domain).toMatchObject({ host: HOST, status: 'waiting', failures: 0, createdBy: owner._id });
     expect(domain?.token).toMatch(/^[0-9a-f]{16}$/);
+    // The look queued is the one the domain waits for.
+    expect(domain?.lookAt).toBeInstanceOf(Date);
     expect((await lookQueued()).map((job) => job.data)).toEqual([
-      { domainId: String(domain?._id), workspaceId: TEST_WORKSPACE_ID },
+      { domainId: String(domain?._id), at: domain?.lookAt?.getTime(), workspaceId: TEST_WORKSPACE_ID },
     ]);
     expect(await getSiteSection()).toMatchObject({
       on: true,
@@ -182,13 +228,15 @@ describe('the look at a new domain (SIT-02)', () => {
     const expected = expectedOf(added?.token ?? '');
     await syncQueue().obliterate({ force: true });
 
-    expect(await look()).toMatchObject({
+    const first = new Date();
+    // In the first hour the next look is ten minutes away, and the domain waits for that one.
+    const next = new Date(first.getTime() + 10 * 60_000);
+    expect(await look(first)).toMatchObject({
       status: 'waiting',
       reason: `We have not found a record for ${HOST} yet. A new record can take up to an hour to show.`,
+      lookAt: next,
     });
-    // In the first hour the next look is ten minutes away.
-    const [next] = await lookQueued();
-    expect(next?.opts.delay).toBe(10 * 60_000);
+    expect(await looksAt()).toEqual([next.getTime()]);
 
     pointTo(HOST, 'old.host.example');
     expect((await look())?.reason).toBe(`${HOST} points to old.host.example, not to ${expected}.`);
@@ -198,6 +246,12 @@ describe('the look at a new domain (SIT-02)', () => {
     );
     pointTo(HOST, null, { addresses: 2 });
     expect((await look())?.reason).toMatch(/has an address of its own, not the record we asked for/);
+    // A domain whose own DNS gives no answer is told so, and looked for again like any other.
+    pointTo(HOST, null, { silent: true });
+    expect(await look()).toMatchObject({
+      status: 'waiting',
+      reason: `The DNS of ${HOST} gives no answer. Ask whoever keeps your domain’s records to look at it.`,
+    });
     // Nothing of this lets our server fetch a certificate for the name.
     expect((await addressKnown(new Request(`http://localhost:3100/?domain=${HOST}`))).status).toBe(404);
     expect(await mails()).toEqual([]);
@@ -214,12 +268,16 @@ describe('the look at a new domain (SIT-02)', () => {
     // The record is right, but the name does not answer yet: the certificate is on its way.
     expect(await look(seen)).toMatchObject({ status: 'issuing', seenAt: seen });
     expect((await addressKnown(new Request(`http://localhost:3100/?domain=${HOST}`))).status).toBe(200);
-    expect((await lookQueued()).map((job) => job.opts.delay)).toEqual([2 * 60_000]);
+    expect(await looksAt()).toEqual([seen.getTime() + 2 * 60_000]);
     expect((await Workspace.findById(TEST_WORKSPACE_ID).lean())?.domain).toBeNull();
 
     dns.answering.add(HOST);
     const now = new Date(seen.getTime() + 2 * 60_000);
-    expect(await look(now)).toMatchObject({ status: 'active', activeAt: now, failures: 0 });
+    const connectedNow = await look(now);
+    expect(connectedNow).toMatchObject({ status: 'active', activeAt: now, failures: 0 });
+    // Connected, it waits for no look, and owes nothing more.
+    expect(connectedNow).not.toHaveProperty('lookAt');
+    expect(connectedNow).not.toHaveProperty('owed');
     expect((await Workspace.findById(TEST_WORKSPACE_ID).lean())?.domain).toBe(HOST);
     expect(await mails()).toEqual([{ to: owner.email, subject: `${HOST} is connected` }]);
     const logged = await AuditLog.findOne({ workspaceId: TEST_WORKSPACE_ID, action: 'site.domain_connected' }).lean();
@@ -281,6 +339,20 @@ describe('the look at a new domain (SIT-02)', () => {
     });
     expect(await look()).toMatchObject({ status: 'active' });
     expect((await Workspace.findById(other.id).lean())?.domain).toBeNull();
+
+    // The record is then pointed to the other's name while the first still has the domain connected: one name is one
+    // workspace's, so the other is told that it could not be connected, and nothing of the first changes.
+    pointTo(HOST, expectedOf(theirs?.token ?? ''));
+    await mailQueue().obliterate({ force: true });
+    expect(await look(new Date(), there)).toMatchObject({
+      status: 'failed',
+      reason: `${HOST} is connected to another workspace already.`,
+    });
+    expect(await domainOf(there)).not.toHaveProperty('owed');
+    expect((await Workspace.findById(other.id).lean())?.domain).toBeNull();
+    expect(await mails()).toEqual([{ to: otherOwner.email, subject: `We could not connect ${HOST}` }]);
+    expect(await domainOf()).toMatchObject({ status: 'active' });
+    expect((await Workspace.findById(TEST_WORKSPACE_ID).lean())?.domain).toBe(HOST);
   });
 });
 
@@ -389,6 +461,12 @@ describe('a connected domain (SIT-03)', () => {
     // The certificate stays, so that the lead itself is safe to follow.
     expect((await addressKnown(new Request(`http://localhost:3100/?domain=${HOST}`))).status).toBe(200);
     expect((await schoolOf(slug))?.ownName).toBe(false);
+    // The address serves by itself again: nothing of the workspace names the domain or leads there, or the two would
+    // send a browser to each other without end.
+    expect((await Workspace.findById(TEST_WORKSPACE_ID).lean())?.domain).toBeNull();
+    const without_ = await schoolOf(slug);
+    expect(without_?.domain).toBeNull();
+    expect(workspaceUrl({ slug, domain: without_?.domain }, '/login')).toBe(`http://${addressHost(slug)}/login`);
 
     // Turned on again, its Owner is told, and the domain serves as before.
     await mailQueue().obliterate({ force: true });
@@ -399,6 +477,27 @@ describe('a connected domain (SIT-03)', () => {
     ]);
     switchBrowser(new Map(), undefined, OWN);
     expect(await requestHost()).toEqual({ host: HOST, kind: { at: 'address', slug } });
+    expect((await schoolOf(slug))?.domain).toBe(HOST);
+  });
+
+  it('keeps the add-on through a change of kind', async () => {
+    await signInAs(await makeUser({ presets: ['owner'], platformRoles: ['superadmin'] }));
+    expect(await platformSetKind(form({ workspaceId: other.id, kind: 'institute' }))).toMatchObject({ ok: true });
+    expect((await Workspace.findById(other.id).lean())?.modules).toContain('site');
+    await platformSetKind(form({ workspaceId: other.id, kind: 'individual' }));
+    expect((await Workspace.findById(other.id).lean())?.modules).toContain('site');
+  });
+
+  it('sends a student’s code with a link to the domain, and never to the address', async () => {
+    await connected();
+    await mailQueue().obliterate({ force: true });
+    const school = await schoolOf(slug);
+    if (!school) throw new Error('the workspace is gone');
+    await sendCode(school, 'riya@example.test', false, '/tests');
+    const [sent] = await mailQueue().getJobs(['waiting', 'prioritized', 'delayed']);
+    const said = JSON.stringify(sent?.data);
+    expect(said).toContain(`http://${OWN}/login?otp=`);
+    expect(said).not.toContain(addressHost(slug));
   });
 
   it('is removed by whoever set it up, and its address serves by itself again', async () => {
@@ -429,8 +528,18 @@ describe('the nightly look (SIT-02)', () => {
     await night(2);
     expect(await domainOf()).toMatchObject({ status: 'active', failures: 1 });
     expect((await mails()).map((mail) => mail.subject)).toEqual([`${HOST} no longer points to your site`]);
+    // The job of a night that is run again counts that night once.
+    await night(2);
+    expect(await domainOf()).toMatchObject({ status: 'active', failures: 1 });
+    expect((await mails()).map((mail) => mail.subject)).toEqual([`${HOST} no longer points to your site`]);
+    // A night on which the domain's own DNS gives no answer is a night without the record.
+    pointTo(HOST, null, { silent: true });
     await night(3);
-    expect(await domainOf()).toMatchObject({ status: 'active', failures: 2 });
+    expect(await domainOf()).toMatchObject({
+      status: 'active',
+      failures: 2,
+      reason: `The DNS of ${HOST} gives no answer. Ask whoever keeps your domain’s records to look at it.`,
+    });
     expect((await Workspace.findById(TEST_WORKSPACE_ID).lean())?.domain).toBe(HOST);
     // One good night starts the count again.
     pointTo(HOST, expectedOf(connectedAt?.token ?? ''));
@@ -440,8 +549,13 @@ describe('the nightly look (SIT-02)', () => {
 
     pointTo(HOST, 'elsewhere.example');
     await mailQueue().obliterate({ force: true });
+    await syncQueue().obliterate({ force: true });
     for (const n of [5, 6, 7]) await night(n);
-    expect(await domainOf()).toMatchObject({ status: 'waiting', failures: 0 });
+    // Disconnected, it is looked for again in an hour, by one look.
+    const again = new Date(day.getTime() + 7 * DAY + HOUR);
+    expect(await domainOf()).toMatchObject({ status: 'waiting', failures: 0, lookAt: again });
+    expect(await domainOf()).not.toHaveProperty('owed');
+    expect(await looksAt()).toEqual([again.getTime()]);
     expect((await Workspace.findById(TEST_WORKSPACE_ID).lean())?.domain).toBeNull();
     expect((await mails()).map((mail) => mail.subject).sort()).toEqual([
       `${HOST} no longer points to your site`,
@@ -454,6 +568,20 @@ describe('the nightly look (SIT-02)', () => {
       action: 'site.domain_disconnected',
     }).lean();
     expect(logged).toMatchObject({ before: { host: HOST } });
+  });
+
+  it('puts right, on a good night, a workspace whose links do not name its connected domain', async () => {
+    const day = new Date();
+    await connected(day);
+    // As two changes made in the same instant could leave it: connected, the add-on on, and no link naming the domain.
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { domain: null } });
+    await here(() => siteNightly(new Date(day.getTime() + DAY)));
+    expect((await Workspace.findById(TEST_WORKSPACE_ID).lean())?.domain).toBe(HOST);
+    // Never without the add-on: there the domain is connected and not in use.
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { domain: null }, $pull: { modules: 'site' } });
+    const domainId = String((await domainOf())?._id);
+    await here(() => checkDomain({ domainId }, new Date(day.getTime() + 2 * DAY), true));
+    expect((await Workspace.findById(TEST_WORKSPACE_ID).lean())?.domain).toBeNull();
   });
 
   it('counts the nights alone: a look somebody asks for brings no disconnection nearer', async () => {
@@ -492,6 +620,177 @@ describe('the nightly look (SIT-02)', () => {
     // An empty day takes it away.
     await setSitePaidUntil(form({ workspaceId: TEST_WORKSPACE_ID, paidUntil: '' }));
     expect(await Workspace.findById(TEST_WORKSPACE_ID).lean()).not.toHaveProperty('sitePaidUntil');
+  });
+});
+
+describe('looks that meet, and jobs that stop half way (SIT-02)', () => {
+  const connections = () =>
+    AuditLog.countDocuments({ workspaceId: TEST_WORKSPACE_ID, action: 'site.domain_connected' });
+
+  it('runs one chain of looks for a domain, however often a look is asked for', async () => {
+    await signInAs(owner);
+    await addDomain(form({ host: HOST }));
+    const added = await domainOf();
+    const first = added?.lookAt?.getTime() ?? 0;
+    // Its Owner presses Check now before the first look ran: from now on the domain waits for the look asked for.
+    expect(await checkDomainNow(form({}))).toMatchObject({ ok: true });
+    const asked = (await domainOf())?.lookAt?.getTime() ?? 0;
+    expect(asked).toBeGreaterThan(first);
+    expect(await looksAt()).toEqual([first, asked]);
+
+    // The look queued first finds itself overtaken: it reads nothing, writes nothing and queues nothing.
+    await here(() => checkDomain({ domainId: String(added?._id), at: first }, new Date()));
+    expect(await domainOf()).not.toHaveProperty('checkedAt');
+    expect(await looksAt()).toEqual([first, asked]);
+
+    // The look asked for goes on, and queues the one look after it.
+    const now = new Date();
+    await here(() => checkDomain({ domainId: String(added?._id), at: asked }, now));
+    const next = now.getTime() + 10 * 60_000;
+    expect(await domainOf()).toMatchObject({ status: 'waiting', checkedAt: now, lookAt: new Date(next) });
+    expect(await looksAt()).toEqual([first, asked, next]);
+  });
+
+  it('leaves a domain to the look its Owner asked for while an earlier one waited for it to answer', async () => {
+    await signInAs(owner);
+    await addDomain(form({ host: HOST }));
+    const added = await domainOf();
+    pointTo(HOST, expectedOf(added?.token ?? ''));
+    dns.answering.add(HOST);
+    await mailQueue().obliterate({ force: true });
+    let pressed: unknown;
+    dns.meanwhile = async () => {
+      pressed = await checkDomainNow(form({}));
+    };
+    // The earlier look saw the record, and connects nothing: the domain is not as it found it any more.
+    expect(await look()).toMatchObject({ status: 'issuing' });
+    expect(pressed).toMatchObject({ ok: true });
+    expect((await Workspace.findById(TEST_WORKSPACE_ID).lean())?.domain).toBeNull();
+    expect(await mails()).toEqual([]);
+    // The look asked for connects it.
+    expect(await look()).toMatchObject({ status: 'active' });
+    expect((await Workspace.findById(TEST_WORKSPACE_ID).lean())?.domain).toBe(HOST);
+    expect(await mails()).toEqual([{ to: owner.email, subject: `${HOST} is connected` }]);
+  });
+
+  it('connects nothing that was removed while the look waited for it to answer', async () => {
+    await signInAs(owner);
+    await addDomain(form({ host: HOST }));
+    const added = await domainOf();
+    pointTo(HOST, expectedOf(added?.token ?? ''));
+    dns.answering.add(HOST);
+    await mailQueue().obliterate({ force: true });
+    const before = await connections();
+    let removed: unknown;
+    dns.meanwhile = async () => {
+      removed = await removeDomain(form({}));
+    };
+    expect(await look()).toBeNull();
+    expect(removed).toMatchObject({ ok: true });
+    expect((await Workspace.findById(TEST_WORKSPACE_ID).lean())?.domain).toBeNull();
+    expect(await mails()).toEqual([]);
+    expect(await connections()).toBe(before);
+    expect((await addressKnown(new Request(`http://localhost:3100/?domain=${HOST}`))).status).toBe(404);
+  });
+
+  it('connects a domain without putting it to use, where the add-on was turned off meanwhile', async () => {
+    await signInAs(owner);
+    await addDomain(form({ host: HOST }));
+    const added = await domainOf();
+    pointTo(HOST, expectedOf(added?.token ?? ''));
+    dns.answering.add(HOST);
+    dns.meanwhile = () => Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $pull: { modules: 'site' } });
+    expect(await look()).toMatchObject({ status: 'active' });
+    expect((await Workspace.findById(TEST_WORKSPACE_ID).lean())?.domain).toBeNull();
+  });
+
+  it('fails a look as it is when our own resolver answers for no name, and takes the chain up in the night', async () => {
+    await signInAs(owner);
+    await addDomain(form({ host: HOST }));
+    const added = await domainOf();
+    const waitsFor = added?.lookAt?.getTime() ?? 0;
+    await syncQueue().obliterate({ force: true });
+    // Nothing is said of the domain, and the look stays the one it waits for: the queue tries it again.
+    dns.down = true;
+    await expect(look()).rejects.toThrow('The resolver does not answer.');
+    expect(await domainOf()).toMatchObject({ status: 'waiting', lookAt: new Date(waitsFor) });
+    expect(await domainOf()).not.toHaveProperty('reason');
+    expect(await looksAt()).toEqual([]);
+    dns.down = false;
+    // The queue gave the look up. A night's job within the hour leaves the domain to its look; a later one finds the
+    // chain ended, and begins it again.
+    await here(() => siteNightly(new Date(waitsFor + HOUR)));
+    expect(await looksAt()).toEqual([]);
+    const night = new Date(waitsFor + HOUR + 1);
+    await here(() => siteNightly(night));
+    const again = night.getTime() + 60_000;
+    expect(await domainOf()).toMatchObject({ status: 'waiting', lookAt: new Date(again) });
+    expect(await looksAt()).toEqual([again]);
+    // The look it begins is the look the domain waits for.
+    expect(await look(new Date(again))).toMatchObject({ status: 'waiting', checkedAt: new Date(again) });
+  });
+
+  it('tells of the add-on’s last paid day though the night’s look fails', async () => {
+    await connected();
+    await signInAs(await makeUser({ presets: ['owner'], platformRoles: ['superadmin'] }));
+    await setSitePaidUntil(form({ workspaceId: TEST_WORKSPACE_ID, paidUntil: '2027-03-15' }));
+    await mailQueue().obliterate({ force: true });
+    dns.down = true;
+    await expect(here(() => siteNightly(new Date('2027-03-01T04:20:00+05:30')))).rejects.toThrow(
+      'The resolver does not answer.',
+    );
+    expect((await mails()).map((mail) => mail.subject)).toEqual(['Your own domain add-on ends in 14 days']);
+    await setSitePaidUntil(form({ workspaceId: TEST_WORKSPACE_ID, paidUntil: '' }));
+  });
+
+  it('finishes what a connection owes, where the job that made it stopped before it had', async () => {
+    await signInAs(owner);
+    await addDomain(form({ host: HOST }));
+    const added = await domainOf();
+    pointTo(HOST, expectedOf(added?.token ?? ''));
+    dns.answering.add(HOST);
+    await mailQueue().obliterate({ force: true });
+    // The domain is connected in one piece, and the job stops before it has told anyone.
+    cache.broken = true;
+    await expect(look()).rejects.toThrow('The cache does not answer.');
+    const made = await domainOf();
+    expect(made).toMatchObject({ status: 'active', owed: 'connected' });
+    expect((await Workspace.findById(TEST_WORKSPACE_ID).lean())?.domain).toBe(HOST);
+    expect(await mails()).toEqual([]);
+    // The queue tries the same look again: it tells the Owner, and looks at nothing anew.
+    cache.broken = false;
+    const again = new Date(Date.now() + 60_000);
+    await here(() => checkDomain({ domainId: String(added?._id), at: added?.lookAt?.getTime() ?? 0 }, again));
+    const settled = await domainOf();
+    expect(settled).not.toHaveProperty('owed');
+    expect(settled?.checkedAt).toEqual(made?.checkedAt);
+    expect(await mails()).toEqual([{ to: owner.email, subject: `${HOST} is connected` }]);
+  });
+
+  it('finishes what a disconnection owes, where the night’s job stopped before it had', async () => {
+    const day = new Date();
+    await connected(day);
+    pointTo(HOST, null);
+    const night = (n: number) => here(() => siteNightly(new Date(day.getTime() + n * DAY)));
+    await night(1);
+    await night(2);
+    await Promise.all([mailQueue().obliterate({ force: true }), syncQueue().obliterate({ force: true })]);
+    cache.broken = true;
+    await expect(night(3)).rejects.toThrow('The cache does not answer.');
+    // Disconnected in one piece: no link of the workspace names the domain, though nobody was told yet.
+    expect(await domainOf()).toMatchObject({ status: 'waiting', failures: 0, owed: 'disconnected' });
+    expect((await Workspace.findById(TEST_WORKSPACE_ID).lean())?.domain).toBeNull();
+    expect(await mails()).toEqual([]);
+    expect(await looksAt()).toEqual([]);
+    // The night's job, tried again, tells its Owner and queues the look that follows, and counts nothing twice.
+    cache.broken = false;
+    await night(3);
+    const again = day.getTime() + 3 * DAY + HOUR;
+    const settled = await domainOf();
+    expect(settled).toMatchObject({ status: 'waiting', failures: 0, lookAt: new Date(again) });
+    expect(settled).not.toHaveProperty('owed');
+    expect((await mails()).map((mail) => mail.subject)).toEqual([`${HOST} was disconnected`]);
+    expect(await looksAt()).toEqual([again]);
   });
 });
 

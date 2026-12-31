@@ -94,7 +94,7 @@ At the end: the `site` module works end to end for own domains; the superadmin t
 **In**
 
 - **SIT-01** The add-on: asked for by the Owner, turned on by the superadmin, with a last paid day.
-- **SIT-02** One own domain per workspace (a sub-domain such as `learn.acme.com`), proved by a TXT record, routed by a CNAME, its certificate issued and renewed automatically; refused unless the workspace has the add-on and the proof passes; checked again every night.
+- **SIT-02** One own domain per workspace (a sub-domain such as `learn.acme.com`), proved and routed by one record at its provider: a CNAME to a name made for that one request. Its certificate is fetched and renewed by our own server; nothing is connected unless the workspace has the add-on and the record is right; it is looked at again every night.
 - **SIT-03** The own domain opens the workspace as its address does: `classifyHost` gains `own`, and M19's session, sign-in and hop apply unchanged. The address goes on working and leads to the domain, so no link sent before is lost: the start of a hop by a 308, the pages anyone opens from inside the page, as an old address has done since M20 (M25 Q2).
 - **SIT-04** A full-screen site editor: three templates; name and logo (from the workspace), two colours, up to seven sections in any order, up to 24 courses; live preview; **Publish site** renders static pages to R2; prices republished within a minute of a change; Buy goes to the live checkout.
 - **SIT-05** Titles, descriptions, canonical address, share previews, `robots.txt` and `sitemap.xml` for every workspace address.
@@ -105,7 +105,7 @@ At the end: the `site` module works end to end for own domains; the superadmin t
 | Out | Why |
 |---|---|
 | A customer's own HTML, CSS or scripts; analytics or chat widgets | §8.4: a script on a shared site domain can plant cookies for every workspace, phish global passwords and track children (01 §10.2, `payments-tax-and-law-india.md` §6) |
-| An apex domain (`acme.com`) as the own domain | Cloudflare for SaaS supports only CNAME targets below Enterprise ("apex proxying", plans page); the customer forwards the apex to `www` at the registrar |
+| An apex domain (`acme.com`) as the own domain | A domain's main name cannot carry the one CNAME that proves and routes it; the customer forwards the apex to `www` at the registrar, and the look says so in words (§10.3) |
 | More than one own domain per workspace; wildcard own domains | Enterprise-only wildcard; one address is what was asked |
 | Several pages per site (About, Contact as their own pages) | One landing page with sections answers D14 ("their own landing page"); §19 Q7 |
 | Automatic payment for the add-on (subscriptions, e-mandates) | Subscriptions are not at launch (01 §8, §10.2); §19 Q2 |
@@ -184,6 +184,9 @@ The workspace's own record. A request's host is looked up before any workspace i
 | `reason` | String | no | — | what is wrong, a sentence for the Owner, ≤ 200 |
 | `failures` | Number | yes | 0 | nights running that a connected domain's record was not right, 0–3 |
 | `checkedAt` | Date | no | — | last look |
+| `lookAt` | Date | no | — | the moment of the one look it waits for while it is being connected (§8.5); a look queued for another moment was overtaken and does nothing. None once connected or given up |
+| `nightOn` | String | no | — | the night, an IST day, last counted in `failures`: a night's job that is run again counts it once |
+| `owed` | String | no | — | what the change of state last made still owes: `connected`, `failing` (the first night without its record), `disconnected` or `failed` (`DOMAIN_OWED`). Written with the change and taken away once it is done (§8.5) |
 | `waitingSince` | Date | yes | — | since when it waits: the day it was added, the night it was disconnected, the moment **Check now** took up one given up |
 | `seenAt` | Date | no | — | since when its record is seen right |
 | `activeAt` | Date | no | — | when it was connected |
@@ -192,7 +195,7 @@ The workspace's own record. A request's host is looked up before any workspace i
 
 Indexes: `{ workspaceId: 1 }` unique (the settings section; one per workspace); `{ host: 1, status: 1 }` (a request on an own domain, through the kept read; the server's question before a certificate); `{ host: 1 }` unique where `status` is `active` (`host_1_active`: several workspaces may wait for one name, one alone has it connected).
 
-Invariants: `host` is never the main host nor under it, never `SITE_DOMAIN` nor under it; `workspaces.domain` equals the `host` of that workspace's `active` record, and is null otherwise.
+Invariants: `host` is never the main host nor under it, never `SITE_DOMAIN` nor under it; `workspaces.domain` equals the `host` of that workspace's `active` record while the workspace has the module, and is null otherwise. Each change of the one is made with the other in one transaction: the look that connects or disconnects, **Remove domain**, and the superadmin turning the module on or off.
 
 ### 5.2 `sites` (tenant-owned, `tenantScoped`; new, `lib/models/site.ts`)
 
@@ -232,7 +235,7 @@ Indexes: `{ workspaceId: 1 }` unique (the plugin keeps it per workspace; the edi
 |---|---|---|---|
 | `siteRequestedAt` | Date | no | J1: when its Owner asked. Taken away when the add-on is turned on: the request is answered |
 | `sitePaidUntil` | Date | no | J2: the last paid day, at its start; the Owner is reminded 14 days and 1 day before it |
-| `domain` | String \| null | no | its own domain while that is connected, written by the domain's look and by **Remove domain** alone; every link to the workspace is built from it (`workspaceUrl`) |
+| `domain` | String \| null | no | its own domain while that is connected and the workspace has the module (§5.1), written by the domain's look, by **Remove domain** and by the superadmin's change of its modules (`platformSetModules`); every link to the workspace is built from it (`workspaceUrl`) |
 | `mailDomain` | — | — | with the mail, later (D40) |
 
 Indexes (new): `{ siteRequestedAt: 1 }` and `{ sitePaidUntil: 1 }`, both sparse, for the console's list (§7.8): who asked, the longest wait first, and whose last paid day is over or within thirty days (`SITE_LIMITS.endingDays`), the nearest first.
@@ -251,8 +254,8 @@ The add-on's price is a setting of the platform, not of a workspace: `platformSe
 
 | Key | Gates |
 |---|---|
-| module `site` | the settings section "Own domain and site", the editor, `requireModule('site')` in every function of `lib/data/sites.ts` except `readOwnHost`; the jobs skip a workspace without it (02 §5.6); **the own domain**: with the module off it leads to the free address, its static page is unpublished, and "Powered by Aaksharkul" is back. The free address never depends on this module |
-| `site.manage` | adding or removing the domain, mail from it, "Check now", the editor, publishing, taking offline |
+| module `site` | the settings section "Own domain" (`getSiteSection` shows a domain only with it), every action on the domain, the editor (Part 3); the jobs skip a workspace without it (02 §5.6); **the own domain**: with the module off it leads to the free address, no link of the workspace names it (`workspaces.domain` is null, §5.1), and "Powered by Aaksharkul" is back. Turned on again, a domain that is still connected serves at once. A change of the workspace's kind keeps the module. The free address never depends on it |
+| `site.manage` | adding or removing the domain, "Check now"; in Part 3 the editor, publishing, taking offline. The section stands in Settings, which opens with `workspace.settings`: a role with `site.manage` alone has no screen until the editor is there |
 | `workspace.settings` | J1 "Get your own domain" (asking is a settings matter; the module is still off) |
 | superadmin | `sitePaidUntil`, the module itself (D5), the console filter |
 
@@ -342,7 +345,8 @@ M19 J14's page, also for an own domain that is unknown, removed or whose workspa
 - `slugAt(at)` gives the workspace a public page's path names, by its address's name or by its own domain; `getWorkspaceStore`, `getCoursePage`, `getSitemap` and `getCheckout` take either.
 - `workspaceUrl(place, path)`, `place` being `{ slug, domain }`: on the domain while one is connected, else on the address. Every read that feeds a link carries `domain` (the viewer's workspace, `schoolOf`, a job's school, a link's landing). `hereUrl(place, path)` is a page on the very host of the request.
 - **The leads.** At the address of a workspace with a connected domain, the public pages, the checkout, the sign-in and the start of a hop lead to the same page on the domain (`permanentRedirect`; the hop's route answers 308). Someone already signed in at the address stays there until they sign in again. A domain that is not served leads to the address's sign-in (`leadsToAddress`).
-- `/api/address/known` says yes for an own host from `issuing` on (`domainKnown`), so our server fetches no certificate before the record was seen right, and keeps the certificate of a domain whose workspace lost the add-on.
+- `/api/address/known` says yes for an own host from `issuing` on (`domainKnown`), so our server fetches no certificate before the record was seen right, and keeps the certificate of a domain whose workspace lost the add-on. It answers the server alone, which asks on its own machine by number: a request that came by the main site's name, an address or a workspace's domain gets 404, whatever it asks.
+- **Files that only look like one.** `proxy.ts` passes a path that ends in a dot and letters as a file, on every host; never one that begins with `/school/`, which the workspace's public route is rewritten to: a domain's name ends that way too, and the route is not to open by its own name.
 
 ### 8.2 DAL and actions — `lib/data/sites.ts`, `app/(app)/settings/site-actions.ts`
 
@@ -354,19 +358,19 @@ M19 J14's page, also for an own domain that is unknown, removed or whose workspa
 | Action | Gate | Input | Does | Errors | Audit | Jobs |
 |---|---|---|---|---|---|---|
 | `requestSiteAddon` | `workspace.settings` | `{ note ≤ 500 }` | sets `siteRequestedAt`; mails the platform's people | `CONFLICT` for a workspace that has the add-on; `RATE_LIMITED` (`site-request`, workspace, 1 a day) | `site.requested` | `mail/send` `mail-site-request-<wsId>-<userId>-<day>` |
-| `addDomain` | `site.manage`, module `site` | `{ host }` | `checkOwnDomain` (§10.3); a `waiting` record with a new token | `VALIDATION` at the box; `CONFLICT` "This domain is connected to another workspace."; `CONFLICT` "Your workspace has a domain already. Remove it first." | `site.domain_added` | `sync/checkDomain` |
-| `checkDomainNow` | the same | `{}` | a look now; one that was given up waits anew | `RATE_LIMITED` (`domain-check`, workspace, 1 a minute); `NOT_FOUND` | — | `sync/checkDomain` |
-| `removeDomain` | the same | `{}` | deletes the record, clears `workspaces.domain` | `NOT_FOUND` | `site.domain_removed` | — (tags `site-host:<host>`, `store:ws:<id>`) |
+| `addDomain` | `site.manage`, module `site` | `{ host }` | `checkOwnDomain` (§10.3); a `waiting` record with a new token, waiting for the look of that moment (`lookAt`) | `VALIDATION` at the box; `CONFLICT` "This domain is connected to another workspace."; `CONFLICT` "Your workspace has a domain already. Remove it first." | `site.domain_added` | `sync/checkDomain` |
+| `checkDomainNow` | the same | `{}` | a look now, which is the one look the domain waits for from then on (`lookAt`): the chain of looks before it ends; one that was given up waits anew | `RATE_LIMITED` (`domain-check`, workspace, 1 a minute); `NOT_FOUND` | — | `sync/checkDomain` |
+| `removeDomain` | the same | `{}` | deletes the record and clears `workspaces.domain`, in one transaction | `NOT_FOUND` | `site.domain_removed` | — (tags `site-host:<host>`, `store:ws:<id>`) |
 | `setSitePaidUntil` (superadmin, `app/(platform)/platform/actions.ts`) | superadmin | `{ workspaceId, paidUntil, note ≤ 500 }`, an empty day taking it away | sets `sitePaidUntil` | `VALIDATION` | `site.addon_paid`, in that workspace's log, with the note |
 | `saveAddonPrice` (superadmin, `app/(platform)/platform/selling/actions.ts`) | superadmin | `{ price }`, rupees as typed; empty takes the price away | the platform setting `addon`, from Rs 1 to Rs 10,00,000 | `VALIDATION` at the box | the setting's own history, as every platform setting |
 
-`platformSetModules` calls `expireOwnHost` and, when `site` has just been turned on, takes `siteRequestedAt` away and mails the Owner "Your own domain and site are ready" (J2). `changeAddress` calls `expireOwnHost`. The site's own actions (`saveSiteDraft`, `publishSite`, `takeSiteOffline`) are Part 3's.
+`platformSetModules` calls `expireOwnHost`, writes `workspaces.domain` with the modules in its own transaction (null without `site`, else the host of the workspace's `active` domain) and, when `site` has just been turned on, takes `siteRequestedAt` away and mails the Owner "Your own domain and site are ready" (J2). `platformSetKind` keeps `site` through a change of kind: it is paid for by itself. `changeAddress` calls `expireOwnHost`. An order of a court that names a page on a connected domain is entered under that domain's workspace (`enterOrder`, M21). The site's own actions (`saveSiteDraft`, `publishSite`, `takeSiteOffline`) are Part 3's.
 
 ### 8.3 Session, hop and sign-out
 
 M19 §8.2, §8.9 and §8.10, unchanged: the session holds `h` and is refused on another host, carries no permission, and ends with that host alone; passwords are typed on the main site only. What is new is only that the host may be the customer's:
 
-- **Cookies** are `__Host-…` (M19), so a page the customer runs at `www.acme.com` cannot set one for `learn.acme.com`.
+- **Cookies** are `__Host-…` on https, so a page the customer runs at `www.acme.com` cannot set one for `learn.acme.com`: the session and the hop's state since M19, and from here the marketplace's mark (`aak_market`, M21) and a meeting's pass (`lms_meeting`, M03c), all named by one rule (`hostCookie`, `lib/domain/hosts.ts`).
 - **The hop.** `/hop/issue` sends on to the workspace as a link names it, so to the domain; `/hop` at the address of a workspace with a domain leads there first (308), so that the state the browser holds and the session it gets are of one host.
 - **`/api/beacon`** answers 403 when an `Origin` is sent and is not this very host: `www.acme.com` is same-site with `learn.acme.com`, so the cookie would go along. The student app sends none.
 
@@ -390,14 +394,23 @@ M19 §8.2, §8.9 and §8.10, unchanged: the session holds `h` and is refused on 
 
 ### 8.5 Looking at a domain — `worker/jobs/sites.ts` (`sync/checkDomain`, `sync/siteNightly`)
 
-Each look asks the public DNS (`lookupDomain`, §9.2) and sets what it finds against the name the domain must point to (`recordFound`, `recordProblem`, §10.3). A resolver that does not answer fails the job, which is tried again: no domain is given up for trouble of our own.
+Each look asks the public DNS (`lookupDomain`, §9.2) and sets what it finds against the name the domain must point to (`recordFound`, `recordProblem`, §10.3). A domain whose own DNS gives no answer is told so and looked for again, as for any other fault of its record. A resolver of ours that answers for no name fails the job, which the queue tries again four times in a quarter of an hour: no domain is given up for trouble of our own.
+
+**One look at a time.** A look reads the DNS and may wait for the domain to answer, and meanwhile its Owner may remove the domain or press **Check now**. So:
+
+- While a domain is being connected it waits for one look, named by its moment (`lookAt`). The job carries that moment (`{ domainId, at }`, job id `dom-<id>-<at>`); a look that finds the domain waiting for another moment was overtaken, by **Check now** or by the look after it, and does nothing. One chain of looks runs for a domain, however often a look is asked for.
+- Every write of a look names how the domain stood when the look read it (its `status` and `lookAt`), and one that finds it changed or gone stops there: nothing is connected that was removed meanwhile.
+- The next look is queued first and named on the domain second, for a moment that is never now: a job that stops between the two is tried again as the look the domain still waits for, and the look queued for nothing finds itself overtaken.
+- Connecting and disconnecting each write the domain's record, `workspaces.domain` and the activity log in one transaction (§5.1).
+- **What a change owes** (the kept reads' tags, the next look after a disconnection, the word to the Owner) is named on the domain in the change's own write (`owed`) and done after it, or by the next job to find it there when that one stopped first. Each part can be done twice.
 
 1. **`waiting`, the record not right:** the reason is kept for the section; the next look comes in 10 minutes during the first hour of waiting, then hourly (`nextLookMs`); 72 hours after `waitingSince` the domain is `failed` and its Owner e-mailed; where no record was found at all, the reason then says so in the days it took ("We found no record for … in 3 days.").
-2. **The record right:** `issuing`, with `seenAt`. From here `/api/address/known` says yes. The look opens the domain's own health page once (`domainAnswers`), which makes our server fetch the certificate. If it answers: `active`, `workspaces.domain` set, the tags `site-host:<host>` and `store:ws:<id>` expired, `site.domain_connected` written, the Owner e-mailed. If not: the next look in 2 minutes, and `failed` 24 hours after `seenAt`. A name another workspace has connected meanwhile is `failed` too.
-3. **`active`, each night** (`siteNightly`, `20 4 * * *` IST, for every workspace with the module): the record alone is looked at, never whether the domain answers, so that a fault of our own server gives nobody's domain up. `nextDomainState` (§10.4) decides: the first night without the record the Owner is e-mailed; after three nights running the domain is disconnected (`waiting` anew, `workspaces.domain` cleared, the tags expired, `site.domain_disconnected`, the Owner e-mailed), and looked for hourly for three more days. Only the night's look counts: one that somebody asked for (**Check now**) says at once that the record is back, or keeps the reason, and brings no disconnection nearer.
-4. The same nightly job tells the Owner 14 days and 1 day before `sitePaidUntil` (`addonReminder`).
+2. **The record right:** `issuing`, with `seenAt`. From here `/api/address/known` says yes. The look opens the domain's own health page once (`domainAnswers`), which makes our server fetch the certificate. If it answers: `active`, `workspaces.domain` set (only where the workspace still has the module), the tags `site-host:<host>` and `store:ws:<id>` expired, `site.domain_connected` written, the Owner e-mailed. If not: the next look in 2 minutes, and `failed` 24 hours after `seenAt`. A name another workspace has connected meanwhile is `failed` too.
+3. **`active`, each night** (`siteNightly`, `20 4 * * *` IST, for every workspace with the module): the record alone is looked at, never whether the domain answers, so that a fault of our own server gives nobody's domain up. `nextDomainState` (§10.4) decides: the first night without the record the Owner is e-mailed; after three nights running the domain is disconnected (`waiting` anew, `workspaces.domain` cleared, the tags expired, `site.domain_disconnected`, the Owner e-mailed), and looked for hourly for three more days. A night is counted once (`nightOn`), though its job be run again. A good night also puts right a workspace with the module whose links do not name its connected domain, as the module turned on in the very instant a domain was connected could leave it. Only the night's look counts: one that somebody asked for (**Check now**) says at once that the record is back, or keeps the reason, and brings no disconnection nearer.
+4. The same nightly job tells the Owner 14 days and 1 day before `sitePaidUntil` (`addonReminder`): before it looks at anything, so that a look that fails costs nobody that word.
+5. The nightly job also takes up a chain of looks that ended without an answer: a domain that is being connected and whose `lookAt` is more than an hour past gets a new look.
 
-Every note is the one template `siteEmail`, once a day at most for each kind (`mail-site-<kind>-<wsId>-<day>`).
+Every note is the one template `siteEmail`, once a day at most for each kind (`mail-site-<kind>-<wsId>-<day>`). The entries `site.domain_connected` and `site.domain_disconnected` stand under whoever added the domain.
 
 ### 8.6 Mail from the workspace's domain (SIT-06)
 
@@ -448,7 +461,7 @@ export async function removeCustomHostname(edgeId: string): Promise<void>;
 
 ### 9.2 `lib/integrations/dns.ts`
 
-`lookupDomain(host)` → `{ cname, addresses, main }` over `node:dns/promises`: the name it points to (lower case, without its last dot), how many addresses it has, and whether it is a domain's main name (it answers for the domain's own record of authority; a name with a CNAME never is, so that is not asked). `ENOTFOUND` and `ENODATA` are answers; anything else throws `AppError('INTEGRATION', …)`. `domainAnswers(address)`: whether our own health page answers at that name over a connection its certificate secures; "not yet" is an answer. An adapter so tests mock it; no package.
+`lookupDomain(host, ours)` → `{ cname, addresses, main, silent }` over `node:dns/promises`: the name it points to (lower case, without its last dot), how many addresses it has of either kind (A and AAAA), and whether it is a domain's main name (it answers for the domain's own record of authority; a name with a CNAME never is, so that is not asked). `ENOTFOUND` and `ENODATA` are answers. Where a question about the name it points to or its addresses got none (the name's servers fail, refuse, or are silent in time), the same resolver is asked for `ours`, a name of our own: an answer there, "no such name" included, means the domain's own DNS is at fault (`silent: true`); none means ours is, and throws `AppError('INTEGRATION', …)`. A name it points to is the whole answer, whatever is said of that name's addresses. `domainAnswers(address)`: whether our own health page answers at that name over a connection its certificate secures; "not yet" is an answer. An adapter so tests mock it; no package.
 
 ### 9.3 `lib/integrations/storage.ts` (extended)
 
@@ -514,6 +527,7 @@ M19 §10.1 (reserved words) and M20 §4.8 (changing it). `connect` is reserved: 
 | a CNAME to the expected name | right |
 | a CNAME to another name | elsewhere, with that name |
 | no CNAME, and it is a domain's main name | main |
+| no CNAME, and its DNS gave no answer (`silent`) | silent: "The DNS of … gives no answer. Ask whoever keeps your domain’s records to look at it." |
 | no CNAME, but addresses | hidden (an A record, or a record its provider hides) |
 | nothing | none |
 
@@ -545,57 +559,46 @@ The add-on's price does not hold the GST: the tax is added to it, in whole paise
 
 ## 11. Security, privacy and abuse
 
+As built in Parts 1 and 2. The rows of the landing page are Part 3's, and say so.
+
 | Threat | Answer |
 |---|---|
-| A workspace's own domain (it controls the DNS) captures hop tokens by pointing the name at its own server | Tokens are issued only to members of that workspace, or to someone opening a page it has on sale (M21 J3), are host-bound, live 60 s, work once and need the browser's state cookie. A captured session is confined to that workspace by tenancy and by `h`; `/profile`, `/learning`, the switcher, `/platform` and every `acrossWorkspaces` page are main-site only; superadmin powers never exist on a workspace address |
-| Open redirect through `/hop/issue` or `next` | The host must be an active address in our tables and the redirect is built from the stored value; `next` passes `NextPath` |
-| Login CSRF (planting the attacker's session in a victim's browser) | The `state` cookie set on the victim's own address must match the token |
+| A workspace's own domain (it controls the DNS) captures hop tokens by pointing the name at its own server | Tokens are issued only to members of that workspace, or to someone opening a page it has on sale (M21 J3), are host-bound, live 60 s, work once and need the browser's state cookie. A captured session is confined to that workspace by tenancy and by `h`; `/profile`, `/learning`, the switcher, `/platform` and every `acrossWorkspaces` page are main-site only; superadmin powers never exist on a workspace's address or domain |
+| The Owner points a connected name at a server of their own | Comes with an own domain: the links we send name it. The night's look finds the record gone, tells the Owner, and disconnects after three nights. A look takes any healthy answer over a valid certificate for our own site, which an Owner could imitate for their own name alone; it would turn that workspace's own links and nobody else's (accepted, review of 1 Jan 2027) |
+| Open redirect through `/hop/issue` or `next` | The host is built from the workspace's stored address or connected domain, never from the request; `next` passes `NextPath` |
+| Login CSRF (planting the attacker's session in a victim's browser) | The `state` cookie set on the victim's own host must match the token |
 | Token replay or leak through logs and Referer | `hop-used:<jti>` with `NX`; 60 s TTL; the finish route redirects at once; the referrer policy strips the path |
-| Cookie tossing from the customer's other sub-domains | `__Host-` cookie names; `h` checked on every request |
-| CSRF from a same-site sibling (`www.acme.com` → `learn.acme.com`) | Server Actions compare `Origin` with the host (Next); `/api/beacon` now does the same; webhooks keep their signatures; `serverActions.allowedOrigins` stays empty, never a wildcard |
-| Customer code on our domain | None allowed (Out). Template fields are text, escaped by React (measured: `<script>` became `&lt;script&gt;`); links are only `mailto:`, `tel:`, `wa.me` and our own paths, built by us |
-| Malicious pictures; location data in photos | JPEG, PNG or WebP only, never SVG (03 §5.4); 2 MB; re-encoded by FFmpeg with metadata removed |
-| Our public bucket used as free hosting | Only the worker writes it; only pictures referenced by a published site; unused ones deleted on the next publish |
-| Phishing or a brand impersonated | Own domains are paid and turned on by a person (D5); for free addresses the reserved words and **Report this page** (M19 §10.1, M21 J13); the superadmin suspends the workspace, which takes every address offline at once (`hostWorkspace` is live, `unpublishSite` follows) |
-| Subdomain takeover after a customer leaves | Our TXT token per claim; nightly re-check; disconnect after three failed nights; an unproven claim blocks others for 24 h at most |
-| Certificate quota abuse | A hostname is created at the edge only after our TXT proof; one domain per workspace; `domain-check` rate limit |
-| Framing, script on static pages | Static page headers: `Content-Security-Policy: default-src 'none'; img-src <SITES_ASSET_URL> data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Strict-Transport-Security: max-age=31536000` |
-| Personal data on public pages | Only what the workspace typed into the editor and M21's public review names. Teacher entries are typed, not pulled from memberships. No tracking script on any site (children, `payments-tax-and-law-india.md` §6) |
-| A suspended workspace's pages | Hidden at once for app-rendered pages; the static page is deleted by `unpublishSite` within a minute |
+| Cookie tossing from the customer's other sub-domains | `__Host-` names on https for every cookie a workspace's host sets (the session, the hop's state, the marketplace's mark, a meeting's pass; `hostCookie`); `h` checked on every request |
+| CSRF from a same-site sibling (`www.acme.com` → `learn.acme.com`) | Server Actions compare `Origin` with the host (Next); `/api/beacon` does the same; webhooks keep their signatures; `serverActions.allowedOrigins` stays empty, never a wildcard |
+| A record left behind after a customer leaves | The record points to a name made for one request (`<token>.connect.<SITE_DOMAIN>`), which no other workspace is ever given, and which goes with the removed domain; a connected domain is looked at each night and disconnected after three without its record |
+| Certificates fetched for names that are nobody's | `/api/address/known` says yes for an own domain only once its record was seen right, and answers the server on its own machine alone; one domain a workspace; `domain-check` rate limit |
+| A look that ends after its domain was removed, or beside another look | Every write of a look names the state it read; one look at a time (§8.5) |
+| The workspace's public route opened by its own name on another host | `proxy.ts` never passes `/school/…` as a file (§8.1) |
+| Storage asked from a page of any origin | The bucket's rule lets a page of any origin ask, as an own domain is any name: what lets a request in is the signature made for it, good for minutes (03 §5.4) |
+| https kept for a year on names under a customer's domain | T5: on a workspace's own domain the server sends `Strict-Transport-Security` without `includeSubDomains`; our own names keep it |
+| Phishing or a brand impersonated | Own domains are paid and turned on by a person (D5); for free addresses the reserved words and **Report this page** (M19 §10.1, M21 J13); the superadmin suspends the workspace, which closes its address and its domain at once (the workspace is read live) |
+| An order of a court or the government that names a page on an own domain | Entered under that domain's workspace while it is connected (`enterOrder`) |
+| Customer code on our domain (Part 3) | None allowed (Out). Template fields are text, escaped by React; links are only `mailto:`, `tel:`, `wa.me` and our own paths, built by us |
+| Malicious pictures; location data in photos (Part 3) | As a cover is: JPEG, PNG or WebP only, never SVG (03 §5.4), cut in the browser, kept in the private bucket |
+| Personal data on public pages (Part 3) | Only what the workspace typed into the editor and M21's public review names. Teacher entries are typed, not pulled from memberships. No tracking script on any site (children, `payments-tax-and-law-india.md` §6) |
+| A suspended workspace's pages | Hidden at once: every page is the app's and reads the workspace live |
 
-Rate limits (03 §5.3 gains): `domain-check` (workspace, 1 a minute), `site-request` (workspace, 1 a day). Audit (03 §5.5 gains an "Address and site" row): `site.requested`, `site.mail_changed`, `site.domain_added`, `site.domain_removed`, `site.domain_connected`, `site.domain_disconnected` (worker, actor `system`), `site.published`, `site.unpublished`, `site.addon_paid`. Secrets: `CF_API_TOKEN` server-only, scoped to the site zone; `npm run check:bundle` gains its name and value.
+Rate limits (03 §5.3): `domain-check` (workspace, 1 a minute), `site-request` (workspace, 1 a day). Audit (03 §5.5, "Own domain"): `site.requested`, `site.addon_paid`, `site.domain_added`, `site.domain_removed`, `site.domain_connected` and `site.domain_disconnected` (written by the worker under whoever added the domain); Part 3 adds `site.published` and `site.unpublished`. No secret is new in the app; the token of T5 lives on the main server, for its web server alone.
 
 ## 12. Performance and cost
 
-**Request budget.** A request on an own domain adds one cached `readOwnHost` (a memory hit after the first request of each process, 02 §6.3). Nothing changes on the main site or on addresses. The landing page costs the web processes nothing. Load target unchanged: 300 requests a second, p95 < 800 ms (02 §15.2), now with a share of requests carrying workspace hosts (§15).
+**Request budget.** A request on an own domain adds one kept read, `ownHost` (a memory hit after the first request of each process, 02 §6.3). Nothing changes on the main site or on addresses. The landing page (Part 3) is a page of the app with the kept reads of M21's page. Load target unchanged: 300 requests a second, p95 < 800 ms (02 §15.2), measured again in T15 with half the requests on a landing page.
 
-**Worker work.** Publishing renders once per change (63–87 ms measured for a small template; the child process adds Node's start-up), converts only new pictures, writes 1–2 small objects per host. DNS checks and edge calls run only in jobs (03 §2.3 S7).
+**Worker work.** A domain that is being connected has one look at a time: every 10 minutes in its first hour, then hourly, for three days at most. A connected one is looked at once a night. Each look is two to five questions to the DNS and, once the record is right, one request to the domain itself. Nothing of it runs in a request (03 §2.3 S7).
 
-**Cost per workspace per month** (prices in §2; ₹90 = $1 as in `video-live-and-hosting-cost.md`; free tiers ignored, so these are upper bounds):
-
-| Line | Arithmetic | Sub-address only | With own domain |
-|---|---|---|---|
-| Custom hostname | ($0.10 beyond the first 100; billing period not stated on the plans page) | $0 | $0.10 |
-| Worker requests, landing page | 10,000 views × $0.30 / 1,000,000 | $0.0030 | $0.0030 |
-| Worker requests, app traffic on the address | 500 learners × 120 requests (02 §15.3) × $0.30 / 1,000,000 | $0.0180 | $0.0180 |
-| R2 reads, page | 10,000 × $0.36 / 1,000,000 | $0.0036 | $0.0036 |
-| R2 reads, pictures (worst case, none cached by the CDN) | 10,000 × 6 × $0.36 / 1,000,000 | $0.0216 | $0.0216 |
-| R2 storage | 5 MB × $0.0185 / 1,000 MB | $0.0001 | $0.0001 |
-| R2 writes | 30 publishes × 8 objects × $4.50 / 1,000,000 | $0.0011 | $0.0011 |
-| **Total** | | **$0.048 (Rs 4.3)** | **$0.148 (Rs 13.3)** |
-
-A year is under Rs 160 even with an own domain. Fixed for the platform: Workers Paid $5 a month, shared by every workspace (at 100 add-ons, $0.05 each). Certificates cost nothing on either path.
-
-**The Caddy path, for comparison:** certificates free (Let's Encrypt) but every hostname's certificate is our state: shared storage across web nodes, the limits of §2 (50 certificates per registered domain a week rules out one certificate per sub-address, so sub-addresses need a wildcard by DNS challenge, which needs a DNS provider module in a custom Caddy build; unverified), our servers' IP published to every customer, and no CDN or firewall in front of customer domains. An edge server of its own to hide the web servers would be about $24 a month (DigitalOcean 2 vCPU, `video-live-and-hosting-cost.md` §4).
-
-**Recommendation: Cloudflare for SaaS, one Worker, a public R2 bucket.** The platform is already behind Cloudflare (02 §15.1); certificates and renewals hold no state on our servers (law 5); site pages never reach our servers (law 5, D14 "hosted on R2 for cheap"); customer domains get the same CDN and firewall as the main site; the cost is about $0.10 per own domain beyond the first 100. The adapter keeps Caddy possible.
+**Cost.** Nothing new (D40): certificates are free (Let's Encrypt, fetched by our own server); there is no Worker, no second bucket and no charge for a hostname; a site's pictures are a few MB in the bucket there is. Let's Encrypt gives one registered domain 50 new certificates a week: every customer's domain has its own 50, and the addresses under ours get one certificate for all of them (T5).
 
 ## 13. Migration and rollout
 
-- **Existing data:** no workspace has the `site` module, so nothing changes for anyone until the superadmin turns it on. A workspace whose slug is one of the newly reserved words keeps it but cannot save it as an address until it chooses another (a one-off script, `scripts/check-reserved-slugs.ts`, lists them; T2).
-- **The cookie name** changes to `__Host-lms_session` in production: everyone is signed out once at that deploy. Release it outside class hours and say so on the sign-in page for a day. The student app is unaffected (bearer token).
-- **Order of release:** T1 (edge, on a staging zone) → code with the module off everywhere → the owner's own test workspace with a site → an own domain on a domain the owner controls → the first customer.
-- **Switching back:** turn the module off for a workspace (its addresses answer "This address is not in use", `unpublishSite` deletes its pages). Platform-wide: remove the Worker routes and the wildcard record; the main site never depended on them. The cookie name stays.
+- **Existing data:** no workspace has the `site` module, so nothing changes for anyone until the superadmin turns it on.
+- **Cookies:** the session's name is unchanged. The marketplace's mark and a meeting's pass became `__Host-` cookies on https with the fixes after Part 2's review: a mark kept in a browser before that deploy is forgotten (a sale there within the window then counts as the workspace's own), and a pass is asked for again (a passcode, once).
+- **Order of release:** Part 1, live since 31 Dec 2026 → Part 2's screens and server side, live since 1 Jan 2027 with the module off everywhere → T5 on the main server (other names let in; then one certificate for all addresses) and the bucket's rule → an own domain on a name the owner controls → the first customer → Part 3.
+- **Switching back:** turn the module off for a workspace: its domain leads to its address, which serves by itself. Platform-wide: take the rules for other names out of the server's Caddy file and reload it; the main site and the addresses never depended on them.
 
 ## 14. Tasks
 
@@ -631,9 +634,9 @@ Three parts (D40), each live by itself. Within a part the order is a dependency 
 | T14 | Mock-ups for the owner of the three templates (laptop, tablet, phone) and of the editor; then both as drawn | `lib/sites/templates/*.tsx`, `components/site-editor.tsx`, `app/(site-editor)/**`, 03 §6.4 | J5 works; the preview is the page | `M25(editor): three templates, a live preview and Publish site` |
 | T15 | Tests, the UX checks, the load | `tests/e2e/{sites,ux}.spec.ts`, `tests/load/store.js` | §15 green; AC-M25-18 | `M25(tests): the editor, the published page and their load` |
 
-**T5.** The change is put in place as `infra/README.md` says for `caddy.json`: checked on the server with `caddy validate`, the old file kept beside it, then a reload. Adding the DNS module replaces Caddy's program, which needs a restart of about a second: at a quiet hour, with the owner's yes. The token is the owner's to allow, and is never printed.
+**T5.** The change is put in place as `infra/README.md` says for `caddy.json`: checked on the server with `caddy validate`, the old file kept beside it, then a reload. Adding the DNS module replaces Caddy's program, which needs a restart of about a second: at a quiet hour, with the owner's yes. The token is the owner's to allow, and is never printed. Three things go with it, found by the review of Part 2: on a workspace's own domain the server sends `Strict-Transport-Security` without `includeSubDomains` (§11); the bucket's rule for pages of any origin (`scripts/s3-setup.ts`, 03 §5.4) is applied on the server with its own settings, never from a laptop, with the owner's yes; and `/api/address/known` is asked there by the machine's number, as the file has it, since it answers nobody who asks by a name (§8.1).
 
-**T7.** `readOwnHost` is the only new server-side cached read; its row goes into 02 §6.3: `cacheLife('facts')`, tag `site-host:<host>`, expired when a domain is connected, disconnected or removed, and when its workspace is suspended, restored or loses the module. `workspaceUrl` gains the connected domain, so its callers follow.
+**T7.** `ownHost` is the only new server-side cached read; its row goes into 02 §6.3: `cacheLife('facts')`, tag `site-host:<host>`, expired when a domain is connected, disconnected or removed, and when its workspace is suspended, restored or loses the module. `workspaceUrl` gains the connected domain, so its callers follow.
 
 **T14.** Templates use semantic HTML (one `h1`, `alt` from the course title or "<name> logo"), and are shown to the owner at 1440, 834 and 390 px before they are built.
 
@@ -649,10 +652,10 @@ Three parts (D40), each live by itself. Within a part the order is a dependency 
 
 **Integration** (`tests/integration/sites.test.ts`, MongoDB and Redis, adapters mocked):
 
-- Two workspaces A and B, both with the module: every function of `lib/data/sites.ts` called as A's Owner returns nothing of B (isolation suite, 02 §7.7); `readOwnHost` for B's domain never returns A.
+- Two workspaces A and B, both with the module: every function of `lib/data/sites.ts` called as A's Owner returns nothing of B (isolation suite, 02 §7.7); `ownHost` for B's domain never returns A.
 - The address of a workspace with an active domain leads to the same path there (AC-M25-04); with the domain failed, removed or the module off, it serves again.
 - `addDomain`: under `SITE_DOMAIN` → VALIDATION; taken active → CONFLICT; another workspace's `waiting` claim older than 24 h is taken over with a new token; without `CF_*` → "Own domains are not set up yet."
-- `checkDomain`: TXT missing → reason, still `waiting`; both records → `addCustomHostname` called once, `issuing`; edge active → `active`, tags expired, `publishSite` enqueued; SOA at the host → the apex reason; three failed nights → `waiting`, edge removal enqueued.
+- `checkDomain`, the DNS mocked: no record, a record elsewhere, a hidden one, a main name and a DNS that gives no answer → each its reason, still `waiting`, one next look; the record right → `issuing`; the domain answering → `active`, `workspaces.domain` set, the Owner told; three failed nights → `waiting` and one look an hour later, a night's job run twice counting once. One chain of looks however often **Check now** is pressed; a look that ends after its domain was removed, or after a look was asked for meanwhile, connects nothing; a resolver of ours that is silent fails the look as it is, and the night's job takes the chain up; a connection and a disconnection whose job stopped half way are finished by the next job.
 - Hop to an own domain: as M19 §15.2, with the domain as the host; a domain that is not `active` is refused.
 - Session: a cookie of the free address sent to the own domain, and the other way round → no viewer.
 - `/api/beacon` with `Origin: https://www.acme.com` on host `learn.acme.com` → 403.
@@ -690,7 +693,7 @@ Three parts (D40), each live by itself. Within a part the order is a dependency 
 - **AC-M25-16** Turning the site offline, removing the domain, turning the module off and suspending the workspace each remove the published page(s) within 60 seconds.
 - **AC-M25-17** Every public page has a title, a description, a canonical link to its own address and `og:title`, `og:description` and, where it has a cover or a logo, `og:image`, in the `<head>` a reader without script gets; `robots.txt` and `sitemap.xml` answer on every host as §8.7 says.
 - **AC-M25-18** The k6 variant with workspace hosts passes 300 requests a second at p95 < 800 ms.
-- **AC-M25-19** `npm run check:bundle` fails if `CF_API_TOKEN`'s value appears in `.next/static`.
+- **AC-M25-19** No secret is new in the app (D40): the token of T5 is on the main server alone, for its web server, and `npm run check:bundle` stays clean.
 - **AC-M25-20** **UX rules on M25's screens:** `tests/e2e/ux.spec.ts` passes for the line in Your brand, the Settings section, the modals "Get your own domain" and "Add your domain", the question before a domain is removed, the console's step "Own domain add-on" and the price's modal (Part 2), and the site editor (Part 3), at 1366×768 and 360×800: no standing field outside the editor (UX-01), no modal that scrolls (UX-05), the main button on the first screen (UX-21), Esc and focus return (UX-08), targets ≥ 24×24 on the phone (UX-30); no pill or chip is a control anywhere in them (UX-16).
 
 ## 17. Validation checklist
@@ -739,7 +742,7 @@ Three parts (D40), each live by itself. Within a part the order is a dependency 
 | Q7 | One landing page or several pages per site | @owner | **Settled 31 Dec 2026 with the plan:** one page with sections | — |
 | Q8 | Should e-mails about a workspace's courses link to its own address | @owner | Settled 17 Dec 2026: yes, from M19 | — |
 | Q9 | What happens when the add-on lapses | @owner | **Settled 31 Dec 2026 with the plan, as recommended.** E-mails 14 days and 1 day before; the superadmin turns the module off; the slug and domain are kept (not served) until the superadmin removes them | Nothing |
-| Q10 | Documents owned by others: 01 §7.2 (`site.manage`), 02 §3 (`edge/`, `lib/sites/`), §4.2 (layer row), §6.3 (`readOwnHost`), §7.2 (`sitedomains`), §7.4 (host resolution), 03 §1.2 (`wrangler`), §4.4 (`site-picture`), §5.3, §5.5, §8.2 | @dev | Changed in the tasks that need them (T2, T4, T6, T11), as the contracts rule requires | Each task's commit |
+| Q10 | Documents owned by others: 01 §7.2 (`site.manage`), 02 §3 (`edge/`, `lib/sites/`), §4.2 (layer row), §6.3 (`ownHost`), §7.2 (`sitedomains`), §7.4 (host resolution), 03 §1.2 (`wrangler`), §4.4 (`site-picture`), §5.3, §5.5, §8.2 | @dev | Changed in the tasks that need them (T2, T4, T6, T11), as the contracts rule requires | Each task's commit |
 | Q11 | From M21: the public pages, the checkout and the marketplace's marker work on an address | @dev | Settled in M21: they do; here an own domain is one more address, and payment opens on `/pay/[ref]` | — |
 | Q12 | Should the site domain go on the Public Suffix List, so each sub-address is its own site to browsers | @dev | Not now: `__Host-` cookies and no customer script already cover it; revisit if customer code is ever allowed (its listing rules were not checked) | Nothing |
 | Q13 | Which mail service carries mail from customers' domains, and is the identity call available to us there | @dev | The one M26 chooses for the platform (Amazon SES is the model's). Mail from a workspace's domain waits for it (D40) | the mail of SIT-06 |

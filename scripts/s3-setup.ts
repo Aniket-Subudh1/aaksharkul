@@ -1,5 +1,4 @@
 import { CreateBucketCommand, HeadBucketCommand, PutBucketCorsCommand, S3Client } from '@aws-sdk/client-s3';
-import { addressUrl } from '@/lib/domain/hosts';
 import { env } from '@/lib/env';
 import { log } from '@/lib/log';
 
@@ -21,10 +20,11 @@ function bucketMissing(error: unknown): boolean {
 }
 
 const s3 = client();
-const { APP_URL, S3_BUCKET, SITE_DOMAIN } = env();
-// M19 T7b (§8.8): students send their files from their workspace's address. R2 takes one `*` in an origin and matches
-// any name under it, but never the domain itself, which the first origin covers; a port is never a wildcard.
-const origins = [APP_URL, addressUrl('*', '', APP_URL, SITE_DOMAIN)];
+const { S3_BUCKET } = env();
+// A file is sent, and a video's pieces are read, from a page of the main site, of a workspace's address or (M25) of
+// its own domain, which is any name at all. What lets a request in is never the page it comes from: it is the
+// signature made for that one request, good for minutes. So a page of any origin may ask.
+const origins = ['*'];
 
 try {
   await s3.send(new HeadBucketCommand({ Bucket: S3_BUCKET }));

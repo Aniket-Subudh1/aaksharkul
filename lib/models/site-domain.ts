@@ -1,6 +1,6 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
-import { DOMAIN_STATUSES, SITE_LIMITS } from '@/lib/schemas/sites';
+import { DOMAIN_OWED, DOMAIN_STATUSES, SITE_LIMITS } from '@/lib/schemas/sites';
 
 // M25 (SIT-02): a workspace's own domain. The workspace's own record, but a connected domain is one workspace's alone on
 // the whole platform, and a request's host is looked up before any workspace is in scope: `lib/auth/host.ts` asks by the
@@ -19,6 +19,14 @@ const siteDomainSchema = new Schema(
     // Nights running that a connected domain failed its check.
     failures: { type: Number, required: true, default: 0, min: 0, max: SITE_LIMITS.nights },
     checkedAt: { type: Date },
+    // The moment of the one look it waits for, of the chain that looks for its record and its certificate: a look
+    // queued for another moment was overtaken (Check now, or the look after it) and does nothing.
+    lookAt: { type: Date },
+    // The night (a day in India) last counted in `failures`, so that a night's job run twice counts it once.
+    nightOn: { type: String, maxlength: 10 },
+    // What the change of state last made still owes: written with the change, taken away once it is done, so that a
+    // job that stopped between the two leaves it to the next.
+    owed: { type: String, enum: DOMAIN_OWED },
     // Since when it waits for its record (the day it was added, or the night it was disconnected), since when that
     // record is seen right, and when it first served.
     waitingSince: { type: Date, required: true },

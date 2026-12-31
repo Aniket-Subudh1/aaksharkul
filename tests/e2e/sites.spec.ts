@@ -183,3 +183,22 @@ test('a domain that waits shows its record and what the last look found, to its 
   );
   await expect(section.getByText(/leads to your domain/)).toBeVisible();
 });
+
+// The live site's web server asks this before it fetches a certificate for a name, on its own machine and by number.
+// Nobody who asks by a name of the site learns which names are on their way.
+test('the question before a certificate is answered on this machine alone', async ({ request, baseURL }) => {
+  const port = portOf(baseURL);
+  const known = async (by: string, domain: string) =>
+    (
+      await request.get(`http://127.0.0.1:${port}/api/address/known?domain=${domain}`, { headers: { host: by } })
+    ).status();
+  const number = `127.0.0.1:${port}`;
+  expect(await known(number, 'sahyadri-institute.localhost')).toBe(200);
+  expect(await known(number, 'learn.sahyadri.example')).toBe(200);
+  expect(await known(number, 'nobody-has-this.localhost')).toBe(404);
+  expect(await known(number, 'nobody.example')).toBe(404);
+  for (const by of [`localhost:${port}`, `sahyadri-institute.localhost:${port}`, `learn.sahyadri.example:${port}`]) {
+    expect(await known(by, 'sahyadri-institute.localhost')).toBe(404);
+    expect(await known(by, 'learn.sahyadri.example')).toBe(404);
+  }
+});

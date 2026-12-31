@@ -258,7 +258,7 @@ Fixed in code (`lib/schemas/permissions.ts`, M19), grouped by module, each with 
 | evaluation | `evaluation.view` | See internal marks and grade sheets |
 | outcomes | `outcomes.manage` | Set programme outcomes and see attainment |
 | engagement | `engagement.view` | See engagement scores |
-| site | `site.manage` | Set the workspace's own address and build its site (M25) |
+| site | `site.manage` | Set the workspace's own domain and build its site (M25) |
 
 The six keys `members.contact`, `notices.send`, `courses.build`, `tests.manage`, `bank.manage` and `store.refund` were added on 17 Dec 2026 (WSP-14); each takes effect in the milestone that builds what it opens.
 

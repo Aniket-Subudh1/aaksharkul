@@ -2,6 +2,7 @@ import 'server-only';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { sealData, unsealData } from 'iron-session';
 import { z } from 'zod';
+import { hostCookie } from '@/lib/domain/hosts';
 import { env } from '@/lib/env';
 import { log } from '@/lib/log';
 import { nearRedis } from '@/lib/queue';
@@ -15,7 +16,7 @@ const STATE_SEC = 10 * 60;
 const SPENT_MS = 2 * 60_000;
 
 export const hopCookie = () => ({
-  name: new URL(env().APP_URL).protocol === 'https:' ? '__Host-lms_hop' : 'lms_hop',
+  name: hostCookie('lms_hop', env().APP_URL),
   options: {
     httpOnly: true,
     secure: new URL(env().APP_URL).protocol === 'https:',

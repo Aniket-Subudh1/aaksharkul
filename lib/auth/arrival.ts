@@ -1,13 +1,15 @@
 import 'server-only';
 import { sealData, unsealData } from 'iron-session';
 import { z } from 'zod';
+import { hostCookie } from '@/lib/domain/hosts';
 import { env } from '@/lib/env';
 import { log } from '@/lib/log';
 
 // M21 (STO-07, D13): the marketplace brought this browser to a workspace's address. A card's link carries a sealed
 // note of which workspace and when, good for an hour; the address keeps it in a cookie of its own, sealed again, and
 // the checkout reads it to tell a marketplace sale from the workspace's own. It says nothing about the person, and
-// forging it could only move the fee between the platform and the workspace.
+// forging it could only move the fee between the platform and the workspace: so it is a cookie of that host alone,
+// which no other site under a workspace's own domain can replace.
 
 const LINK_SEC = 60 * 60;
 // The longest the own-link window may be set to (`rules.linkDays`); the rule itself counts the days.
@@ -20,7 +22,7 @@ const Arrival = z.object({
 });
 
 export const arrivalCookie = () => ({
-  name: 'aak_market',
+  name: hostCookie('aak_market', env().APP_URL),
   options: {
     httpOnly: true,
     secure: new URL(env().APP_URL).protocol === 'https:',

@@ -225,11 +225,11 @@ export async function moveRecords({ membershipId }: MoveRecordsJob, now: Date): 
 
 async function tellBoth(old: { name: string; email?: string | null }, to: Types.ObjectId): Promise<void> {
   const [workspace, account] = await Promise.all([
-    Workspace.findById(await workspaceInScope(), { name: 1, kind: 1, slug: 1, domain: 1 }).lean(),
+    Workspace.findById(await workspaceInScope(), { name: 1, kind: 1, slug: 1, domain: 1, modules: 1 }).lean(),
     User.findById(to, { email: 1, name: 1 }).lean(),
   ]);
   if (!workspace || !account?.email) return;
-  const school: School = { name: workspace.name, kind: workspace.kind };
+  const school: School = { name: workspace.name, kind: workspace.kind, ownName: workspace.modules.includes('site') };
   const link = workspaceUrl(workspace, '/login');
   const mails = [recordsMovedEmail({ to: account.email, name: account.name, school, link, movedTo: null })];
   if (old.email && old.email !== account.email) {

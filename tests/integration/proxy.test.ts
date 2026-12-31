@@ -113,6 +113,29 @@ describe('on the main site', () => {
   });
 });
 
+// M25 (SIT-03): a name of somebody else's may be a workspace's own domain. The proxy reads no database, so it treats
+// every such name as an address, with the name where an address's own stands: the page says whose it is, or nobody's.
+describe('at a workspace’s own domain', () => {
+  const OWN = 'learn.acme.com';
+
+  it('opens the workspace’s public pages by the domain’s name', async () => {
+    expect(await rewriteTo(call(OWN, '/'))).toBe('/school/learn.acme.com');
+    expect(await rewriteTo(call(OWN, '/?page=2'))).toBe('/school/learn.acme.com/2');
+    expect(await rewriteTo(call(OWN, '/c/physics-basics'))).toBe('/school/learn.acme.com/c/physics-basics');
+  });
+
+  it('signs in there, and sends the main site’s own pages to the main site', async () => {
+    expect(await rewriteTo(call(OWN, '/login?otp=abc'))).toBe('/sign-in?otp=abc');
+    expect(await redirectTo(call(OWN, '/', true))).toBe(`http://${OWN}/home`);
+    expect(await redirectTo(call(OWN, '/courses/1'))).toBe(
+      `http://${OWN}/login?next=${encodeURIComponent('/courses/1')}`,
+    );
+    for (const path of ['/signup', '/platform', '/switch?w=b']) {
+      expect(await redirectTo(call(OWN, path))).toBe(`http://${MAIN}${path}`);
+    }
+  });
+});
+
 describe('on any other host', () => {
   it('shows "This address is not in use" for its pages, and lets its files and API through', async () => {
     expect(await rewriteTo(call('a.b.localhost:3000', '/home'))).toBe('/sign-in');
@@ -182,6 +205,16 @@ describe('an arrival from the marketplace', () => {
     expect(await redirectTo(call(MAIN, '/school/asha', true))).toBe(`http://${ADDRESS}/`);
     for (const path of ['/school', '/school/a.b/c/x', '/school/Not%20One']) {
       expect(await redirectTo(call(MAIN, path))).toBe(`http://${MAIN}/explore`);
+    }
+  });
+
+  // M25: the route's name may be a workspace's own domain. Nobody opens it by that name, on any host.
+  it('never opens a workspace’s public route by its own name, also where the name is a domain', async () => {
+    for (const path of ['/school/learn.acme.com', '/school/learn.acme.com/c/physics.pdf']) {
+      expect(await redirectTo(call(MAIN, path))).toBe(`http://${MAIN}/explore`);
+      expect(await redirectTo(call(ADDRESS, path))).toBe(`http://${ADDRESS}/`);
+      expect(await redirectTo(call('learn.other.com', path))).toBe('http://learn.other.com/');
+      expect(await rewriteTo(call('127.0.0.1:3000', path))).toBe('/sign-in');
     }
   });
 });

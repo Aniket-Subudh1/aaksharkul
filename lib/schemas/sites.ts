@@ -6,6 +6,11 @@ import { istDate, objectId } from '@/lib/schemas/common';
 export const DOMAIN_STATUSES = ['waiting', 'issuing', 'active', 'failed'] as const;
 export type DomainStatus = (typeof DOMAIN_STATUSES)[number];
 
+// What a change of a domain's state still owes: the word to the workspace's Owner, and with it what else follows the
+// change. `failing`: the first night a connected domain was found without its record.
+export const DOMAIN_OWED = ['connected', 'failing', 'disconnected', 'failed'] as const;
+export type DomainOwed = (typeof DOMAIN_OWED)[number];
+
 export const SITE_LIMITS = {
   host: 253,
   reason: 200,

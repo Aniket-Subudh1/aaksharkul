@@ -335,7 +335,8 @@ export type GithubNightlyJob = z.infer<typeof GithubNightlyJob>;
 // `sync/checkDomain` (M25): a look at one workspace's own domain: its record at the domain's provider and, until it is
 // connected, whether it answers. `sync/siteNightly`: each night, the connected domain of every workspace with the
 // add-on is looked at again, and an Owner whose add-on is about to end is told.
-export const CheckDomainJob = z.object({ domainId: objectId });
+// `at`: the moment the look was queued for, which the domain names as the one look it waits for.
+export const CheckDomainJob = z.object({ domainId: objectId, at: z.number().int().positive().optional() });
 export type CheckDomainJob = z.infer<typeof CheckDomainJob>;
 export const SiteNightlyJob = z.object({});
 export type SiteNightlyJob = z.infer<typeof SiteNightlyJob>;

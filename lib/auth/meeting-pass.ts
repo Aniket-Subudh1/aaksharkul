@@ -1,6 +1,7 @@
 import 'server-only';
 import { cookies } from 'next/headers';
 import { getIronSession, type SessionOptions } from 'iron-session';
+import { hostCookie } from '@/lib/domain/hosts';
 import { env } from '@/lib/env';
 
 // M03c T14 (decision 9): what a right passcode gives a browser — one meeting, as the person whose link it was, for 12
@@ -8,12 +9,14 @@ import { env } from '@/lib/env';
 // another meeting replaces it.
 type MeetingPass = { sessionId?: string; personId?: string };
 
+// A cookie of the one host it was given on: a meeting's link may lead to a workspace's own domain.
 function options(): SessionOptions {
+  const { APP_URL, SESSION_PASSWORD } = env();
   return {
-    cookieName: 'lms_meeting',
-    password: env().SESSION_PASSWORD,
+    cookieName: hostCookie('lms_meeting', APP_URL),
+    password: SESSION_PASSWORD,
     ttl: 60 * 60 * 12,
-    cookieOptions: { secure: env().NODE_ENV === 'production', sameSite: 'lax', httpOnly: true, path: '/' },
+    cookieOptions: { secure: new URL(APP_URL).protocol === 'https:', sameSite: 'lax', httpOnly: true, path: '/' },
   };
 }
 

@@ -78,14 +78,21 @@ export const connectName = (token: string, siteDomain: string): string => `${tok
 
 // What the public DNS says of a domain, set against the name it should point to.
 export type RecordFound =
-  { kind: 'right' } | { kind: 'none' } | { kind: 'elsewhere'; target: string } | { kind: 'hidden' } | { kind: 'main' };
+  | { kind: 'right' }
+  | { kind: 'none' }
+  | { kind: 'elsewhere'; target: string }
+  | { kind: 'hidden' }
+  | { kind: 'main' }
+  | { kind: 'silent' };
 
+// `silent`: the domain's own DNS gave no answer at all, while ours did.
 export function recordFound(
-  lookup: { cname: string | null; addresses: number; main: boolean },
+  lookup: { cname: string | null; addresses: number; main: boolean; silent: boolean },
   expected: string,
 ): RecordFound {
   if (lookup.cname === expected) return { kind: 'right' };
   if (lookup.cname) return { kind: 'elsewhere', target: lookup.cname };
+  if (lookup.silent) return { kind: 'silent' };
   if (lookup.main) return { kind: 'main' };
   return lookup.addresses > 0 ? { kind: 'hidden' } : { kind: 'none' };
 }
@@ -103,6 +110,8 @@ export function recordProblem(host: string, expected: string, found: RecordFound
       return `${host} is the main name of the domain. Use a name under it, like www.${host}.`;
     case 'hidden':
       return `${host} has an address of its own, not the record we asked for. If your provider can hide a record, as Cloudflare does, switch it to "DNS only".`;
+    case 'silent':
+      return `The DNS of ${host} gives no answer. Ask whoever keeps your domain’s records to look at it.`;
   }
 }
 

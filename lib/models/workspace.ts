@@ -91,8 +91,9 @@ const workspaceSchema = new Schema(
     // sets the day; the `site` module itself is turned on and off as every module is.
     siteRequestedAt: { type: Date },
     sitePaidUntil: { type: Date },
-    // M25 (SIT-03): its own domain while that is connected, written by the domain's check alone (`sitedomains` has the
-    // rest). Every link to the workspace is built from it, and its free address leads to it.
+    // M25 (SIT-03): its own domain while that is connected and the workspace has the add-on (`sitedomains` has the
+    // rest): written with the domain's record or with the modules, in one transaction. Every link to the workspace is
+    // built from it, and its free address leads to it.
     domain: { type: String, default: null },
   },
   { timestamps: true },

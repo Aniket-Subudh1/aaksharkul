@@ -26,6 +26,9 @@ const FOR_A_MINUTE = 's-maxage=60, stale-while-revalidate=3540';
 const ICONS = new Set(['/icon.png', '/favicon.ico']);
 // They read `w` themselves.
 const OWN_W = new Set(['/switch', '/not-a-member']);
+// A file passes as it is. A workspace's public route is none, whatever its name ends in: since M25 that name may be a
+// domain (`/school/learn.acme.com`), and passed as a file it would open by its own name on any host.
+const isFile = (pathname: string) => /\.[a-z0-9]+$/i.test(pathname) && !SCHOOL.test(pathname);
 
 // M19 T7b (§8.8): the host decides. The main site is as before; a workspace's address shows its own sign-in for /login
 // and sends what belongs to the main site there; any other host shows "This address is not in use" (J14) for its pages,
@@ -37,8 +40,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   const host = normalizeHost(request.headers.get('x-forwarded-host')?.split(',')[0] ?? request.headers.get('host'));
   const kind = host && classifyHost(host, new URL(APP_URL).hostname, SITE_DOMAIN);
   const { pathname } = request.nextUrl;
-  const file = /\.[a-z0-9]+$/i.test(pathname);
-  const passes = file || pathname.startsWith('/api/');
+  const passes = isFile(pathname) || pathname.startsWith('/api/');
   if (!kind) return passes ? NextResponse.next() : NextResponse.rewrite(new URL('/sign-in', request.url));
   if (kind.at !== 'main') return atAddress(request, kind.at === 'own' ? kind.host : kind.slug);
   return passes ? NextResponse.next() : onMainSite(request);
@@ -81,7 +83,7 @@ function onMainSite(request: NextRequest) {
 async function atAddress(request: NextRequest, place: string) {
   const { pathname, search, searchParams } = request.nextUrl;
   if (ICONS.has(pathname)) return NextResponse.rewrite(new URL('/api/address/icon', request.url));
-  if (/\.[a-z0-9]+$/i.test(pathname) || pathname.startsWith('/api/')) return NextResponse.next();
+  if (isFile(pathname) || pathname.startsWith('/api/')) return NextResponse.next();
   const here = (path: string) => {
     const to = request.nextUrl.clone();
     const [route, query = ''] = path.split('?');

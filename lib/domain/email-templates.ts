@@ -330,7 +330,7 @@ export function emailCodeEmail(mail: Recipient & { code: string; newEmail: strin
     subject: `${mail.code} is your code to change your e-mail`,
     text:
       `Hello ${mail.name},\n\n${asks}\n\n    ${mail.code}\n\nType it on your Profile page. It works for 10 minutes.\n\n` +
-      `Back to Profile: ${mail.link}\n\n${unasked}${SIGN_OFF}`,
+      `Back to Profile: ${mail.link}\n\n${unasked}${mail.school ? signedBy(mail.school) : SIGN_OFF}`,
     html: layout({
       origin: origin(mail.link),
       preview: `Your code is ${mail.code}. It works for 10 minutes.`,
@@ -451,7 +451,7 @@ export function emailChangedEmail(mail: Recipient & { newEmail: string; school?:
     to: mail.to,
     ...(mail.school && { fromName: mail.school.name }),
     subject: 'Your e-mail was changed',
-    text: `Hello ${mail.name},\n\n${now}\n\n${unasked}${SIGN_OFF}`,
+    text: `Hello ${mail.name},\n\n${now}\n\n${unasked}${mail.school ? signedBy(mail.school) : SIGN_OFF}`,
     html: layout({
       origin: origin(mail.link),
       preview: now,

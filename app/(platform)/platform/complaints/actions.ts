@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import mongoose from 'mongoose';
 import { notFound } from 'next/navigation';
 import { platformAction } from '@/lib/action';
+import { ownHost } from '@/lib/auth/host';
 import { findAnyLesson, findAnyListing, findAnyReview } from '@/lib/data/platform-store';
 import { moderateReview } from '@/lib/data/ratings';
 import {
@@ -166,7 +167,8 @@ export const settleReport = platformAction(SettleReport, async ({ complaintId, d
 });
 
 // An order of a court or the government (§19 Q34), entered by the superadmin who received it: it stands among the
-// reports with the three hours the law gives, and names the workspace when the address is one of ours.
+// reports with the three hours the law gives, and names the workspace when the address is one of ours, or a
+// workspace's own domain while that is connected.
 export const enterOrder = platformAction(EnterOrder, async ({ page, text }, viewer) => {
   if (!viewer.email) throw new AppError('CONFLICT', 'Your account has no e-mail to enter it under.');
   await db();
@@ -174,7 +176,8 @@ export const enterOrder = platformAction(EnterOrder, async ({ page, text }, view
   // An address as it was written to us, with or without `https://` and a path.
   const host = normalizeHost(URL.canParse(page) ? new URL(page).host : page.split('/')[0]);
   const place = host ? classifyHost(host, new URL(APP_URL).hostname, SITE_DOMAIN) : null;
-  const workspace = place?.at === 'address' ? await Workspace.findOne({ slug: place.slug }, { _id: 1 }).lean() : null;
+  const slug = place?.at === 'address' ? place.slug : place?.at === 'own' ? (await ownHost(place.host))?.slug : null;
+  const workspace = slug ? await Workspace.findOne({ slug }, { _id: 1 }).lean() : null;
   const receivedAt = new Date();
   const order = await Complaint.create({
     number: `ORD-${codeFromBytes(randomBytes(10))}`,

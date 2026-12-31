@@ -113,24 +113,29 @@ describe('the record a domain needs', () => {
   });
 
   it.each([
-    [{ cname: expected, addresses: 1, main: false }, { kind: 'right' }, null],
+    [{ cname: expected, addresses: 1, main: false, silent: false }, { kind: 'right' }, null],
     [
-      { cname: null, addresses: 0, main: false },
+      { cname: null, addresses: 0, main: false, silent: false },
       { kind: 'none' },
       'We have not found a record for learn.acme.com yet. A new record can take up to an hour to show.',
     ],
     [
-      { cname: 'old.host.example', addresses: 1, main: false },
+      { cname: 'old.host.example', addresses: 1, main: false, silent: false },
       { kind: 'elsewhere', target: 'old.host.example' },
       'learn.acme.com points to old.host.example, not to 7f3c2a9b1d4e5f60.connect.aaksharkul.com.',
     ],
     [
-      { cname: null, addresses: 2, main: true },
+      { cname: null, addresses: 2, main: true, silent: false },
       { kind: 'main' },
       'learn.acme.com is the main name of the domain. Use a name under it, like www.learn.acme.com.',
     ],
     [
-      { cname: null, addresses: 2, main: false },
+      { cname: null, addresses: 0, main: false, silent: true },
+      { kind: 'silent' },
+      'The DNS of learn.acme.com gives no answer. Ask whoever keeps your domain’s records to look at it.',
+    ],
+    [
+      { cname: null, addresses: 2, main: false, silent: false },
       { kind: 'hidden' },
       'learn.acme.com has an address of its own, not the record we asked for. If your provider can hide a record, as Cloudflare does, switch it to "DNS only".',
     ],

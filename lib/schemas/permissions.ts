@@ -35,7 +35,7 @@ export const PERMISSIONS = {
   'evaluation.view': { module: 'evaluation', label: 'See internal marks and grade sheets' },
   'outcomes.manage': { module: 'outcomes', label: 'Set programme outcomes and see attainment' },
   'engagement.view': { module: 'engagement', label: 'See engagement scores' },
-  'site.manage': { module: 'site', label: "Set the workspace's own address and build its site" },
+  'site.manage': { module: 'site', label: "Set the workspace's own domain and build its site" },
 } as const satisfies Record<string, { module: ModuleKey; label: string }>;
 export type Permission = keyof typeof PERMISSIONS;
 export const isPermission = (key: string): key is Permission => key in PERMISSIONS;

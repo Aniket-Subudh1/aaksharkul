@@ -64,10 +64,17 @@ async function SignIn({ searchParams }: { searchParams: PageProps<'/sign-in'>['s
     return <NotInUse />;
   }
   const { school } = place;
-  // M25 (SIT-03): the address leads to the workspace's own domain while one is connected, with the page asked for.
+  // M25 (SIT-03): the address leads to the workspace's own domain while one is connected, with the step of signing in
+  // and the page asked for: a code's e-mail sent before the domain was connected still ends at its box.
   if (school.domain && school.domain !== place.host) {
-    const { next } = Steps.parse(await searchParams);
-    permanentRedirect(workspaceUrl(school, next ? `/login?next=${encodeURIComponent(next)}` : '/login'));
+    const asked = Steps.parse(await searchParams);
+    const step = new URLSearchParams({
+      ...(asked.otp && { otp: asked.otp }),
+      ...(asked.id !== undefined && { id: '' }),
+      ...(asked.handed && { handed: String(asked.handed) }),
+      ...(asked.next && { next: asked.next }),
+    });
+    permanentRedirect(workspaceUrl(school, step.size > 0 ? `/login?${step}` : '/login'));
   }
   if (await lostAccess(school)) redirect('/not-a-member');
   const { otp, id, handed, next } = Steps.parse(await searchParams);

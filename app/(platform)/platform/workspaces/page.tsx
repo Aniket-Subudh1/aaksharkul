@@ -245,6 +245,7 @@ function Aside({ w, at }: { w: WorkspaceDetail; at: ((step: Step) => string) | n
         {w.ownDomain && (
           <p className="text-welcome-ink text-sm break-all">
             {w.ownDomain.host}: {DOMAIN_LABEL[w.ownDomain.status].toLowerCase()}
+            {!w.modules.includes('site') && ', not in use while the add-on is off'}
           </p>
         )}
         {w.suspendedReason && <p className="text-welcome-ink text-sm">Why: {w.suspendedReason}</p>}
@@ -530,7 +531,10 @@ function StepForm({
     case 'kind':
       return (
         <>
-          {head('Change the kind', 'What it has becomes this kind’s starting set. You can change that after.')}
+          {head(
+            'Change the kind',
+            'What it has becomes this kind’s starting set; an own-domain add-on stays. You can change that after.',
+          )}
           <WindowForm action={platformSetKind} back={back} submitLabel="Change kind">
             {ref}
             <KindChoice value={w.kind} />

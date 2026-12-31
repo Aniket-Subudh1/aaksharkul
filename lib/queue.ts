@@ -501,12 +501,14 @@ export async function queueEngagementSnapshot(offeringId: string, now: Date, aga
   );
 }
 
-// M25 (SIT-02): a look at a workspace's own domain, now or after a wait. One a minute at most: the same look asked
-// twice in a minute is one job.
-export async function queueCheckDomain(domainId: string, delayMs = 0): Promise<void> {
-  const data: CheckDomainJob = { domainId };
-  const minute = Math.floor((Date.now() + delayMs) / 60_000);
-  await syncQueue().add('checkDomain', data, { jobId: `dom-${domainId}-${minute}`, delay: delayMs });
+// M25 (SIT-02): a look at a workspace's own domain, at the moment the domain was told to wait for (`lookAt`). The
+// moment is the job's name: asked for twice, the same look is one job.
+export async function queueCheckDomain(domainId: string, at: Date): Promise<void> {
+  const data: CheckDomainJob = { domainId, at: at.getTime() };
+  await syncQueue().add('checkDomain', data, {
+    jobId: `dom-${domainId}-${at.getTime()}`,
+    delay: Math.max(0, at.getTime() - Date.now()),
+  });
 }
 
 // M07: a GitHub project's new commits, after a push, a link or "Sync now".

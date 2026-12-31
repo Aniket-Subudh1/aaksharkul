@@ -104,7 +104,7 @@ export const addDomain = action(
     try {
       const domainId = await mongoose.connection.transaction(async (session) => {
         const [domain] = await SiteDomain.create(
-          [{ host, token: randomBytes(8).toString('hex'), waitingSince: now, createdBy: viewer.id }],
+          [{ host, token: randomBytes(8).toString('hex'), waitingSince: now, lookAt: now, createdBy: viewer.id }],
           { session },
         );
         await writeAudit(
@@ -119,7 +119,7 @@ export const addDomain = action(
         );
         return String(domain?._id);
       });
-      await queueCheckDomain(domainId);
+      await queueCheckDomain(domainId, now);
     } catch (error) {
       if (!isDuplicateKey(error)) throw error;
       throw new AppError('CONFLICT', 'Your workspace has a domain already. Remove it first.');
@@ -135,13 +135,16 @@ export const checkDomainNow = action({ input: z.object({}), can: 'site.manage', 
   await db();
   const domain = await SiteDomain.findOne({}, { status: 1 }).lean();
   if (!domain) throw new AppError('NOT_FOUND', 'Add your domain first.');
-  if (domain.status === 'failed') {
-    await SiteDomain.updateOne(
-      { _id: domain._id },
-      { $set: { status: 'waiting', waitingSince: new Date() }, $unset: { seenAt: 1 } },
-    );
-  }
-  await queueCheckDomain(String(domain._id));
+  // The look asked for is the one the domain waits for from now on: an earlier chain of looks ends when it finds that.
+  // A domain that was given up starts again, and a word of that which was not yet sent is not sent now.
+  const at = new Date();
+  await SiteDomain.updateOne(
+    { _id: domain._id },
+    domain.status === 'failed'
+      ? { $set: { status: 'waiting', waitingSince: at, lookAt: at }, $unset: { seenAt: 1, owed: 1 } }
+      : { $set: { lookAt: at } },
+  );
+  await queueCheckDomain(String(domain._id), at);
   refresh();
   return { message: 'We are looking at your record now. What we find shows here within a minute.' };
 });

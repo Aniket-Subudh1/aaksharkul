@@ -19,9 +19,11 @@ import { Complaint } from '@/lib/models/complaint';
 import { Lesson } from '@/lib/models/lesson';
 import { Listing } from '@/lib/models/listing';
 import { Offering } from '@/lib/models/offering';
+import { SiteDomain } from '@/lib/models/site-domain';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { computeQueue, mailQueue } from '@/lib/queue';
+import { withWorkspace } from '@/lib/tenancy';
 import { enroll, form, makeOffering, makeUser, newId, signInAs, TEST_WORKSPACE_ID, addressHost } from '../factories';
 import { switchBrowser } from '../next-request';
 
@@ -314,11 +316,26 @@ describe('what the superadmin does about a report (J13 step 3)', () => {
     expect(kept).toMatchObject({ kind: 'order', status: 'open', name: superadmin.name, email: superadmin.email });
     expect(String(kept?.workspaceId)).toBe(TEST_WORKSPACE_ID);
     expect((kept?.resolveBy.getTime() ?? 0) - (kept?.receivedAt.getTime() ?? 0)).toBe(3 * HOUR);
+    // A page on the workspace's own domain is the workspace's, while the domain is connected.
+    await withWorkspace(TEST_WORKSPACE_ID, () =>
+      SiteDomain.create([
+        {
+          host: 'learn.orders.test',
+          token: '7f3c2a9b1d4e5f60',
+          status: 'active',
+          waitingSince: new Date(),
+          createdBy: owner._id,
+        },
+      ]),
+    );
     // An address that is none of ours is kept as written, under no workspace; so is one without its scheme.
     for (const [page, has] of [
       ['https://example.org/some/page', false],
       [`${slug}.localhost/c/physics-basics`, true],
       ['the whole site', false],
+      ['https://learn.orders.test/c/physics-basics', true],
+      ['Learn.Orders.Test/c/physics-basics', true],
+      ['https://waiting.orders.test/', false],
     ] as const) {
       const more = await enter(page);
       if (!more.ok) throw new Error(more.message);

@@ -585,4 +585,20 @@ describe('the certificate check for addresses (Q12)', () => {
     expect(await asks('example.com')).toBe(404);
     expect(await asks('')).toBe(404);
   });
+
+  it('answers the server on its own machine, and nobody who asks by a name of the site', async () => {
+    const school = await newSchool(`Asked School ${Date.now()}`);
+    const by = async (headers: Record<string, string>) =>
+      (
+        await addressKnown(
+          new Request(`http://127.0.0.1:3100/api/address/known?domain=${school.slug}.localhost`, { headers }),
+        )
+      ).status;
+    // As the server asks: by this machine's number.
+    expect(await by({ 'x-forwarded-host': '127.0.0.1:3100' })).toBe(200);
+    // Through the site: the main site, an address, somebody's own domain.
+    expect(await by({ 'x-forwarded-host': 'localhost:3000' })).toBe(404);
+    expect(await by({ 'x-forwarded-host': `${school.slug}.localhost:3000` })).toBe(404);
+    expect(await by({ 'x-forwarded-host': 'learn.acme.test' })).toBe(404);
+  });
 });

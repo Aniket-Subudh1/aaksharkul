@@ -1,11 +1,12 @@
 'use server';
 
-import { refresh } from 'next/cache';
+import { refresh, updateTag } from 'next/cache';
 import { redirect } from 'next/navigation';
-import mongoose from 'mongoose';
+import mongoose, { type ClientSession } from 'mongoose';
 import { z } from 'zod';
 import { platformAction } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
+import { cacheTags } from '@/lib/cache-tags';
 import { keepLink } from '@/lib/auth/keep';
 import { enterAsSupport, leaveAsSupport } from '@/lib/auth/session';
 import { assertRunsFit } from '@/lib/data/enrolment';
@@ -26,6 +27,7 @@ import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 import { Membership } from '@/lib/models/membership';
 import { Role } from '@/lib/models/role';
+import { SiteDomain } from '@/lib/models/site-domain';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { CODE_FIRST, mailQueue, queueRefundWorkspace } from '@/lib/queue';
@@ -85,11 +87,15 @@ export const platformCreateWorkspace = platformAction(PlatformCreateInput, async
 export const platformSetKind = platformAction(SetKindInput, async ({ workspaceId, kind }, viewer) => {
   const workspace = await workspaceBy(workspaceId);
   if (workspace.kind === kind) throw new AppError('CONFLICT', 'It is of this kind already.');
-  await inIt(workspaceId, () => assertRunsFit(workspace, KIND_MODULES[kind]));
+  // M25: the own-domain add-on is paid for by itself, so it stays through a change of kind.
+  const modules = MODULE_KEYS.filter(
+    (key) => KIND_MODULES[kind].includes(key) || (key === 'site' && workspace.modules.includes('site')),
+  );
+  await inIt(workspaceId, () => assertRunsFit(workspace, modules));
   await mongoose.connection.transaction(async (session) => {
     await Workspace.updateOne(
       { _id: workspaceId },
-      { $set: { kind, modules: [...KIND_MODULES[kind]], ...(kind === 'university' && { joining: 'added' as const }) } },
+      { $set: { kind, modules, ...(kind === 'university' && { joining: 'added' as const }) } },
       { session },
     );
     await inIt(workspaceId, async () => {
@@ -112,15 +118,30 @@ export const platformSetKind = platformAction(SetKindInput, async ({ workspaceId
           entity: 'workspace',
           entityId: workspaceId,
           before: { kind: workspace.kind, modules: workspace.modules },
-          after: { kind, modules: KIND_MODULES[kind] },
+          after: { kind, modules },
         },
         session,
       );
     });
   });
-  await setWorkspaceListings(workspaceId, { status: workspace.status, modules: KIND_MODULES[kind] });
+  await setWorkspaceListings(workspaceId, { status: workspace.status, modules });
   refresh();
 });
+
+// M25 (SIT-03): every link to a workspace names its own domain only while that domain is connected and the add-on is
+// on. What `workspaces.domain` is with these modules: without the add-on none, so the address serves by itself and
+// leads nowhere; with it, the connected domain again.
+async function domainWith(
+  workspaceId: string,
+  modules: readonly string[],
+  session: ClientSession,
+): Promise<string | null> {
+  if (!modules.includes('site')) return null;
+  const connected = await inIt(workspaceId, () =>
+    SiteDomain.findOne({ status: 'active' }, { host: 1 }, { session }).lean(),
+  );
+  return connected?.host ?? null;
+}
 
 export const platformSetModules = platformAction(SetModulesInput, async (input, viewer) => {
   const { workspaceId } = input;
@@ -133,7 +154,10 @@ export const platformSetModules = platformAction(SetModulesInput, async (input, 
   await mongoose.connection.transaction(async (session) => {
     await Workspace.updateOne(
       { _id: workspaceId },
-      { $set: { modules }, ...(siteOn && { $unset: { siteRequestedAt: 1 } }) },
+      {
+        $set: { modules, domain: await domainWith(workspaceId, modules, session) },
+        ...(siteOn && { $unset: { siteRequestedAt: 1 } }),
+      },
       { session },
     );
     await inIt(workspaceId, () =>
@@ -154,6 +178,7 @@ export const platformSetModules = platformAction(SetModulesInput, async (input, 
   // M25 (SIT-03): its own domain is served only with the add-on, so what is kept of it is read anew. J2: an Owner
   // whose add-on has just been turned on is told that it is there.
   await expireOwnHost(workspaceId);
+  if (modules.includes('site') !== before.modules.includes('site')) updateTag(cacheTags.storeWorkspace(workspaceId));
   if (siteOn) {
     const owner = await User.findById(before.ownerId, { name: 1, email: 1 }).lean();
     if (owner?.email) {
