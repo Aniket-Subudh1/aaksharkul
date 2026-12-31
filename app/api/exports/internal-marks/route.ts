@@ -1,12 +1,12 @@
 import mongoose, { Types } from 'mongoose';
 import { writeAudit } from '@/lib/audit';
+import { intakeInScope } from '@/lib/auth/access';
 import { getViewer, inViewerWorkspace, type Viewer } from '@/lib/auth/session';
 import { asPerson } from '@/lib/data/members';
 import { db } from '@/lib/db';
 import { creditTotal } from '@/lib/domain/catalog';
 import { buildInternalMarksCsv, type InternalMarksRow } from '@/lib/domain/csv';
 import { examCredits, markingOf } from '@/lib/domain/marking';
-import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
 import { InternalMark } from '@/lib/models/internal-mark';
@@ -35,7 +35,7 @@ async function exportMarks(request: Request, viewer: Viewer): Promise<Response> 
   await db();
   const [term, intake] = await Promise.all([
     Term.findById(termId, { code: 1 }).lean(),
-    Intake.findById(intakeId, { name: 1 }).lean(),
+    intakeInScope(viewer, 'evaluation.manage', intakeId),
   ]);
   if (!term || !intake) return new Response(null, { status: 404 });
   const locked = await Offering.find(

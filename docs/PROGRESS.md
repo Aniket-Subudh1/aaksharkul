@@ -6002,3 +6002,30 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 - `npm test` → 2,140 pass; `migrate-m24` → 4 pass.
 - **Rehearsed on a whole database** that the live release's own code had filled: 60 classes of 40 students with four policies, some copies missing or unreadable, locks and exam marks, 2,181 internal marks, 600 grade sheets. The move took 2 s and touched only what it says above; a second run changed nothing. This release then worked everything out again: no difference in 2,181 marks and 1,291 graded courses, and 9 sheets name what is missing more clearly. The live release's code, put back on the moved database, found its 2,181 marks and 600 sheets as they were.
 - The same on 60,000 made-up classes, by code alone. 87 have a policy whose exam counts 0 marks, which the old release waits for and this one does not: if the live database had marks for such an exam, the deploy would stop there and say so.
+
+### 2026-12-31 · M24/T8, the other half: a Dean and a Head of department see their part's exams · Claude Code
+
+**Created** — nothing.
+
+**Changed**
+
+- `lib/auth/modules.ts` (`requireMarks`): the exam section and the marking policies open to whoever sees marks (`evaluation.view`), not only to whoever keeps them (`evaluation.manage`). `lib/data/marking-policies.ts` had this check to itself.
+- `lib/auth/access.ts` (`intakeInScope`): a batch lies in the department of its programme, and is not there for someone whose part of the university is another.
+- `lib/data/exams.ts`: the list of a term's batches and its four figures, a batch's page and a student's sheet, each narrowed in the query. Each says whether the viewer may change anything (`canManage`), for the screens of T9.
+- `app/(app)/admin/exams/actions.ts`, `app/api/exports/internal-marks/route.ts`: locking, unlocking, the exam section's two files, working the sheets out, publishing and taking back. Until now a role made for one department could do all of it for every other one.
+- `tests/integration/exams.test.ts`: two departments of two schools in one term.
+- Documents: `docs/03-ENGINEERING.md` (§5.2), the milestone (§4 J6, §6).
+
+**Not done**
+
+- The menu shows Exams to `evaluation.manage` alone, and the pages there still draw every button for whoever opens them by their address: the screens of T9 take their place. The server refuses what a Dean may not do today already.
+- Not narrowed on purpose: a published sheet stops an unlock and a second file of exam marks wherever the student's batch is, and an unlock takes back every draft that has the class on it.
+
+**Assumptions** — Someone limited to single classes (an institute's way of limiting) sees no batch in the exam section, as a batch is more than those classes.
+
+**Open questions** — None.
+
+**Verification**
+
+- `exams` → 17 pass, `isolation` and `isolation-routes` → 34, `permissions` and `access` → 9, `marking-policies`, `modules` and `module-fields` → 27. `npm test` → 2,140 pass. Types and lint clean.
+- Each of the nine places that narrow or refuse was taken out in turn, in a copy: the new tests fail every time.

@@ -1,8 +1,7 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
 import { isValidObjectId } from 'mongoose';
-import { requireModule } from '@/lib/auth/modules';
-import { requireViewer } from '@/lib/auth/session';
+import { requireMarks } from '@/lib/auth/modules';
 import { db } from '@/lib/db';
 import { Course } from '@/lib/models/course';
 import { MarkingPolicy, type MarkingPolicyDoc } from '@/lib/models/marking-policy';
@@ -24,13 +23,6 @@ export type PolicyView = {
   version: number;
   updated: { at: Date; by: string };
 };
-
-async function marksViewer(): Promise<void> {
-  const { permissions } = await requireViewer('member');
-  if (!permissions.has('evaluation.manage')) await requireViewer('evaluation.view');
-  await requireModule('evaluation');
-  await db();
-}
 
 async function viewsOf(policies: readonly (MarkingPolicyDoc & { _id: unknown })[]): Promise<PolicyView[]> {
   const [programs, courses, people] = await Promise.all([
@@ -61,13 +53,15 @@ async function viewsOf(policies: readonly (MarkingPolicyDoc & { _id: unknown })[
 
 // The one that begins last first, those for every batch at the end.
 export async function getMarkingPolicies(): Promise<PolicyView[]> {
-  await marksViewer();
+  await requireMarks();
+  await db();
   const found = await MarkingPolicy.find({}).sort({ fromYear: -1, name: 1 }).limit(MARKING_LIMITS.policies).lean();
   return viewsOf(found);
 }
 
 export async function getMarkingPolicy(policyId: string): Promise<PolicyView> {
-  await marksViewer();
+  await requireMarks();
+  await db();
   const found = isValidObjectId(policyId) ? await MarkingPolicy.findById(policyId).lean() : null;
   if (!found) notFound();
   const [view] = await viewsOf([found]);

@@ -12,13 +12,14 @@ import {
   unpublishGradeSheets,
 } from '@/app/(app)/admin/exams/actions';
 import { GET as exportInternalMarks } from '@/app/api/exports/internal-marks/route';
-import { getExamIntake, getMyResults } from '@/lib/data/exams';
+import { getExamIntake, getExamsTerm, getIntakeSheet, getMyResults } from '@/lib/data/exams';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 import { Assessment } from '@/lib/models/assessment';
 import { AuditLog } from '@/lib/models/audit-log';
 import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
+import { Department } from '@/lib/models/department';
 import { EndSemMark } from '@/lib/models/end-sem-mark';
 import { Enrollment } from '@/lib/models/enrollment';
 import { GradeSheet } from '@/lib/models/grade-sheet';
@@ -26,7 +27,9 @@ import { InternalMark } from '@/lib/models/internal-mark';
 import { Notification } from '@/lib/models/notification';
 import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
+import { Role } from '@/lib/models/role';
 import { RubricMark } from '@/lib/models/rubric-mark';
+import { School } from '@/lib/models/school';
 import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
 import { User } from '@/lib/models/user';
@@ -39,6 +42,7 @@ import {
   makeAssessment,
   makeCourse,
   makeOffering,
+  makeProgram,
   makeUser,
   markedBy,
   newId,
@@ -55,6 +59,7 @@ const FULL = {
   practiceViva: 8,
 };
 const REASON = 'The exam section needs the file today.';
+const NOT_FOUND = 'NEXT_HTTP_ERROR_FALLBACK;404';
 const c = (theory: number, practice: number, project: number) => ({ theory, practice, project });
 
 let worker: ReturnType<typeof startComputeWorker>;
@@ -655,5 +660,120 @@ describe('classes marked by rules of their own (M24, UNI-09)', () => {
     for (const sheet of await sheetsNow(w)) {
       expect(sheet).toMatchObject({ status: 'incomplete', missing: [`${code}: no marking policy yet`] });
     }
+  });
+});
+
+describe('the marks of a part of the university (M24, J6)', () => {
+  // Two batches that sit one term, each of a department and a school of its own, with a class, a sheet that is ready and
+  // one that is published.
+  async function twoParts() {
+    const [mine, other] = [await world(), await world()];
+    const parts = [mine, { ...other, term: mine.term, ids: { ...other.ids, termId: mine.ids.termId } }].map(
+      async (w) => {
+        const code = `P${w.intake.startYear}`;
+        const school = await School.create({ code, name: `School ${code}` });
+        const department = await Department.create({ code, name: `Department ${code}`, schoolId: school._id });
+        const { _id: programId } = await makeProgram({ departmentId: department._id });
+        await w.intake.set({ programId }).save();
+        const made = await course(w, c(0, 2, 0));
+        await Offering.updateOne({ _id: made.id }, { $set: { departmentId: department._id } });
+        await Promise.all(w.students.map((s) => rubric(made.offering._id, s._id, FULL)));
+        const [ready, published] = w.students;
+        const sheet = {
+          termId: w.term._id,
+          intakeId: w.intake._id,
+          programId,
+          rows: [],
+          credits: 0,
+          computedAt: new Date(),
+        };
+        await GradeSheet.create({ ...sheet, studentId: ready._id, status: 'draft' });
+        await GradeSheet.create({ ...sheet, studentId: published._id, status: 'published' });
+        return { ...w, school, department, made };
+      },
+    );
+    return Promise.all(parts);
+  }
+  type Part = Awaited<ReturnType<typeof twoParts>>[number];
+
+  it('are seen by its Dean and its Head of department, who change none of them and find no other', async () => {
+    const [mine, other] = await twoParts();
+    const people = [
+      await makeUser({ presets: ['dean'], schoolId: mine.school._id }),
+      await makeUser({ presets: ['hod'], departmentId: mine.department._id }),
+    ];
+    for (const person of people) {
+      await signInAs(person);
+      expect(await getExamsTerm(mine.ids.termId, 1)).toMatchObject({
+        canManage: false,
+        totals: { intakes: 1, courses: 1, locked: 0, ready: 1, published: 1 },
+        rows: [{ id: mine.ids.intakeId, courses: 1 }],
+        total: 1,
+      });
+      const [batch, sheet] = [
+        (w: Part) => getExamIntake(w.ids.intakeId, { termId: w.ids.termId, page: 1 }),
+        (w: Part) => getIntakeSheet(w.ids.intakeId, String(w.students[0]._id), w.ids.termId),
+      ];
+      expect(await batch(mine)).toMatchObject({ canManage: false, courses: [{ id: mine.made.id }] });
+      expect(await sheet(mine)).toMatchObject({ student: { rollNo: mine.students[0].rollNo } });
+      await expect(batch(other)).rejects.toThrow(NOT_FOUND);
+      await expect(sheet(other)).rejects.toThrow(NOT_FOUND);
+      expect(await lockOffering(form({ offeringId: mine.made.id }))).toMatchObject({ code: 'FORBIDDEN' });
+      expect((await exported(mine)).status).toBe(404);
+    }
+    await signInAs(mine.admin);
+    expect(await getExamsTerm(mine.ids.termId, 1)).toMatchObject({
+      canManage: true,
+      totals: { intakes: 2, courses: 2, ready: 2, published: 2 },
+      total: 2,
+    });
+    // Who sees nobody's marks is sent home.
+    await signInAs(await makeUser({ presets: ['teacher'] }));
+    await expect(getExamsTerm(mine.ids.termId, 1)).rejects.toThrow('NEXT_REDIRECT');
+  });
+
+  it('are kept by whoever keeps those of its department, who changes nothing of another', async () => {
+    const [mine, other] = await twoParts();
+    const officer = await makeUser({ presets: [] });
+    const role = await Role.create({
+      name: `Exam officer ${n}`,
+      description: 'Keeps the marks of a department',
+      permissions: ['evaluation.manage'],
+      createdBy: officer._id,
+    });
+    const scope = { schoolIds: [], departmentIds: [mine.department._id], batchIds: [] };
+    await Membership.updateOne({ userId: officer._id }, { $set: { roleIds: [role._id], scope } });
+    await signInAs(officer);
+    const reason = 'A mark needs a correction.';
+    const file = (w: Part) => {
+      const rows = w.students.slice(2).map((s) => `${s.rollNo},${w.made.code},${w.term.code},,40,`);
+      const head = 'rollno,coursecode,termcode,theoryexternal,practiceexternal,projectexternal';
+      return csvFile([head, ...rows].join('\n'));
+    };
+    const steps: ((w: Part) => Promise<unknown>)[] = [
+      (w) => lockOffering(form({ offeringId: w.made.id })),
+      (w) => unlockOffering(form({ offeringId: w.made.id, reason })),
+      (w) => lockCompleteCourses(w.ids),
+      (w) => importEndSem(form({ ...w.ids, file: file(w) })),
+      (w) => publishGradeSheets(w.ids),
+      (w) => unpublishGradeSheets(form({ ...w.ids, reason })),
+      (w) => computeGradeSheets(w.ids),
+    ];
+
+    const stored = () =>
+      Promise.all([
+        Offering.find({ _id: other.made.id }).lean(),
+        GradeSheet.find({ intakeId: other.intake._id }).sort({ _id: 1 }).lean(),
+        SyncRun.countDocuments({ intakeId: other.intake._id }),
+      ]);
+    const was = await stored();
+    for (const step of steps) expect(await step(other)).toMatchObject({ code: 'NOT_FOUND' });
+    expect((await exported(other)).status).toBe(404);
+    expect(await stored()).toEqual(was);
+
+    for (const step of steps) expect(await step(mine)).toMatchObject({ ok: true });
+    const run = await SyncRun.findOne({ kind: 'grade_sheets', intakeId: mine.intake._id }).lean();
+    await finished(`gs-${String(run?._id)}`);
+    expect((await getExamIntake(mine.ids.intakeId, { termId: mine.ids.termId, page: 1 })).canManage).toBe(true);
   });
 });

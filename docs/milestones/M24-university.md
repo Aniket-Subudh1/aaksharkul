@@ -182,7 +182,7 @@ Counted by the journey test for a small college written by hand (2 departments, 
 
 ### J6 · A Dean or a Head of department (scope)
 
-A Dean (scoped to a school) opens Reports and Exams and sees only the school's departments, programmes, batches and classes: marks, grade sheets and attainment read-only, no lock or publish buttons (UX-03). A Head of department (scoped to a department) also opens **Classes** and creates and staffs their department's classes (`courses.manage`). Neither sees Structure or the marking policy's Edit button. Typed entries: none.
+A Dean (scoped to a school) opens Reports and Exams and sees only the school's departments, programmes, batches and classes: marks, grade sheets and attainment read-only, no lock or publish buttons (UX-03). A Head of department (scoped to a department) also opens **Classes** and creates and staffs their department's classes (`courses.manage`). They change its marks as its teachers do, until the exam section locks them. Both read the marking policies, which are the whole university's; neither sees Structure or the policy's Edit button. Another department's batch, class or sheet is not found. Typed entries: none.
 
 ### J7 · An export (UNI-07)
 
@@ -305,9 +305,9 @@ Rules: a key is unique in the whole policy; it is made from the name when a part
 | Classes page: list | `structure` | `courses.view` or `courses.manage` | by the class's department; `courses.view` alone (a Dean) reads and changes nothing |
 | Classes: make, staff, open, close, take away, one by one or a term's at once | `structure` | `courses.manage` | by the class's department: of a term, the classes that are theirs. How the last run went: their own runs |
 | Who could not change classes with their section | `structure` | `members.manage` | whoever changed the section |
-| Marking policy and grades: see | `evaluation` | `evaluation.view` or `evaluation.manage` | workspace-wide setting |
+| Marking policies: see | `evaluation` | `evaluation.view` or `evaluation.manage` | the whole university's, whatever the scope |
 | Marking policy and grades: edit; "Use the current policy" on a class | `evaluation` | `evaluation.manage` | unscoped only for the setting; by department for a class |
-| Exams: see batches, marks, sheets | `evaluation` | `evaluation.view` | by the batch's programme department |
+| Exams: see batches, marks, sheets | `evaluation` | `evaluation.view` or `evaluation.manage` | by the department of the batch's programme; none for someone limited to single classes |
 | Exams: lock, unlock, exam file, bring back, work out, publish, unpublish | `evaluation` | `evaluation.manage` | by department |
 | Marks tab | `evaluation` | record-based (`teach`, `assist` read, `oversee`, `learn` own) | `oversee` as M19 defines it: `courses.view` or `courses.manage` in scope |
 | Programme outcomes: edit | `outcomes` | `outcomes.manage` | by the programme's department |
@@ -324,7 +324,7 @@ Rules: a key is unique in the whole policy; it is made from the name when a part
 | Slips of a batch or a section | `structure` | `members.reset` | unscoped |
 | Exports | kind's module | the kind's read permission (§8.7) | the same scope as the screen |
 
-Presets (01 §7.3): Owner and Admin do everything above. **Dean** (`courses.view`, `reports.view`, `evaluation.view`, `engagement.view`, school scope): sees classes, exams, marks, grade sheets and attainment of the school's departments; exports those; changes nothing. **Head of department** (`courses.manage`, `reports.view`, `evaluation.view`, `engagement.view`, department scope): also creates and staffs classes of the department. Neither holds `outcomes.manage` or `structure.manage`, so neither edits outcomes or structure; that is 01 §7.3 as written (§19 Q9). Teacher and Assistant reach marks, map and survey only through their classes. Support sees the masked APAAR id.
+Presets (01 §7.3): Owner and Admin do everything above. **Dean** (`courses.view`, `reports.view`, `evaluation.view`, `engagement.view`, school scope): sees classes, exams, marks, grade sheets and attainment of the school's departments; exports those; changes nothing. **Head of department** (`courses.manage`, `reports.view`, `evaluation.view`, `engagement.view`, department scope): also creates and staffs classes of the department, and may do in each what its teacher may, its marks included. Neither holds `outcomes.manage` or `structure.manage`, so neither edits outcomes or structure; that is 01 §7.3 as written (§19 Q9). Teacher and Assistant reach marks, map and survey only through their classes. Support sees the masked APAAR id.
 
 With a module off, its menu items, tabs, sections, fields, permissions and jobs do not appear (02 §10); its data is kept.
 

@@ -13,9 +13,11 @@ import { Assessment } from '@/lib/models/assessment';
 import { Course } from '@/lib/models/course';
 import { Department } from '@/lib/models/department';
 import { Enrollment } from '@/lib/models/enrollment';
+import { Intake } from '@/lib/models/intake';
 import { LiveSession } from '@/lib/models/live-session';
 import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
+import { Program } from '@/lib/models/program';
 import { Submission } from '@/lib/models/submission';
 import { TestGrant } from '@/lib/models/test-grant';
 import { TestSeries } from '@/lib/models/test-series';
@@ -71,6 +73,17 @@ export async function canAtRun(viewer: Viewer, permission: Permission, run: RunP
   const departmentId = run.departmentId ? String(run.departmentId) : null;
   const schoolId = departmentId && scope.schoolIds.length > 0 ? await schoolOf(departmentId) : null;
   return inScope(scope, { departmentId, batchId: run._id ? String(run._id) : null, schoolId });
+}
+
+// M24: a university's batch, which lies in its programme's department; null for one that is not there, and for one the
+// permission does not reach.
+export async function intakeInScope(viewer: Viewer, permission: Permission, intakeId: string) {
+  if (!isValidObjectId(intakeId)) return null;
+  await db();
+  const intake = await Intake.findById(intakeId, { name: 1, sections: 1, programId: 1 }).lean();
+  if (!intake) return null;
+  const program = await Program.findById(intake.programId, { departmentId: 1 }).lean();
+  return (await canAtRun(viewer, permission, { departmentId: program?.departmentId })) ? intake : null;
 }
 
 // The departments a scope reaches: its own and those of its schools (at most a few hundred, one bounded read).
@@ -292,7 +305,7 @@ const offeringRole = cache(async (viewer: Viewer, offeringId: string): Promise<O
 export const offeringAccess = async (viewer: Viewer, offeringId: string): Promise<OfferingAccess> =>
   (await offeringRole(viewer, offeringId)) ?? notFound();
 
-// The class's set-up and its marks (the course plan, enrolments, rubric marks, publishing results, the cover): whoever
+// The class's set-up and its marks (the course plan, enrolments, typed marks, publishing results, the cover): whoever
 // teaches it or runs it. M14: a teaching assistant is refused here.
 export const leads = (access: ContentAccess): boolean => access === 'teach' || access === 'manage';
 

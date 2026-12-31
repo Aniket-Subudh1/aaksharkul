@@ -5,6 +5,8 @@ import { isDeepStrictEqual } from 'node:util';
 import mongoose, { Types } from 'mongoose';
 import { action } from '@/lib/action';
 import { writeAudit, writeAudits } from '@/lib/audit';
+import { canAtRun, intakeInScope } from '@/lib/auth/access';
+import type { Viewer } from '@/lib/auth/session';
 import { STALE_RUN_MS } from '@/lib/data/exams';
 import { lockOffering as lock, NO_POLICY } from '@/lib/data/locks';
 import { notify } from '@/lib/data/notify';
@@ -14,7 +16,6 @@ import { barred, paperMaxima, type External } from '@/lib/domain/grades';
 import { markingOf } from '@/lib/domain/marking';
 import { eitherWay, holderOf } from '@/lib/domain/student-id';
 import { AppError, csvRejected } from '@/lib/errors';
-import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { EndSemMark } from '@/lib/models/end-sem-mark';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -34,16 +35,32 @@ import {
   UnpublishGradeSheets,
 } from '@/lib/schemas/exams';
 
-// M08: an admin's batch page, /admin/exams/<intakeId> (decision 1, mock-ups E1 B–E4).
+// M08: the exam section's batch page, /admin/exams/<intakeId> (decision 1, mock-ups E1 B–E4). M24: for whoever keeps the
+// marks of that part of the university; a batch or a class of another part is not there for them.
 
-async function intakeTerm(termId: string, intakeId: string) {
+async function intakeTerm(viewer: Viewer, termId: string, intakeId: string) {
   await db();
   const [term, intake] = await Promise.all([
     Term.findById(termId, { code: 1, name: 1 }).lean(),
-    Intake.findById(intakeId, { name: 1 }).lean(),
+    intakeInScope(viewer, 'evaluation.manage', intakeId),
   ]);
   if (!term || !intake) throw new AppError('NOT_FOUND', 'That batch or term no longer exists.');
   return { term, intake };
+}
+
+async function theirClass(viewer: Viewer, offeringId: string) {
+  await db();
+  const offering = await Offering.findById(offeringId, {
+    lockedAt: 1,
+    courseId: 1,
+    termId: 1,
+    intakeId: 1,
+    departmentId: 1,
+  }).lean();
+  if (!offering || !(await canAtRun(viewer, 'evaluation.manage', offering))) {
+    throw new AppError('NOT_FOUND', 'Course not found.');
+  }
+  return offering;
 }
 
 // A run of `kind` for the batch and term that is still going (one that has not moved for 2 hours has stopped).
@@ -69,6 +86,7 @@ const stale = (why: string) => ({ status: 'incomplete', rows: [], credits: 0, sg
 export const lockOffering = action(
   { input: LockOffering, can: 'evaluation.manage' },
   async ({ offeringId, overrideReason }, viewer) => {
+    await theirClass(viewer, offeringId);
     const result = await lock(offeringId, viewer.id, new Date(), overrideReason);
     if (result.outcome === 'already') throw new AppError('CONFLICT', 'This course is already locked.');
     if (result.outcome === 'no policy') throw new AppError('CONFLICT', NO_POLICY);
@@ -86,7 +104,7 @@ export const lockOffering = action(
 export const lockCompleteCourses = action(
   { input: IntakeTerm, can: 'evaluation.manage' },
   async ({ termId, intakeId }, viewer) => {
-    await intakeTerm(termId, intakeId);
+    await intakeTerm(viewer, termId, intakeId);
     if (await running('marks_lock', termId, intakeId)) {
       throw new AppError('CONFLICT', 'This batch’s courses are being locked. Wait for that to finish.');
     }
@@ -119,9 +137,7 @@ export const lockCompleteCourses = action(
 export const unlockOffering = action(
   { input: UnlockOffering, can: 'evaluation.manage' },
   async ({ offeringId, reason }, viewer) => {
-    await db();
-    const offering = await Offering.findById(offeringId, { lockedAt: 1, courseId: 1, termId: 1, intakeId: 1 }).lean();
-    if (!offering) throw new AppError('NOT_FOUND', 'Course not found.');
+    const offering = await theirClass(viewer, offeringId);
     if (!offering.lockedAt) throw new AppError('CONFLICT', 'This course is not locked.');
     await assertSheetsAtRest(String(offering.termId), String(offering.intakeId));
     const code = (await Course.findById(offering.courseId, { code: 1 }).lean())?.code ?? 'A course';
@@ -170,7 +186,7 @@ export const importEndSem = action(
   { input: ImportEndSem, can: 'evaluation.manage' },
   async ({ termId, intakeId, file }, viewer) => {
     const startedAt = new Date();
-    const { term, intake } = await intakeTerm(termId, intakeId);
+    const { term, intake } = await intakeTerm(viewer, termId, intakeId);
     await assertSheetsAtRest(termId, intakeId);
     const rejected = async (failures: Failure[], rows: number | null) => {
       await SyncRun.create({
@@ -387,7 +403,7 @@ export const importEndSem = action(
 export const computeGradeSheets = action(
   { input: IntakeTerm, can: 'evaluation.manage' },
   async ({ termId, intakeId }, viewer) => {
-    await intakeTerm(termId, intakeId);
+    await intakeTerm(viewer, termId, intakeId);
     if (await running('grade_sheets', termId, intakeId)) return { started: false };
     if (!(await Offering.exists({ intakeId, termId, category: 'ugc', status: { $ne: 'draft' } }))) {
       throw new AppError('VALIDATION', 'This batch has no credit course this term.');
@@ -410,7 +426,7 @@ export const computeGradeSheets = action(
 export const publishGradeSheets = action(
   { input: IntakeTerm, can: 'evaluation.manage' },
   async ({ termId, intakeId }, viewer) => {
-    const { term } = await intakeTerm(termId, intakeId);
+    const { term } = await intakeTerm(viewer, termId, intakeId);
     await assertSheetsAtRest(termId, intakeId);
     const drafts = await GradeSheet.find({ termId, intakeId, status: 'draft' }, { studentId: 1 }).lean();
     if (drafts.length === 0) throw new AppError('CONFLICT', 'No grade sheet is ready to publish. Work them out first.');
@@ -452,7 +468,7 @@ export const publishGradeSheets = action(
 export const unpublishGradeSheets = action(
   { input: UnpublishGradeSheets, can: 'evaluation.manage' },
   async ({ termId, intakeId, reason }, viewer) => {
-    await intakeTerm(termId, intakeId);
+    await intakeTerm(viewer, termId, intakeId);
     const count = await mongoose.connection.transaction(async (session) => {
       const written = await GradeSheet.updateMany(
         { termId, intakeId, status: 'published' },

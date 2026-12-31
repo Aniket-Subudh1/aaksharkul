@@ -1,7 +1,8 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, Types, type QueryFilter } from 'mongoose';
-import { requireModule } from '@/lib/auth/modules';
+import { intakeInScope, scopeDepartments } from '@/lib/auth/access';
+import { requireMarks, requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { incompleteByOffering, type Incomplete } from '@/lib/data/locks';
 import { asPerson } from '@/lib/data/members';
@@ -25,7 +26,8 @@ import { pageSize } from '@/lib/schemas/common';
 import { COMPONENTS, type Component, type GradeSheetStatus } from '@/lib/schemas/exams';
 
 // M08 pages: the term's batches (/admin/exams), one batch's four steps (/admin/exams/<intakeId>), one student's sheet,
-// and a student's own Results. Admins only, but for the last.
+// and a student's own Results. All but the last are for whoever sees the university's marks: a Dean those of their school,
+// a Head of department those of their department.
 
 // A run that has not moved for this long has stopped (the worker restarted mid-run); a new one may start.
 export const STALE_RUN_MS = 2 * 60 * 60_000;
@@ -82,6 +84,8 @@ async function sheetCounts(termId: Types.ObjectId, intakeIds: readonly Types.Obj
 }
 
 export type ExamsTerm = {
+  // Whether the viewer keeps these marks, or only sees them.
+  canManage: boolean;
   terms: Option[];
   termId: string | null;
   totals: { intakes: number; courses: number; locked: number; ready: number; published: number };
@@ -99,20 +103,24 @@ export type ExamsTerm = {
 
 // /admin/exams: every batch with credit courses in the term, ten a page by name.
 export async function getExamsTerm(termId: string | undefined, page: number): Promise<ExamsTerm> {
-  await requireViewer('evaluation.manage');
-  await requireModule('evaluation');
+  const { viewer, permission, canManage } = await requireMarks();
   await db();
-  const { options, term } = await termChoices(termId);
-  const empty = { terms: options, termId: term ? String(term._id) : null, rows: [], total: 0 };
+  const [{ options, term }, departments] = await Promise.all([
+    termChoices(termId),
+    scopeDepartments(viewer, permission),
+  ]);
+  const empty = { canManage, terms: options, termId: term ? String(term._id) : null, rows: [], total: 0 };
   if (!term) return { ...empty, totals: { intakes: 0, courses: 0, locked: 0, ready: 0, published: 0 } };
-  const offerings = await Offering.find(creditCourses(term._id), { intakeId: 1, lockedAt: 1 }).lean();
+  // A class lies in its batch's department, so the batches are those of the classes the viewer reaches.
+  const theirs = departments ? { departmentId: { $in: departments } } : {};
+  const offerings = await Offering.find({ ...creditCourses(term._id), ...theirs }, { intakeId: 1, lockedAt: 1 }).lean();
   const intakeIds = [...new Set(offerings.map((o) => String(o.intakeId)))];
   const [intakes, ready, published] = await Promise.all([
     Intake.find({ _id: { $in: intakeIds } }, { name: 1 })
       .sort({ name: 1 })
       .lean(),
-    GradeSheet.countDocuments({ termId: term._id, status: 'draft' }),
-    GradeSheet.countDocuments({ termId: term._id, status: 'published' }),
+    GradeSheet.countDocuments({ termId: term._id, intakeId: { $in: intakeIds }, status: 'draft' }),
+    GradeSheet.countDocuments({ termId: term._id, intakeId: { $in: intakeIds }, status: 'published' }),
   ]);
   const shown = intakes.slice((page - 1) * pageSize, page * pageSize);
   const shownOfferings = offerings.filter((o) => shown.some((b) => b._id.equals(o.intakeId)));
@@ -194,6 +202,7 @@ export type SheetRow = {
 };
 
 export type ExamIntake = {
+  canManage: boolean;
   intake: { id: string; name: string; sections: string[] };
   terms: Option[];
   term: { id: string; code: string; name: string };
@@ -211,12 +220,9 @@ export async function getExamIntake(
   intakeId: string,
   filter: { termId?: string; status?: GradeSheetStatus; page: number },
 ): Promise<ExamIntake> {
-  await requireViewer('evaluation.manage');
-  await requireModule('evaluation');
-  if (!isValidObjectId(intakeId)) notFound();
-  await db();
+  const { viewer, permission, canManage } = await requireMarks();
   const [intake, { options, term }] = await Promise.all([
-    Intake.findById(intakeId, { name: 1, sections: 1 }).lean(),
+    intakeInScope(viewer, permission, intakeId),
     termChoices(filter.termId),
   ]);
   if (!intake || !term) notFound();
@@ -326,6 +332,7 @@ export async function getExamIntake(
     (['draft', 'incomplete', 'published'] as const).find((s) => counts[s] > 0) ??
     ('draft' satisfies GradeSheetStatus);
   return {
+    canManage,
     intake: { id: String(intake._id), name: intake.name, sections: intake.sections },
     terms: options,
     term: { id: String(term._id), code: term.code, name: term.name },
@@ -462,21 +469,20 @@ function viewOf(
   };
 }
 
-// An admin's look at one student's sheet in any state, laid out as the student will see it (mock-up E4 → E5).
+// One student's sheet in any state, laid out as the student will see it (mock-up E4 → E5).
 export async function getIntakeSheet(
   intakeId: string,
   studentId: string,
   termId: string | undefined,
 ): Promise<SheetView> {
-  await requireViewer('evaluation.manage');
-  await requireModule('evaluation');
+  const { viewer, permission } = await requireMarks();
   if (!isValidObjectId(intakeId) || !isValidObjectId(studentId) || !termId || !isValidObjectId(termId)) notFound();
   await db();
   const [sheet, term, student, intake] = await Promise.all([
     GradeSheet.findOne({ termId, studentId, intakeId }).lean(),
     Term.findById(termId, { code: 1, name: 1 }).lean(),
     Membership.findOne({ userId: studentId }, { name: 1, rollNo: 1 }).lean(),
-    Intake.findById(intakeId, { name: 1 }).lean(),
+    intakeInScope(viewer, permission, intakeId),
   ]);
   if (!sheet || !term || !student || !intake) notFound();
   return viewOf(sheet, term, { name: student.name, rollNo: student.rollNo ?? '—', batch: intake.name });

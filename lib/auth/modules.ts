@@ -1,9 +1,10 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
-import { getViewer, type Viewer } from '@/lib/auth/session';
+import { getViewer, requireViewer, type Viewer } from '@/lib/auth/session';
 import { moduleOn } from '@/lib/domain/modules';
 import { AppError } from '@/lib/errors';
 import type { ModuleKey } from '@/lib/schemas/modules';
+import type { Permission } from '@/lib/schemas/permissions';
 
 // M20 (SMP-01): the gates of a module. They read the viewer, which carries the workspace's modules and is read once a
 // request; they never query. A page, a data function or an action of a module that is off behaves as if what it names
@@ -35,4 +36,15 @@ export async function requireModule(key: ModuleKey): Promise<void> {
 export async function requireAnyModule(keys: readonly ModuleKey[]): Promise<void> {
   for (const key of keys) if (await hasModule(key)) return;
   notFound();
+}
+
+// M24: the exam section and the marking policies, which `evaluation.view` sees and `evaluation.manage` changes. The
+// permission is the one the viewer has, for asking how far theirs reaches.
+export async function requireMarks(): Promise<{ viewer: Viewer; permission: Permission; canManage: boolean }> {
+  const { permissions } = await requireViewer('member');
+  const canManage = permissions.has('evaluation.manage');
+  const permission = canManage ? 'evaluation.manage' : 'evaluation.view';
+  const viewer = await requireViewer(permission);
+  await requireModule('evaluation');
+  return { viewer, permission, canManage };
 }

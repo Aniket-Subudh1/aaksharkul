@@ -523,7 +523,7 @@ Two checks, always both: the permission (`action({ can })`, `requireViewer(can)`
 | Lessons, assessments | Published lessons; assessments not in draft | All of the class | All (the dean reads; the head of department changes) | All |
 | Submissions, attendance, internal marks, progress | Own | The class's | The class's (the dean reads; the head of department changes) | All |
 | Engagement | Never shown | The class's | The class's | All |
-| End-semester marks, grade sheets | Own, once published | — | — | All |
+| End-semester marks, grade sheets | Own, once published | — | Their scope's batches, read only (`evaluation.view`); with `evaluation.manage`, also changed | All |
 | Standalone tests | Those a link let them into; own attempts | Their own (manage) | — | Their own (manage) |
 | Proctoring records | Own warning count and messages, never own snapshots | Tests they manage | Read | All |
 | Meetings | Its hosts and members only, whatever the role, admins included | | | |
