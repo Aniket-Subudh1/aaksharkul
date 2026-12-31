@@ -64,7 +64,7 @@ import { Payout } from '@/lib/models/payout';
 import { PayoutAccount } from '@/lib/models/payout-account';
 import { PlatformSetting } from '@/lib/models/platform-setting';
 import { Review } from '@/lib/models/review';
-import { moveToM24, OLD_CLASS_INDEXES } from './migrate-m24';
+import { moveToM24 } from './migrate-m24';
 
 // Creates collections and declared indexes. Drops only the indexes named below, which no model declares any more, before
 // creating the rest; never any other (no syncIndexes()).
@@ -92,7 +92,8 @@ const retired: Readonly<Record<string, readonly string[]>> = {
   // A term's classes and their search are found by the workspace first; a collection has one text index.
   // The third counted the release before's classes, which name no intake, as those of no batch.
   Offering: [
-    ...OLD_CLASS_INDEXES,
+    'courseId_1_termId_1_batchId_1_section_1_set',
+    'courseId_1_termId_1_batchId_1_section_1',
     'courseId_1_termId_1_intakeId_1_section_1_set',
     'batchId_1_termId_1',
     'termId_1_status_1',

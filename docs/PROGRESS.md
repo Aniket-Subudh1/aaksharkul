@@ -5972,3 +5972,33 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 - `npm test` → 2,140 pass. The whole integration suite, in six parts → 1,470 of 1,471 pass; the one, which still asked for the old parts, was put right and passes (`module-fields`, 4). Both runs were with T7 in the tree. This commit alone: `npm test` → 2,138 pass, the five integration files closest to it → 79 pass. Types and lint clean.
 - The same 60,000 made-up classes, worked out by the live release's own code and by this one → no internal mark, no percentage and no grade differs where a kind of course has an exam. In 87 classes an old policy gives an exam 0 marks: this release reads that as no exam.
 - No browser test was run: those that read the old names of the parts change with the screens (T9).
+
+### 2026-12-31 · M24/T7, what exists moves to a marking policy · Claude Code
+
+**Created** — `lib/domain/old-marking.ts` and its test, `lib/schemas/old-marking.ts`: the marking policy of the release before in the new shape, and that release's own arithmetic. They serve the move alone and go with Part 3.
+
+**Changed**
+
+- `scripts/migrate-m24.ts`, called by `scripts/sync-indexes.ts` in every deploy before the switch. A workspace's marking policy and grades become its first policy, "Marking rules", for every batch and without least marks, so whoever passed passes now. Each class with credits gets the copy it had, in the new shape; one that differs from today's policy is called "Earlier marking rules". Nothing the release before reads is touched.
+- **Before anything is written, every student of every such class is marked twice**, as the release before does it and as this one does, from the same tests, classes, typed marks and exam marks. One internal mark, percentage, grade or point that differs stops the deploy, and its log names the classes.
+- What Part 1's deploy moved is done, so those steps are gone from the script. With them go the names it had kept for the release before: `batchId`, `terms.status` (`lib/models/term.ts`) and the collection `batches`, unless a record names no batch but by the old name.
+- `tests/integration/migrate-m24.test.ts`, written anew: the release before's own records, a class whose grade would change, a locked class, one made in the last minutes, a workspace that keeps no marks.
+- Documents: the milestone (§5.8, §10.1, §13, §14, §16, §18), this file.
+
+**It is not what the plan of 30 Dec said.** The plan compared the new code's marks with the stored ones. A stored mark can be older than what it was made of (a teacher drops a student, a live class is taken out, a class is locked in between), and then the new code would have been blamed for a difference that is none of its doing. So both releases' arithmetic is given the same facts of today. Marks that were kept from before and would be others now are a warning in the deploy's log, by class and number of students; nobody changes them.
+
+**Not done**
+
+- A class the live release makes between the move and the switch, a minute at most, has no policy until the deploy after it, or until someone gives it one with the button that comes next. Until then its Marks tab says so, and it cannot be locked.
+- A policy saved on the live release in that minute is not taken over: it stands in the settings that nothing reads any more.
+- `offerings.evaluation` and the two old settings stay, unread, until Part 3's deploy.
+
+**Assumptions** — None.
+
+**Open questions** — None.
+
+**Verification**
+
+- `npm test` → 2,140 pass; `migrate-m24` → 4 pass.
+- **Rehearsed on a whole database** that the live release's own code had filled: 60 classes of 40 students with four policies, some copies missing or unreadable, locks and exam marks, 2,181 internal marks, 600 grade sheets. The move took 2 s and touched only what it says above; a second run changed nothing. This release then worked everything out again: no difference in 2,181 marks and 1,291 graded courses, and 9 sheets name what is missing more clearly. The live release's code, put back on the moved database, found its 2,181 marks and 600 sheets as they were.
+- The same on 60,000 made-up classes, by code alone. 87 have a policy whose exam counts 0 marks, which the old release waits for and this one does not: if the live database had marks for such an exam, the deploy would stop there and say so.

@@ -10,9 +10,6 @@ const termSchema = new Schema(
     academicYear: { type: String, required: true, trim: true, maxlength: 9 },
     startsOn: { type: Date, required: true },
     endsOn: { type: Date, required: true },
-    // M24: read by nothing, as a term's state follows from its days (`termStatus`). Kept until the next part, for the
-    // release before, whose pages cannot do without it.
-    status: { type: String, default: 'upcoming' },
   },
   { timestamps: true },
 );

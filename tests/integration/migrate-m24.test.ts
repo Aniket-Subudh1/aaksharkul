@@ -1,258 +1,377 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import mongoose from 'mongoose';
+import mongoose, { type Types } from 'mongoose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { rulesFrom } from '@/lib/domain/old-marking';
+import { OldGrades, OldPolicy } from '@/lib/schemas/old-marking';
 import { newId } from '../factories';
 
 // M24 (§13): `scripts/sync-indexes.ts` as every deploy runs it, on a database the release before wrote. It is one of its
-// own, as the models of these tests build today's indexes in theirs, and is written and read through the driver.
+// own, and is written and read through the driver, as the models of these tests have today's shape.
 
 const run = promisify(execFile);
 const before = () => mongoose.connection.getClient().db(`${mongoose.connection.name}_before`);
-const deployStep = () => {
+const deployStep = async () => {
   const url = new URL(process.env.MONGODB_URI ?? '');
   url.pathname = `/${before().databaseName}`;
-  const args = ['--conditions=react-server', 'scripts/sync-indexes.ts'];
   // As on a server: only a test's connection builds the models' indexes by itself.
-  return run('node_modules/.bin/tsx', args, {
-    env: { ...process.env, NODE_ENV: 'development', MONGODB_URI: url.toString() },
+  const env = { ...process.env, NODE_ENV: 'development', LOG_LEVEL: 'warn', MONGODB_URI: url.toString() } as const;
+  const { stderr } = await run('node_modules/.bin/tsx', ['--conditions=react-server', 'scripts/sync-indexes.ts'], {
+    env,
   });
+  // What a deploy's log keeps.
+  return stderr.split('\n').flatMap((line) => (line.startsWith('{') ? [JSON.parse(line)] : []));
 };
-
 const collection = (name: string) => before().collection(name);
-const names = async (name: string) => (await collection(name).indexes()).map((index) => index.name);
-const oldClassIndex = () =>
-  collection('offerings').createIndex(
-    { courseId: 1, termId: 1, batchId: 1, section: 1 },
-    {
-      unique: true,
-      partialFilterExpression: { termId: { $gt: new mongoose.Types.ObjectId('0'.repeat(24)) } },
-      name: 'courseId_1_termId_1_batchId_1_section_1_set',
-    },
-  );
-const [here, there] = [newId(), newId()];
-const [batch, other, theirs] = [newId(), newId(), newId()];
-const [cse, course, term, student, evening] = [newId(), newId(), newId(), newId(), newId()];
-const [classA, classB, run1] = [newId(), newId(), newId()];
-const [untouched, institute, owner, registrar] = [newId(), newId(), newId(), newId()];
-const [byFile, elsewhere, early] = [newId(), newId(), newId()];
-const [chosen, classE] = [newId(), newId()];
-const [guest, gone] = [newId(), newId()];
+const one = (name: string, _id: Types.ObjectId) => collection(name).findOne({ _id });
+
+const at = new Date('2026-12-30T10:00:00Z');
+const kept = { createdAt: at, updatedAt: at };
+const [college, quiet, fresh, graded] = [newId(), newId(), newId(), newId()];
+const [owner, registrar, teacher] = [newId(), newId(), newId()];
+const [asha, ravi, sana] = [newId(), newId(), newId()];
+const [batch, term, lost] = [newId(), newId(), newId()];
+const [theory, lab, project, skill, locked, silent] = [newId(), newId(), newId(), newId(), newId(), newId()];
+
+// What the college marks by now, what it marked by when the laboratory’s class was made, and its own grades.
+const NOW = { theoryMidTerm1: 10, theoryEndSem: 65, attendanceMinPct: 80 };
+const FIRST = { attendanceMinPct: 75 };
+const GRADES = {
+  scale: [
+    { grade: 'P', minPct: 40, points: 6 },
+    { grade: 'F', minPct: 0, points: 0 },
+  ],
+  showSgpa: false,
+};
+const rulesOf = (policy: object, grades: object = {}) => rulesFrom(OldPolicy.parse(policy), OldGrades.parse(grades));
+
+const PRACTICE = {
+  practiceConcept: 4,
+  practicePlanning: 8,
+  practiceResult: 7.5,
+  practiceRecord: 9,
+  practiceConduct: 4,
+};
+const REVIEW = { projectRelevance: 4, projectLiterature: 4, projectMethodology: 8, projectAnalysis: 8 };
+const c = (theory: number, practice: number, project: number) => ({ theory, practice, project });
 
 beforeAll(async () => {
-  const at = new Date();
-  const kept = { createdAt: at, updatedAt: at };
-  await collection('batches').insertMany([
-    { _id: batch, workspaceId: here, programId: cse, name: '2025', startYear: 2025, sections: ['A'], ...kept },
-    { _id: other, workspaceId: here, programId: newId(), name: '2025–29', startYear: 2025, sections: ['A'], ...kept },
-    { _id: theirs, workspaceId: there, programId: newId(), name: '2024–28', startYear: 2024, sections: [], ...kept },
-  ]);
-  // Students choose from one of its two baskets.
-  const baskets = [
-    { name: 'Basket I', scope: 'core' },
-    { name: 'Electives', scope: 'choice' },
-  ];
-  await collection('programs').insertOne({
-    ...{ _id: cse, workspaceId: here, code: 'BTCSE', durationSemesters: 8, baskets, ...kept },
-  });
-  const listed = { workspaceId: here, programId: cse, semester: null, ...kept };
-  await collection('curriculumentries').insertMany([
-    { ...listed, courseId: course, courseCode: 'CSE1', basket: 'Basket I' },
-    { ...listed, courseId: chosen, courseCode: 'CSE2', basket: 'Electives' },
-  ]);
-  // Two programmes' section A of one course in one term: only the batch tells them apart. And an institute's run.
-  await collection('offerings').insertMany([
-    { _id: classA, workspaceId: here, courseId: course, termId: term, batchId: batch, section: 'A', title: 'DS · A' },
-    { _id: classB, workspaceId: here, courseId: course, termId: term, batchId: other, section: 'A', title: 'DS · A' },
-    { _id: classE, workspaceId: here, courseId: chosen, termId: term, batchId: batch, section: 'A', title: 'AI · A' },
-    { _id: run1, workspaceId: there, courseId: newId(), termId: null, batchId: null, section: null, title: 'JEE' },
-  ]);
-  await collection('memberships').insertMany([
-    { _id: newId(), workspaceId: here, userId: student, name: 'Asha', batchId: batch, section: 'A' },
-    { _id: newId(), workspaceId: here, userId: evening, name: 'Ravi' },
-    { _id: newId(), workspaceId: here, userId: byFile, name: 'Sana', batchId: batch, section: 'A' },
-    { _id: newId(), workspaceId: here, userId: elsewhere, name: 'Tara', batchId: batch, section: 'B' },
-    { _id: newId(), workspaceId: here, userId: early, name: 'Uma', batchId: batch, section: 'A', rollNo: 'zo6/1' },
-    { _id: newId(), workspaceId: here, userId: guest, name: 'Zoya', rollNo: 'zo6/2', employeeId: 'e7' },
-    { _id: newId(), workspaceId: here, userId: newId(), name: 'Zubin', rollNo: 'ZO6/2' },
-  ]);
-  // Asha came in with the batch; what someone did by hand is told by its source, or by where the student belongs.
-  await collection('enrollments').insertMany([
-    { workspaceId: here, offeringId: classA, studentId: student, status: 'active', source: 'copy', ...kept },
-    { workspaceId: here, offeringId: classA, studentId: evening, status: 'active', source: 'copy', ...kept },
-    { workspaceId: here, offeringId: classA, studentId: byFile, status: 'active', source: 'csv', ...kept },
-    { workspaceId: here, offeringId: classA, studentId: elsewhere, status: 'active', source: 'copy', ...kept },
-    { workspaceId: here, offeringId: classA, studentId: early, status: 'active', ...kept },
-    { workspaceId: here, offeringId: classA, studentId: guest, status: 'dropped', ...kept },
-    { workspaceId: here, offeringId: classA, studentId: gone, status: 'dropped', ...kept },
-    { workspaceId: here, offeringId: classE, studentId: student, status: 'active', source: 'copy', ...kept },
-    { workspaceId: there, offeringId: run1, studentId: student, status: 'active', source: 'copy', ...kept },
-  ]);
-  await collection('gradeSheets').insertOne({ workspaceId: here, termId: term, studentId: student, batchId: batch });
-  await collection('attainments').insertOne({ workspaceId: here, offeringId: classA, batchId: batch });
-  await collection('syncruns').insertOne({ workspaceId: here, kind: 'grade_sheets', batchId: batch, termId: term });
-  // `here` and `untouched` are universities, the first with a marking policy someone has changed; the other sells courses.
+  const place = { workspaceId: college, intakeId: batch, termId: term, status: 'active', section: 'A', ...kept };
   await collection('workspaces').insertMany([
-    { _id: here, name: 'North College', slug: 'north', modules: ['structure', 'live'], ownerId: owner, ...kept },
-    { _id: untouched, name: 'South College', slug: 'south', modules: ['structure', 'live'], ownerId: owner, ...kept },
-    { _id: institute, name: 'Rank Academy', slug: 'rank', modules: ['store', 'batches'], ownerId: owner, ...kept },
+    {
+      _id: college,
+      name: 'North College',
+      slug: 'north',
+      modules: ['structure', 'evaluation'],
+      ownerId: owner,
+      ...kept,
+    },
+    // These keep no marks here: one has a class with credits all the same.
+    { _id: quiet, name: 'South College', slug: 'south', modules: ['structure'], ownerId: owner, ...kept },
+    { _id: fresh, name: 'New College', slug: 'new', modules: ['structure', 'evaluation'], ownerId: owner, ...kept },
+    // No class yet, and grades of its own.
+    { _id: graded, name: 'East College', slug: 'east', modules: ['structure', 'evaluation'], ownerId: owner, ...kept },
   ]);
   await collection('settings').insertMany([
-    { workspaceId: here, key: 'evaluation', value: { attendanceMinPct: 80 }, updatedBy: registrar, ...kept },
-    { workspaceId: institute, key: 'lessons', value: { completePct: 80 }, updatedBy: owner, ...kept },
+    { workspaceId: college, key: 'evaluation', value: NOW, updatedBy: registrar, ...kept },
+    { workspaceId: college, key: 'grading', value: GRADES, updatedBy: owner, ...kept },
+    { workspaceId: college, key: 'attendanceRule', value: { minPct: 80 }, updatedBy: registrar, ...kept },
+    { workspaceId: graded, key: 'grading', value: GRADES, updatedBy: registrar, ...kept },
   ]);
-  await oldClassIndex();
-  await collection('memberships').createIndex({ workspaceId: 1, batchId: 1, section: 1 });
-  // A dev server built this one before its second condition.
-  await collection('offerings').createIndex(
-    { courseId: 1, termId: 1, intakeId: 1, section: 1 },
+  await collection('offerings').insertMany([
     {
-      unique: true,
-      partialFilterExpression: { intakeId: { $gt: new mongoose.Types.ObjectId('0'.repeat(24)) } },
-      name: 'courseId_1_termId_1_intakeId_1_section_1_set',
+      _id: theory,
+      ...place,
+      courseId: newId(),
+      title: 'Algebra',
+      category: 'ugc',
+      credits: c(3, 0, 0),
+      evaluation: NOW,
+      batchId: batch,
     },
+    {
+      _id: lab,
+      ...place,
+      courseId: newId(),
+      title: 'Circuits',
+      category: 'ugc',
+      credits: c(2, 1, 0),
+      evaluation: FIRST,
+      batchId: batch,
+    },
+    // Its copy cannot be read, so the release before reads the setting.
+    {
+      _id: project,
+      ...place,
+      courseId: newId(),
+      title: 'Project',
+      category: 'ugc',
+      credits: c(0, 0, 2),
+      evaluation: { theoryEndSem: 90 },
+    },
+    {
+      _id: skill,
+      ...place,
+      courseId: newId(),
+      title: 'Yoga',
+      category: 'skill',
+      credits: c(0, 0, 0),
+      evaluation: null,
+    },
+    {
+      _id: locked,
+      ...place,
+      courseId: newId(),
+      title: 'Optics',
+      category: 'ugc',
+      credits: c(3, 0, 0),
+      evaluation: NOW,
+      lockedAt: at,
+    },
+    {
+      _id: silent,
+      ...place,
+      courseId: newId(),
+      workspaceId: quiet,
+      title: 'Drawing',
+      category: 'ugc',
+      credits: c(3, 0, 0),
+    },
+  ]);
+  const seat = { workspaceId: college, status: 'active', source: 'section', ...kept };
+  await collection('enrollments').insertMany(
+    [theory, lab, project, locked].flatMap((offeringId) =>
+      [asha, ravi].map((studentId) => ({ ...seat, offeringId, studentId })),
+    ),
   );
-  // A deploy began to move them and stopped. The release before served on, and there the batch got its section and Asha her
-  // batch.
-  await collection('intakes').insertOne({
-    ...{ _id: batch, workspaceId: here, programId: cse, name: 'BTCSE 2025–29', startYear: 2025, sections: [], ...kept },
+  // Asha: 34 of 50 and 16 of 20 in the mid-terms, 8 of 10 in the assignment, 17 of 20 classes. Ravi handed in nothing.
+  for (const offeringId of [theory, lab, locked]) {
+    const common = { workspaceId: college, offeringId, ...kept };
+    const tests = [
+      { countsToward: 'midTerm1', maxMarks: 50, total: 34 },
+      { countsToward: 'midTerm2', maxMarks: 20, total: 16 },
+      { countsToward: 'assignment', maxMarks: 10, total: 8 },
+    ];
+    for (const [i, { total, ...test }] of tests.entries()) {
+      const assessmentId = newId();
+      await collection('assessments').insertOne({
+        ...{ _id: assessmentId, ...common, ...test, closesAt: new Date(at.getTime() + i) },
+        ...{ status: 'results_published', attemptPolicy: 'best' },
+      });
+      await collection('submissions').insertOne({
+        ...{ ...common, assessmentId, studentId: asha, attemptNo: 1, status: 'graded', total },
+      });
+    }
+    await collection('attendances').insertMany(
+      Array.from({ length: 20 }, (_, i) => ({
+        ...common,
+        sessionId: newId(),
+        studentId: asha,
+        status: i < 17 ? 'present' : 'absent',
+      })),
+    );
+  }
+  const by = { updatedBy: teacher, ...kept };
+  await collection('rubricMarks').insertMany([
+    {
+      workspaceId: college,
+      offeringId: lab,
+      studentId: asha,
+      component: 'practice',
+      criteria: { ...PRACTICE, practiceViva: 8 },
+      ...by,
+    },
+    { workspaceId: college, offeringId: lab, studentId: ravi, component: 'practice', criteria: PRACTICE, ...by },
+  ]);
+  const review = (n: number, last: number) => ({
+    ...{
+      workspaceId: college,
+      offeringId: project,
+      projectId: newId(),
+      title: `Review ${n}`,
+      heldOn: at,
+      createdBy: teacher,
+    },
+    marks: [{ studentId: asha, criteria: { ...REVIEW, projectInterpretation: 7, projectReport: last } }],
+    ...by,
   });
-  await collection('memberships').updateOne({ userId: student }, { $set: { intakeId: other } });
-  await deployStep();
+  await collection('projectReviews').insertMany([review(1, 8), review(2, 9)]);
+  // As the release before worked them out, but for a class locked before Asha’s attendance was put right.
+  const row = (offeringId: Types.ObjectId, studentId: Types.ObjectId, marks: object) => ({
+    ...{ workspaceId: college, offeringId, studentId, trend: 'insufficient', points: [], computedAt: at, ...marks },
+  });
+  const parts = (first: number, attendance: number) => [
+    { key: 'midTerm1', marks: first * 0.68, max: first, count: 1 },
+    { key: 'midTerm2', marks: 12, max: 15, count: 1 },
+    { key: 'assignment', marks: 4, max: 5, count: 1 },
+    { key: 'attendance', marks: attendance, max: 5, count: 20 },
+  ];
+  const algebra = {
+    parts: parts(10, 4),
+    attendancePct: 85,
+    components: { theory: 26.8 },
+    complete: true,
+    internalPct: 76.57,
+  };
+  await collection('internalMarks').insertMany([
+    row(theory, asha, algebra),
+    row(locked, asha, {
+      ...algebra,
+      parts: parts(10, 3),
+      attendancePct: 80,
+      components: { theory: 25.8 },
+      internalPct: 73.71,
+    }),
+    row(lab, asha, {
+      ...{ parts: parts(15, 4), attendancePct: 85, components: { theory: 30.200000000000003, practice: 40.5 } },
+      ...{ complete: true, internalPct: 78.56 },
+    }),
+    row(project, asha, {
+      parts: [],
+      attendancePct: null,
+      components: { project: 39.5 },
+      complete: true,
+      internalPct: 79,
+    }),
+  ]);
+  const exam = (offeringId: Types.ObjectId, externals: object[]) => ({
+    ...{
+      workspaceId: college,
+      offeringId,
+      studentId: asha,
+      source: 'csv',
+      syncRunId: newId(),
+      importedAt: at,
+      externals,
+    },
+  });
+  await collection('endSemMarks').insertMany([
+    exam(theory, [{ component: 'theory', marks: 10, max: 65, absent: false }]),
+    exam(lab, [
+      { component: 'theory', marks: 40, max: 60, absent: false },
+      { component: 'practice', marks: null, max: 50, absent: true },
+    ]),
+  ]);
+  // The names of the release before the last.
+  await collection('batches').insertOne({ _id: batch, workspaceId: college, name: '2025', ...kept });
+  await collection('intakes').insertOne({
+    _id: batch,
+    workspaceId: college,
+    name: 'BTCSE 2025–29',
+    startYear: 2025,
+    ...kept,
+  });
+  await collection('terms').insertOne({
+    _id: term,
+    workspaceId: college,
+    code: '2026-ODD',
+    status: 'current',
+    ...kept,
+  });
+  await collection('memberships').insertMany([
+    { _id: newId(), workspaceId: college, userId: asha, name: 'Asha', batchId: batch, intakeId: batch, section: 'A' },
+    // Taken out of her batch on the release before.
+    { _id: newId(), workspaceId: college, userId: sana, name: 'Sana', batchId: batch, intakeId: null },
+  ]);
 });
 afterAll(() => before().dropDatabase());
 
-describe('the yearly batches of the release before', () => {
-  it('are intakes with the same ids, in every workspace, called by their programme; the old ones stay', async () => {
-    const [moved, old] = await Promise.all(
-      ['intakes', 'batches'].map((name) => collection(name).find().sort({ _id: 1 }).toArray()),
-    );
-    expect(moved).toHaveLength(3);
-    expect(old.find((b) => batch.equals(b._id))?.name).toBe('2025');
-    expect(moved).toEqual(old.map((b) => (batch.equals(b._id) ? { ...b, name: 'BTCSE 2025–29' } : b)));
-  });
+const MARKS = ['internalMarks', 'rubricMarks', 'projectReviews', 'endSemMarks', 'submissions', 'attendances'];
+const everyMark = () => Promise.all(MARKS.map((name) => collection(name).find().sort({ _id: 1 }).toArray()));
+const moved = async () => ({
+  policies: await collection('markingPolicies').countDocuments(),
+  classes: await collection('offerings').countDocuments({ policy: { $exists: true } }),
+});
 
-  it('are named by what named them, beside the old name', async () => {
-    const offerings = await collection('offerings').find().sort({ title: 1, _id: 1 }).toArray();
-    expect(offerings.map((o) => [o._id, o.intakeId, o.batchId])).toEqual([
-      [classE, batch, batch],
-      [classA, batch, batch],
-      [classB, other, other],
-      [run1, null, null],
-    ]);
-    const [asha, ravi] = await collection('memberships').find().sort({ name: 1 }).toArray();
-    expect([asha.intakeId, asha.batchId]).toEqual([batch, batch]);
-    expect(ravi).not.toHaveProperty('intakeId');
-    for (const name of ['gradeSheets', 'attainments', 'syncruns']) {
-      expect((await collection(name).findOne())?.intakeId).toEqual(batch);
-    }
-  });
-
-  it('mark who came into a class with their batch and section, so that a change of section takes them along', async () => {
-    const rows = await collection('enrollments').find({ offeringId: classA }).toArray();
-    const sourceOf = (who: typeof student) => rows.find((row) => who.equals(row.studentId))?.source;
-    // The oldest enrolments do not say how they came. A teacher took the guest out, who is still here and stays out; the
-    // last has left the university, and may come back in with their section.
-    expect([student, early, evening, byFile, elsewhere, guest, gone].map(sourceOf)).toEqual([
-      ...['section', 'section', 'copy', 'csv', 'copy', 'single', undefined],
-    ]);
-    expect((await collection('enrollments').findOne({ offeringId: run1 }))?.source).toBe('copy');
-  });
-
-  it('mark a class of a course students choose, and leave who is in it there when their section changes', async () => {
-    const one = async (_id: typeof classE) => (await collection('offerings').findOne({ _id }))?.elective;
-    expect([await one(classE), await one(classA), await one(classB)]).toEqual([true, false, false]);
-    expect((await collection('enrollments').findOne({ offeringId: classE }))?.source).toBe('copy');
-  });
-
-  it('leaves numbers in capitals, as every list reads them, but one that somebody else has so', async () => {
-    const people = await collection('memberships').find({ name: /^[UZ]/ }).sort({ name: 1 }).toArray();
-    expect(people.map(({ rollNo, employeeId }) => [rollNo, employeeId])).toEqual([
-      ['ZO6/1', undefined],
-      ['zo6/2', 'E7'],
-      ['ZO6/2', undefined],
-    ]);
-  });
-
-  it('leaves each university the least attendance it had: its own, or the 75 % nobody had changed', async () => {
-    const rules = await collection('settings').find({ key: 'attendanceRule' }).toArray();
-    expect(rules).toHaveLength(2);
-    expect(rules.find((rule) => here.equals(rule.workspaceId))).toMatchObject({
-      value: { minPct: 80 },
-      updatedBy: registrar,
+describe('the marking of the release before', () => {
+  it('stops the deploy, with nothing written, where one grade would be another', async () => {
+    // Brought in out of another maximum than the class’s: that release takes the 40 as they are.
+    const off = { offeringId: lab, 'externals.component': 'theory' };
+    await collection('endSemMarks').updateOne(off, { $set: { 'externals.$.max': 65 } });
+    await expect(deployStep()).rejects.toMatchObject({
+      code: 1,
+      stderr: expect.stringContaining(`Marks would change in 1 classes: Circuits (${String(lab)})`),
     });
-    expect(rules.find((rule) => untouched.equals(rule.workspaceId))).toMatchObject({
-      value: { minPct: 75 },
-      updatedBy: owner,
+    expect(await moved()).toEqual({ policies: 0, classes: 0 });
+    await collection('endSemMarks').updateOne(off, { $set: { 'externals.$.max': 60 } });
+  });
+
+  it('becomes a policy for all, and each class keeps the copy it had, with every mark as it was', async () => {
+    const marks = await everyMark();
+    // Asha has 26.8 in Optics now: the class was locked at 25.8, and stays so.
+    expect(await deployStep()).toMatchObject([
+      { level: 'warn', msg: 'marks kept from before are not what they would be now', class: 'Optics', students: 1 },
+    ]);
+    expect(await everyMark()).toEqual(marks);
+    const policies = await collection('markingPolicies').find().sort({ workspaceId: 1 }).toArray();
+    expect(policies).toMatchObject([
+      {
+        ...{ workspaceId: college, name: 'Marking rules', version: 1, fromYear: null, programIds: [], courseIds: [] },
+        ...{ rules: rulesOf(NOW, GRADES), updatedBy: registrar },
+      },
+      { workspaceId: graded, name: 'Marking rules', rules: rulesOf({}, GRADES), updatedBy: registrar },
+    ]);
+    const policyOf = async (_id: Types.ObjectId) => (await one('offerings', _id))?.policy;
+    const today = { policyId: policies[0]._id, name: 'Marking rules', version: 1, rules: rulesOf(NOW, GRADES) };
+    for (const _id of [theory, project, locked]) expect(await policyOf(_id)).toEqual(today);
+    expect(await policyOf(lab)).toEqual({
+      ...{ policyId: null, name: 'Earlier marking rules', version: 0 },
+      rules: rulesOf(FIRST, GRADES),
+    });
+    // One without credits, and one of a university that keeps no marks here.
+    expect([await policyOf(skill), await policyOf(silent)]).toEqual([null, null]);
+    // What the release before reads is where it was.
+    expect((await one('offerings', theory))?.evaluation).toEqual(NOW);
+    expect(await collection('settings').findOne({ workspaceId: college, key: 'evaluation' })).toMatchObject({
+      value: NOW,
     });
   });
 
-  it('leaves no index that would see a new class as one of no batch', async () => {
-    const offerings = await names('offerings');
-    expect(offerings).toContain('courseId_1_termId_1_intakeId_1_section_1_both_set');
-    expect(offerings).not.toContain('courseId_1_termId_1_intakeId_1_section_1_set');
-    expect([...offerings, ...(await names('memberships'))].filter((name) => /batchId/.test(name ?? ''))).toEqual([]);
-    const next = { workspaceId: here, courseId: course, termId: term, section: 'B', title: 'DS · B' };
+  it('moves the class that release makes last with the next deploy, and nothing that was changed since', async () => {
+    const [late, unruled] = [newId(), newId()];
+    const place = {
+      workspaceId: college,
+      intakeId: batch,
+      termId: term,
+      status: 'draft',
+      category: 'ugc',
+      credits: c(3, 0, 0),
+    };
     await collection('offerings').insertMany([
-      { ...next, intakeId: batch },
-      { ...next, intakeId: other },
+      { _id: late, ...place, courseId: newId(), section: 'B', title: 'Algebra B', evaluation: NOW },
+      // Made on this release while no policy counted for its batch.
+      { _id: unruled, ...place, courseId: newId(), section: 'C', title: 'Algebra C', policy: null },
     ]);
-    await expect(collection('offerings').insertOne({ ...next, intakeId: other })).rejects.toThrow('E11000');
-  });
-
-  it('that the release before still adds, or after it came back, move with the next deploy; none undoes a later change', async () => {
-    const [late, again, newcomer, waiting] = [newId(), newId(), newId(), newId()];
-    const added2026 = { workspaceId: here, programId: cse, name: '2026', startYear: 2026, sections: ['A'] };
-    const added2027 = { ...added2026, name: '2027', startYear: 2027 };
-    // The second was missed after the switch, and added once more on this release.
-    await collection('intakes').insertOne({ ...added2027, name: 'BTCSE 2027–31' });
-    await collection('batches').insertMany([
-      { _id: again, ...added2027 },
-      { _id: late, ...added2026 },
-    ]);
-    await collection('memberships').insertMany([
-      { workspaceId: here, userId: newcomer, name: 'Vani', batchId: late, section: 'C' },
-      { workspaceId: here, userId: waiting, name: 'Yash', batchId: again, section: 'A' },
-    ]);
-    // Its classes name their batch the old way alone, and are of two batches all the same. The first of them was made on
-    // this release too. Of the last, a course students choose, nothing says so.
-    const theirs = { workspaceId: here, courseId: course, termId: term, section: 'C', title: 'DS · C' };
-    await collection('offerings').deleteMany({ section: 'B' });
-    await collection('offerings').insertOne({ ...theirs, intakeId: batch, elective: false });
-    const { insertedIds: made } = await collection('offerings').insertMany([
-      { ...theirs, batchId: batch },
-      { ...theirs, batchId: late },
-      { ...theirs, batchId: other },
-      { ...theirs, courseId: chosen, batchId: batch },
-    ]);
-    const seat = { workspaceId: here, status: 'active', source: 'copy' };
-    await collection('enrollments').insertMany([
-      { ...seat, offeringId: made[1], studentId: newcomer },
-      { ...seat, offeringId: made[3], studentId: newcomer },
-    ]);
-    // It was deployed once more, and built its own index again.
-    await oldClassIndex();
-    // On this release someone took Asha out of her batch and gave it a second section.
-    await collection('memberships').updateOne({ userId: student }, { $set: { intakeId: null } });
-    await collection('intakes').updateOne({ _id: batch }, { $set: { sections: ['A', 'B'] } });
-    await collection('settings').deleteOne({ workspaceId: untouched, key: 'attendanceRule' });
-    await deployStep();
-    expect(await collection('intakes').findOne({ _id: late })).toMatchObject({
-      name: 'BTCSE 2026–30',
-      sections: ['A'],
+    const changed = { ...rulesOf(NOW, GRADES), rounding: 'nearest' };
+    await collection('markingPolicies').updateOne({ workspaceId: college }, { $set: { rules: changed, version: 2 } });
+    await collection('markingPolicies').deleteOne({ workspaceId: graded });
+    expect(await deployStep()).toEqual([]);
+    expect((await one('offerings', late))?.policy).toMatchObject({
+      policyId: null,
+      version: 0,
+      rules: rulesOf(NOW, GRADES),
     });
-    expect((await collection('memberships').findOne({ userId: newcomer }))?.intakeId).toEqual(late);
-    expect(await collection('intakes').findOne({ _id: again })).toBeNull();
-    expect(await collection('memberships').findOne({ userId: waiting })).not.toHaveProperty('intakeId');
-    const madeThere = { _id: { $in: Object.values(made) } };
-    const classes = await collection('offerings').find(madeThere).sort({ _id: 1 }).toArray();
-    expect(classes.map((one) => one.intakeId)).toEqual([undefined, late, other, batch]);
-    expect(classes.map((one) => one.elective)).toEqual([undefined, false, false, true]);
-    const seats = await collection('enrollments').find({ studentId: newcomer }).sort({ _id: 1 }).toArray();
-    expect(seats.map((one) => one.source)).toEqual(['section', 'copy']);
-    expect((await collection('memberships').findOne({ userId: student }))?.intakeId).toBeNull();
-    expect((await collection('intakes').findOne({ _id: batch }))?.sections).toEqual(['A', 'B']);
-    // A university made after the move has no least attendance until it sets one.
-    expect(await collection('settings').countDocuments({ key: 'attendanceRule' })).toBe(1);
+    expect((await one('offerings', unruled))?.policy).toBeNull();
+    expect((await one('offerings', theory))?.policy).toMatchObject({ version: 1, rules: rulesOf(NOW, GRADES) });
+    expect(await collection('markingPolicies').find().toArray()).toMatchObject([{ rules: changed, version: 2 }]);
+  });
+});
+
+describe('the names of the release before the last', () => {
+  it('are gone, but for a record that has no other', async () => {
+    const names = async () => (await before().listCollections().toArray()).map(({ name }) => name);
+    expect(await names()).not.toContain('batches');
+    const holding = (name: string) => collection(name).countDocuments({ batchId: { $exists: true } });
+    expect([await holding('offerings'), await holding('memberships')]).toEqual([0, 0]);
+    expect(await one('terms', term)).not.toHaveProperty('status');
+    expect(await collection('memberships').findOne({ userId: sana })).toMatchObject({ intakeId: null });
+
+    await collection('batches').insertOne({ _id: lost, workspaceId: college, name: '2026' });
+    await collection('memberships').insertOne({ workspaceId: college, userId: newId(), name: 'Tara', batchId: lost });
+    expect(await deployStep()).toMatchObject([
+      { level: 'warn', msg: 'records without a batch of this release', records: 1 },
+    ]);
+    expect(await names()).toContain('batches');
+    expect(await holding('memberships')).toBe(1);
   });
 });
