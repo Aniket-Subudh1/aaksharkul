@@ -8,6 +8,7 @@ import {
   coverFor,
   getCoursePage,
   getMarketplace,
+  getSitemap,
   getWorkspaceStore,
   listCourseReviews,
   previewFor,
@@ -188,6 +189,26 @@ describe('a workspace’s own page (STO-02)', () => {
     expect(await getWorkspaceStore(other.slug, 1)).toBeNull();
     await Workspace.updateOne({ _id: other.id }, { $set: { status: 'active' } });
     expect(await getWorkspaceStore(other.slug, 1)).not.toBeNull();
+  });
+});
+
+describe('what a search engine may list of an address (SIT-05)', () => {
+  it('names every page on sale there, newest first, and nothing of a draft or of another workspace', async () => {
+    await wipe();
+    const [older, newer] = [await listing({ title: 'Older' }), await listing({ title: 'Newer' })];
+    await listing({ title: 'A draft', status: 'draft' });
+    await withWorkspace(other.id, () => listing({ title: 'Theirs' }));
+    const pages = await getSitemap(here);
+    expect(pages?.map((page) => page.slug)).toEqual([newer.slug, older.slug]);
+    expect(pages?.[0]?.changedAt).toBeInstanceOf(Date);
+  });
+
+  it('is not there at an address nobody has, or where the workspace does not sell', async () => {
+    expect(await getSitemap('nobody-here')).toBeNull();
+    await Workspace.updateOne({ _id: other.id }, { $pull: { modules: 'store' } });
+    expect(await getSitemap(other.slug)).toBeNull();
+    await Workspace.updateOne({ _id: other.id }, { $addToSet: { modules: 'store' } });
+    expect(await getSitemap(other.slug)).not.toBeNull();
   });
 });
 

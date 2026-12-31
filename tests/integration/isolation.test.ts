@@ -1332,6 +1332,9 @@ const TABLE: Record<string, Entry> = {
   'store-public.getCoursePage': {
     skip: 'public: answers what its address or its id names, whoever asks, and only what is on sale (store-public.test.ts)',
   },
+  'store-public.getSitemap': {
+    skip: 'public: answers what its address or its id names, whoever asks, and only what is on sale (store-public.test.ts)',
+  },
   'store-public.listCourseReviews': {
     skip: 'public: answers what its address or its id names, whoever asks, and only what is on sale (store-public.test.ts)',
   },

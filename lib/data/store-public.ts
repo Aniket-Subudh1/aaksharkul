@@ -176,6 +176,31 @@ export async function getWorkspaceStore(
   return workspace && { workspace, ...(await readStore(workspace.id, page)) };
 }
 
+// M25 (SIT-05): how many pages a workspace's sitemap names: the newest of what it sells.
+export const SITEMAP_PAGES = 1_000;
+export type SitemapPage = { slug: string; changedAt: Date };
+
+async function readSitemap(workspaceId: string): Promise<SitemapPage[]> {
+  'use cache';
+  cacheLife('public');
+  cacheTag(cacheTags.storeWorkspace(workspaceId));
+  await db();
+  return withWorkspace(workspaceId, async () => {
+    const listings = await Listing.find(ON_SALE, { slug: 1, updatedAt: 1 })
+      .sort({ publishedAt: -1, _id: -1 })
+      .limit(SITEMAP_PAGES)
+      .lean();
+    return listings.map(({ slug, updatedAt }) => ({ slug, changedAt: updatedAt }));
+  });
+}
+
+// What a search engine may list of a workspace's address: every page on sale, newest first, each with the day it last
+// changed. Null where no workspace sells at this address.
+export async function getSitemap(slug: string): Promise<SitemapPage[] | null> {
+  const workspace = await readWorkspace(slug);
+  return workspace && readSitemap(workspace.id);
+}
+
 export type PublicReview = { id: string; name: string; rating: number; text: string; postedAt: Date };
 export type OutlineLesson = {
   id: string;

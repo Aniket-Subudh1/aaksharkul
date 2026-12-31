@@ -6418,3 +6418,29 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 
 - `npx vitest run --project unit lib/domain/sites.test.ts` → 4 pass. Types clean, lint without an error.
 - What a browser and a link reader get is in T4's entry.
+
+### 2026-12-31 · M25/T3, robots.txt and a sitemap for each host · Claude Code
+
+**Created** — `app/robots.ts`, `app/sitemap.ts`: what a search engine may read and list, by the host it asks.
+
+**Changed**
+
+- `lib/data/store-public.ts`: `getSitemap`, a kept read under the workspace's store tag: the newest 1,000 pages on sale at an address, each with the day it last changed.
+- `tests/integration/store-public.test.ts` (two cases), `tests/integration/isolation.test.ts` (its entry).
+- `docs/02-ARCHITECTURE.md` §6.3, `docs/03-ENGINEERING.md` §3's routes, the milestone's §8.7.
+
+**Not done** — Nothing is sent to a search engine: no ping, and no console of theirs is set up. They find `robots.txt` by themselves.
+
+**Assumptions**
+
+- A sitemap is no list on a screen, so it is not paged at 100: one read over a declared index, of 1,000 at most, as December's T10 had it. A workspace with more on sale has its newest 1,000 listed.
+- A search engine may also fetch what a page is drawn with: `/_next/`, covers, the address's logo and the tab's icons. Not `/api/address/known`, which is our server's own question.
+- An address whose workspace sells nothing refuses everything: its `/` is the sign-in.
+
+**Open questions** — none.
+
+**Verification**
+
+- `npm run test:integration -- store-public` → 16 pass; `isolation.test` → 5 pass. Whole, in six parts → 1,549 pass.
+- Types clean, lint without an error. `npm run build:e2e` → `/robots.txt` and `/sitemap.xml` are answered for each request, not kept by the build.
+- What each host answers is in T4's entry.
