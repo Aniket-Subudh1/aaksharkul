@@ -38,7 +38,7 @@ const COURSE = /\bcourses?\b/i;
 type Finding = { at: string; rule: string; what: string };
 
 // One address for every page of a kind: ids and page numbers do not make a new one, another part or modal of it does.
-const PARTS = ['section', 'tab', 'step', 'new'];
+const PARTS = ['section', 'tab', 'step', 'view', 'new'];
 const kindOf = (text: string) => text.replace(/[0-9a-f]{24}/g, ':id');
 const shape = (href: string) => {
   const url = new URL(href);

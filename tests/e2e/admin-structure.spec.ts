@@ -65,9 +65,12 @@ test('admin adds a department, finds a user and opens a course classroom', async
   await page.goto('/courses');
   await findCourse(page, 'DEMO1602 · Programming in C · 2026-ODD · A');
   await page.getByRole('link', { name: 'DEMO1602 · Programming in C · 2026-ODD · A' }).click();
-  // M03b: the header names the course; its outcomes and their mapping have a tab of their own.
+  // M03b, M24: the header names the course; its outcomes and their map are a part of the Outcomes tab, after how far the
+  // class reaches them.
   await expect(page.getByRole('heading', { name: 'Programming in C', exact: true })).toBeVisible();
-  await page.getByRole('tab', { name: 'Outcomes' }).click();
+  await page.getByRole('tab', { name: 'Outcomes', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Attainment', exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Course outcomes' }).click();
   await expect(page.getByText('Explain the basic constructs of C.').first()).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'PSO3' })).toBeVisible();
   await page.getByRole('tab', { name: 'People' }).click();

@@ -45,24 +45,36 @@ test('admin gives a course its coordinator, who completes it; other faculty only
   await said(outcome, 'Outcome added.');
   await expect(page.getByText(statement)).toBeVisible();
 
-  // AC-M01b-05: the grid is read until Edit mapping; a key press sets a level and the grid saves in one go.
+  // AC-M01b-05, M24 (J4): the map is read until Edit map; a box takes 1, 2 or 3 and nothing else, the arrow keys go from
+  // box to box, and all of it is saved in one go.
   await page.goto(`${courseUrl}?tab=outcomes&new=mapping`);
-  const mapping = page.getByRole('dialog', { name: 'CO–PO–PSO mapping' });
-  await mapping.getByRole('button', { name: `${code} to PO1: no link` }).press('3');
-  await expect(mapping.getByRole('button', { name: `${code} to PO1: level 3` })).toBeVisible();
-  await expect(mapping.getByText('1 change not saved yet')).toBeVisible();
-  await mapping.getByRole('button', { name: 'Save mapping' }).click();
-  await said(mapping, 'Mapping saved.');
-  await expect(mapping).toBeHidden();
+  const map = page.getByRole('dialog', { name: 'Edit map' });
+  const box = (outcome: string) => map.getByRole('textbox', { name: new RegExp(`^${code} to ${outcome} `) });
+  await box('PO1').click();
+  await page.keyboard.press('3');
+  await expect(box('PO1')).toHaveValue('3');
+  await page.keyboard.press('7');
+  await expect(box('PO1')).toHaveValue('3');
+  await expect(map.getByText('1 change not saved yet')).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(box('PO2')).toBeFocused();
+  await page.keyboard.press('2');
+  await expect(map.getByText('2 changes not saved yet')).toBeVisible();
+  await page.keyboard.press('Backspace');
+  await expect(box('PO2')).toHaveValue('');
+  await expect(map.getByText('1 change not saved yet')).toBeVisible();
+  await map.getByRole('button', { name: 'Save map' }).click();
+  await said(map, 'Map saved.');
+  await expect(map).toBeHidden();
 
   // AC-M01b-04: another faculty member reads the course and cannot edit it.
   await signIn(page, 'faculty2@seed.example.test');
   await page.goto(`${courseUrl}?tab=outcomes`);
   await expect(page.getByText(statement)).toBeVisible();
-  // From 640 px wide the mapping's card is open; only a phone folds it.
+  // From 640 px wide the map's card is open; only a phone folds it.
   await expect(page.getByLabel(`${code} to PO1: 3`)).toBeVisible();
   await expect(page.getByRole('link', { name: 'Edit' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Edit mapping' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Edit map' })).toHaveCount(0);
   await expect(page.getByText('Kept by Pradeep Sahoo, the course coordinator.').first()).toBeVisible();
   // The readiness checklist is on the Overview tab.
   await page.goto(courseUrl);

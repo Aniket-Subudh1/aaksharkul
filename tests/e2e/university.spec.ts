@@ -4,8 +4,9 @@ import { choose } from './choose';
 import { said } from './said';
 import { typePassword } from './sign-in';
 
-// M24 (J1): a new university, set up by its owner by hand and with no file, from nothing to its open classes; then what
-// its people have of it, and a batch that comes with no courses. Each test goes on where the one before it stops.
+// M24 (J1, J4): a new university, set up by its owner by hand and with no file, from nothing to its open classes; then what
+// its people have of it, a batch that comes with no courses, and what its programmes are for. Each test goes on where the
+// one before it stops.
 test.describe.configure({ mode: 'serial', timeout: 180_000 });
 
 const MAILPIT = 'http://localhost:8025';
@@ -104,6 +105,7 @@ async function addStudents(window: Locator, first: string, names: string[]) {
 }
 
 let owner: Page;
+let asha: Page;
 
 test('an owner sets a university up by hand, one next thing at a time, up to its open classes', async ({
   page,
@@ -120,10 +122,11 @@ test('an owner sets a university up by hand, one next thing at a time, up to its
   await make.getByRole('button', { name: 'Create workspace' }).click();
   await said(make, `${NAME} is ready. ${emailOf('Meera Nair')} was invited as its owner.`);
   await page.getByRole('row').filter({ hasText: NAME }).getByRole('link').first().click();
-  // It wants its marks kept here too, which the superadmin turns on.
+  // It wants its marks and its outcomes kept here too, which the superadmin turns on.
   const has = page.getByRole('dialog', { name: NAME });
   await has.getByRole('link', { name: 'Change', exact: true }).click();
   await has.getByRole('checkbox', { name: /^Internal marks/ }).check();
+  await has.getByRole('checkbox', { name: /^Outcomes/ }).check();
   await has.getByRole('button', { name: 'Save' }).click();
   await expect(has.getByRole('listitem').filter({ hasText: 'Internal marks' })).toBeVisible();
 
@@ -332,7 +335,7 @@ test('a slip opens a student’s own classes, one added later is in them too, an
   }).toPass({ timeout: 30_000 });
   await expect(rows('Section B').getByText('2', { exact: true })).toHaveCount(2);
 
-  const asha = await accept(browser, 'Asha Rao');
+  asha = await accept(browser, 'Asha Rao');
   await asha.getByRole('link', { name: 'My courses' }).first().click();
   await expect(asha.getByRole('link', { name: /Programming in C/ })).toHaveCount(3);
   await expect(asha.getByRole('link', { name: /Calculus/ })).toHaveCount(0);
@@ -344,6 +347,7 @@ test('a batch whose semester has no courses is named where the classes are', asy
   await row(programmes, 'Programme 1').getByLabel('Name').fill('Master of Computer Applications');
   await choose(row(programmes, 'Programme 1'), 'Department', 'CSE');
   await row(programmes, 'Programme 1').getByLabel('Semesters').fill('4');
+  await choose(row(programmes, 'Programme 1'), 'Outcomes', 'None yet');
   await save(programmes, 'Add programmes', '1 programme added.');
   await owner.getByRole('link', { name: 'Add batches' }).click();
   const batches = owner.getByRole('dialog', { name: 'Add batches' });
@@ -493,4 +497,65 @@ test('a policy is changed over its own panel and given to a term’s classes, an
   await expect(owner.getByRole('dialog', { name: `Regulations ${BEGAN - 1}` })).toBeVisible();
   await owner.goto('/classes');
   await expect(made).toContainText('1 to make');
+});
+
+test('a programme starts from NBA’s outcomes and adds its own, and a teacher says which of them a course supports', async () => {
+  const programme = async (name: string) => {
+    await owner.goto('/structure/programmes');
+    await owner.getByRole('link', { name }).click();
+    await owner.waitForURL(/\/programmes\/\w+$/);
+    await owner.getByRole('tab', { name: 'Outcomes' }).click();
+  };
+  const outcomes = owner.getByRole('row').filter({ hasText: /PS?O\d/ });
+  // One that was added without a list takes it now.
+  await programme('Master of Computer Applications');
+  await owner.getByRole('button', { name: 'Start from the 11 NBA engineering outcomes' }).click();
+  await said(owner.locator('main'), '11 outcomes added.');
+  await expect(outcomes).toHaveCount(11);
+
+  // Engineering programmes have it from the start. One of its own gets its code by its place.
+  await programme('B.Tech. Computer Science and Engineering');
+  await expect(outcomes).toHaveCount(11);
+  await owner.getByRole('link', { name: 'Add outcome' }).click();
+  const add = owner.getByRole('dialog', { name: 'Add outcome' });
+  await choose(add, 'Kind', 'Programme-specific outcome (PSO1)');
+  await add.getByLabel('Name', { exact: true }).fill('Cloud system');
+  await add.getByLabel('Statement').fill('Design and run systems in the cloud.');
+  await save(add, 'Add outcome', 'Outcome added.');
+  await owner.getByRole('link', { name: /Cloud system/ }).click();
+  await owner.getByRole('dialog', { name: 'Cloud system' }).getByRole('button', { name: 'Edit' }).click();
+  const edit = owner.getByRole('dialog', { name: 'Edit PSO1' });
+  await edit.getByLabel('Name', { exact: true }).fill('Cloud systems');
+  await save(edit, 'Save changes', 'Saved.');
+  const own = owner.getByRole('dialog', { name: 'Cloud systems' });
+  await expect(own.getByText('None yet. A course says it on the Outcomes tab of its class.')).toBeVisible();
+
+  // The course's teacher writes an outcome of the course, and links it to two of the programme's.
+  await asha
+    .getByRole('link', { name: /Programming in C/ })
+    .first()
+    .click();
+  await asha.getByRole('tab', { name: 'Outcomes', exact: true }).click();
+  await asha.getByRole('link', { name: 'Add outcome' }).click();
+  const co = asha.getByRole('dialog', { name: 'Add CO1' });
+  await co.getByLabel('Outcome').fill('Write programs with functions and arrays.');
+  await co.getByRole('checkbox', { name: 'apply' }).check();
+  await save(co, 'Add outcome', 'Outcome added.');
+  await asha.getByRole('button', { name: 'Edit map' }).click();
+  const map = asha.getByRole('dialog', { name: 'Edit map' });
+  await map.getByRole('textbox', { name: /^CO1 to PO1 / }).fill('3');
+  await map.getByRole('textbox', { name: /^CO1 to PSO1 / }).fill('2');
+  await save(map, 'Save map', 'Map saved.');
+
+  // The programme says so. One that is taken away leaves the link, which counts for nothing from then on.
+  await owner.reload();
+  await expect(own.getByRole('listitem').filter({ hasText: 'CSE1101' })).toContainText('Programming in C');
+  await own.getByRole('button', { name: 'Remove PSO1' }).click();
+  const sure = owner.getByRole('alertdialog', { name: 'Remove PSO1?' });
+  await expect(sure).toContainText('1 course links to it.');
+  await sure.getByRole('button', { name: 'Remove PSO1' }).click();
+  await said(sure, 'PSO1 removed.');
+  await expect(outcomes).toHaveCount(11);
+  await expect(owner.getByText('CSE1101 supports PSO1, which this programme does not have.')).toBeVisible();
+  await expect(owner.getByRole('row').filter({ hasText: 'Engineering knowledge' })).toContainText('1 of 3');
 });

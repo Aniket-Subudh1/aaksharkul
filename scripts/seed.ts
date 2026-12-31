@@ -7,10 +7,12 @@ import { createOrder, fulfilOrder, markPaid } from '@/lib/data/orders';
 import { savePayoutAccount } from '@/lib/data/payouts';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { addEngagement, snapshotEngagement } from '@/lib/data/engagement';
+import { recomputeAttainment } from '@/lib/data/attainment';
 import { recomputeInternalMarks } from '@/lib/data/internal-marks';
 import { db } from '@/lib/db';
 import { intakeName } from '@/lib/domain/setup';
 import { accessFrom } from '@/lib/domain/store';
+import { surveyEnd } from '@/lib/domain/surveys';
 import { Assessment } from '@/lib/models/assessment';
 import { Attainment } from '@/lib/models/attainment';
 import { Intake } from '@/lib/models/intake';
@@ -34,6 +36,8 @@ import { School } from '@/lib/models/school';
 import { RubricMark } from '@/lib/models/rubric-mark';
 import { Submission } from '@/lib/models/submission';
 import { storeOwnPaper } from '@/lib/data/papers';
+import { Survey } from '@/lib/models/survey';
+import { SurveyResponse } from '@/lib/models/survey-response';
 import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
 import { TestSeries } from '@/lib/models/test-series';
@@ -506,6 +510,11 @@ await withWorkspace(String(workspace._id), async () => {
         title: 'Gender, Human Rights and Ethics',
         credits: { theory: 1.5, practice: 0, project: 1.5 },
         status: 'active',
+        cos: [
+          { code: 'CO1', statement: 'Explain what human rights are.', bloomLevels: ['understand'] },
+          { code: 'CO2', statement: 'Weigh an ethical question from several sides.', bloomLevels: ['evaluate'] },
+        ],
+        coSeq: 2,
       },
     ),
     upsert(
@@ -795,9 +804,10 @@ await withWorkspace(String(workspace._id), async () => {
   }
 
   // M09 (tests/e2e/outcomes.spec.ts): DEMO1602 A gets a published quiz with one question per outcome, a marked attempt
-  // for every student, and end-semester marks for all but the last, so its teacher has attainment to work out. Each e2e
-  // seed starts the attempts, the marks and the attainment record over. 15, 12 and 9 of 20 reach 60 % on CO1–CO3, and
-  // 13 of 19 on the end-semester marks (credits 1-2-1).
+  // for every student, and end-semester marks for all but the last, and its attainment is worked out. Each e2e seed starts
+  // the attempts, the marks and the attainment record over. 15, 12 and 9 of 20 reach 60 % on CO1–CO3, and 13 of 19 on
+  // the end-semester marks (credits 1-2-1). M24: nobody has asked its students anything yet, while DEMO1014 A has its
+  // survey open, with six answers.
   if (e2e) {
     const now = new Date();
     const doc = (text: string) => ({
@@ -833,6 +843,8 @@ await withWorkspace(String(workspace._id), async () => {
       Submission.deleteMany({ assessmentId: quiz._id }),
       EndSemMark.deleteMany({ offeringId: offering._id }),
       Attainment.deleteMany({ offeringId: offering._id }),
+      Survey.deleteMany({ offeringId: { $in: [offering._id, tracker._id] } }),
+      SurveyResponse.deleteMany({ offeringId: { $in: [offering._id, tracker._id] } }),
     ]);
     const paperId = await storeOwnPaper(String(quiz._id));
     await Submission.insertMany(
@@ -867,6 +879,22 @@ await withWorkspace(String(workspace._id), async () => {
         source: 'csv',
         syncRunId,
         importedAt: now,
+      })),
+    );
+    await recomputeAttainment(String(offering._id), now);
+    const survey = await Survey.create({
+      offeringId: tracker._id,
+      cos: ethics.cos.map(({ _id, code, statement }) => ({ coId: _id, code, statement })),
+      closesAt: found(surveyEnd(istDayKey(new Date(now.getTime() + 14 * 86_400_000)), now), 'the survey’s end'),
+      openedBy: faculty2._id,
+    });
+    await SurveyResponse.insertMany(
+      enrolled.slice(-6).map((s, i) => ({
+        surveyId: survey._id,
+        offeringId: tracker._id,
+        studentId: s._id,
+        ratings: survey.cos.map(({ coId }) => ({ coId, rating: 1 + (i % 3) })),
+        answeredAt: now,
       })),
     );
   }

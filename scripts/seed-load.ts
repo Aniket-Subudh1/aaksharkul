@@ -2,6 +2,8 @@ import { writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { sealData } from 'iron-session';
 import mongoose, { Types } from 'mongoose';
+import { recomputeAttainment } from '@/lib/data/attainment';
+import { recomputeInternalMarks } from '@/lib/data/internal-marks';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { ADDRESS_SESSION_SEC, MOBILE_SESSION_SEC } from '@/lib/domain/session-age';
@@ -14,6 +16,7 @@ import { Attendance } from '@/lib/models/attendance';
 import { AuditLog } from '@/lib/models/audit-log';
 import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
+import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Department } from '@/lib/models/department';
 import { EngagementDaily } from '@/lib/models/engagement-daily';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -24,19 +27,27 @@ import { PlatformSetting } from '@/lib/models/platform-setting';
 import { Review } from '@/lib/models/review';
 import { LessonProgress } from '@/lib/models/lesson-progress';
 import { LiveSession } from '@/lib/models/live-session';
+import { MarkingPolicy } from '@/lib/models/marking-policy';
 import { Membership } from '@/lib/models/membership';
 import { Notification } from '@/lib/models/notification';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
 import { Role } from '@/lib/models/role';
+import { Survey } from '@/lib/models/survey';
+import { SurveyResponse } from '@/lib/models/survey-response';
+import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
 import { User } from '@/lib/models/user';
 import { VideoPackage } from '@/lib/models/video-package';
 import { Workspace } from '@/lib/models/workspace';
+import { computeQueue, nearRedis, redis } from '@/lib/queue';
 import { BRAND } from '@/lib/schemas/common';
 import { FIRST_RULES } from '@/lib/schemas/marking';
+import type { TermClassesJob } from '@/lib/schemas/jobs';
 import type { WorkspaceKind } from '@/lib/schemas/modules';
+import { NBA_ENGINEERING_POS } from '@/lib/schemas/outcomes';
 import { withWorkspace } from '@/lib/tenancy';
+import { termClasses } from '@/worker/jobs/classes';
 import { packPaper } from '@/worker/jobs/pack-paper';
 
 // M19 T10 (§15.4; M18 T6, M11 T2.1): the volume the capacity targets name, for query plans and the k6 scripts in
@@ -63,6 +74,10 @@ import { packPaper } from '@/worker/jobs/pack-paper';
 // each student has begun four, and three tests given to the batch. It writes tests/load/.batch.json for
 // tests/load/big-batch.js: the batch, its owner's session on the main site, and the sessions of 2,000 of its students.
 //
+// M24 T13 (§15): `--college` adds a University of 2,400 students that keeps marks and outcomes: 48 sections, whose 336
+// classes of the term the worker's own job makes, each with a survey open that half its students have answered. With
+// `--sessions` the cookies are those of its students alone.
+//
 // M22 (§12.5): the lessons of a class play one video of an hour, whose lists are there for tests/load/video.js; its
 // pieces are not in any storage, and nothing asks for them.
 const { values } = parseArgs({
@@ -72,6 +87,7 @@ const { values } = parseArgs({
     opens: { type: 'string' },
     store: { type: 'boolean' },
     batch: { type: 'string' },
+    college: { type: 'boolean' },
     'allow-host': { type: 'string' },
   },
 });
@@ -79,6 +95,8 @@ const SESSIONS = Number(values.sessions ?? 0);
 const EXAM = Number(values.exam ?? 0);
 const STORE = values.store === true;
 const BATCH = Number(values.batch ?? 0);
+const COLLEGE = values.college === true;
+const COLLEGE_NAME = 'Load college';
 const BATCH_LESSONS = 40;
 const BATCH_SESSIONS = 2_000;
 const EXAM_OPENS_MIN = Number(values.opens ?? 3);
@@ -191,6 +209,149 @@ async function insertStudents(
   return studentIds;
 }
 
+// What the classes of a workspace hold and what its students did there: lessons, live classes held, and the rows that grow
+// with students. `classAt(i, k)` is the k-th class, of `each`, that student i is in.
+async function fillClasses(
+  workspaceId: Types.ObjectId,
+  {
+    ownerId,
+    classIds,
+    moduleIds,
+    studentIds,
+    each,
+    classAt,
+  }: {
+    ownerId: Types.ObjectId;
+    classIds: Types.ObjectId[];
+    moduleIds: Types.ObjectId[];
+    studentIds: Types.ObjectId[];
+    each: number;
+    classAt: (i: number, k: number) => number;
+  },
+) {
+  const id = String(workspaceId);
+  const [classCount, students] = [classIds.length, studentIds.length];
+  const lessonIds = classIds.map(() => ids(LESSONS));
+  await insert(Lesson, workspaceId, classCount * LESSONS, (i) => {
+    const c = Math.floor(i / LESSONS);
+    return {
+      _id: lessonIds[c]?.[i % LESSONS],
+      offeringId: classIds[c],
+      moduleId: moduleIds[c],
+      order: i % LESSONS,
+      kind: 'video',
+      title: `Lesson ${(i % LESSONS) + 1}`,
+      published: true,
+      preview: false,
+      fileKey: `${id}/lesson-video/load/${c}.mp4`,
+      stream: { ladder: 'v1', status: 'ready', heights: QUALITIES },
+      durationSec: LESSON_SEC,
+      createdAt: now,
+      updatedAt: now,
+    };
+  });
+  await insert(VideoPackage, workspaceId, classCount, (c) => ({
+    fileKey: `${id}/lesson-video/load/${c}.mp4`,
+    ladder: 'v1',
+    prefix: `${id}/lesson-video/load/${c}-hls-v1/`,
+    ...videoLists,
+    bytes: 200_000_000,
+    createdAt: now,
+  }));
+  await insert(Notification, workspaceId, students * 10, (j) => ({
+    userId: studentIds[Math.floor(j / 10)],
+    kind: 'live.scheduled',
+    title: `Class ${j % 10} is scheduled`,
+    href: '/home',
+    readAt: j % 10 < 7 ? daysAgo(j % 10) : null,
+    expiresAt: later,
+    createdAt: daysAgo(j % 30),
+    updatedAt: now,
+  }));
+  await insert(LessonProgress, workspaceId, students * each * 4, (j) => {
+    const c = classAt(Math.floor(j / (each * 4)), Math.floor(j / 4) % each);
+    const done = j % 4 < 2;
+    return {
+      lessonId: lessonIds[c]?.[j % 4],
+      offeringId: classIds[c],
+      studentId: studentIds[Math.floor(j / (each * 4))],
+      watchedSec: LESSON_SEC * (done ? 1 : 0.4),
+      progressPct: done ? 100 : 40,
+      completedAt: done ? daysAgo(j % 20) : null,
+      lastBeaconAt: daysAgo(j % 20),
+      createdAt: now,
+      updatedAt: now,
+    };
+  });
+  const sessionIds = classIds.map(() => ids(CLASSES_HELD));
+  await insert(LiveSession, workspaceId, classCount * CLASSES_HELD, (i) => {
+    const c = Math.floor(i / CLASSES_HELD);
+    const held = daysAgo(7 * ((i % CLASSES_HELD) + 1));
+    return {
+      _id: sessionIds[c]?.[i % CLASSES_HELD],
+      offeringId: classIds[c],
+      kind: 'class',
+      title: `Class ${(i % CLASSES_HELD) + 1}`,
+      scheduledStart: held,
+      scheduledEnd: new Date(held.getTime() + 3_600_000),
+      startedAt: held,
+      endedAt: new Date(held.getTime() + 3_600_000),
+      finalizedAt: new Date(held.getTime() + 3_700_000),
+      status: 'ended',
+      roomName: `load-${id}-${c}-${i % CLASSES_HELD}`,
+      attendanceMode: 'derived',
+      createdBy: ownerId,
+      createdAt: now,
+      updatedAt: now,
+    };
+  });
+  await insert(Attendance, workspaceId, students * each * CLASSES_HELD, (j) => {
+    const i = Math.floor(j / (each * CLASSES_HELD));
+    const c = classAt(i, Math.floor(j / CLASSES_HELD) % each);
+    const present = (i + j) % 5 !== 0;
+    return {
+      sessionId: sessionIds[c]?.[j % CLASSES_HELD],
+      offeringId: classIds[c],
+      studentId: studentIds[i],
+      status: present ? 'present' : 'absent',
+      source: 'derived',
+      sid: `load-${j}`,
+      joinedAt: daysAgo(7),
+      presenceSec: present ? 3_300 : 0,
+      focusedSec: present ? 3_000 : 0,
+      presence: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+  });
+  // The homes read a student's year and a teacher's weeks from these.
+  await insert(EngagementDaily, workspaceId, students * ENGAGED_DAYS, (j) => {
+    const i = Math.floor(j / ENGAGED_DAYS);
+    return {
+      offeringId: classIds[classAt(i, 0)],
+      studentId: studentIds[i],
+      day: istDayKey(daysAgo(j % ENGAGED_DAYS)),
+      videoSec: 600,
+      liveSec: 0,
+      focusedSec: 600,
+      quizAttempts: 0,
+      codeRuns: 0,
+      submissions: j % 7 === 0 ? 1 : 0,
+      onTimeSubmissions: 0,
+      lessonsCompleted: 1,
+      expiresAt: later,
+    };
+  });
+  await insert(AuditLog, workspaceId, students * AUDIT_PER_STUDENT, (j) => ({
+    at: daysAgo(j % 60),
+    actorId: ownerId,
+    action: 'lesson.updated',
+    entity: 'offering',
+    entityId: classIds[j % classCount],
+    offeringId: classIds[j % classCount],
+  }));
+}
+
 // One workspace: its owner (who teaches every class), a programme, a term, a course, the classes and their students.
 async function seedWorkspace(kind: WorkspaceKind, n: number, students: number) {
   const ownerEmail = `load-owner-${kind}-${n}@load.test`;
@@ -249,34 +410,6 @@ async function seedWorkspace(kind: WorkspaceKind, n: number, students: number) {
       createdAt: now,
       updatedAt: now,
     }));
-    const lessonIds = classIds.map(() => ids(LESSONS));
-    await insert(Lesson, workspaceId, classCount * LESSONS, (i) => {
-      const c = Math.floor(i / LESSONS);
-      return {
-        _id: lessonIds[c]?.[i % LESSONS],
-        offeringId: classIds[c],
-        moduleId: moduleIds[c],
-        order: i % LESSONS,
-        kind: 'video',
-        title: `Lesson ${(i % LESSONS) + 1}`,
-        published: true,
-        preview: false,
-        fileKey: `${id}/lesson-video/load/${c}.mp4`,
-        stream: { ladder: 'v1', status: 'ready', heights: QUALITIES },
-        durationSec: LESSON_SEC,
-        createdAt: now,
-        updatedAt: now,
-      };
-    });
-    await insert(VideoPackage, workspaceId, classCount, (c) => ({
-      fileKey: `${id}/lesson-video/load/${c}.mp4`,
-      ladder: 'v1',
-      prefix: `${id}/lesson-video/load/${c}-hls-v1/`,
-      ...videoLists,
-      bytes: 200_000_000,
-      createdAt: now,
-    }));
-
     const studentIds = await insertStudents(workspaceId, {
       roleId: studentRole._id,
       addedBy: owner._id,
@@ -293,100 +426,154 @@ async function seedWorkspace(kind: WorkspaceKind, n: number, students: number) {
       createdAt: now,
       updatedAt: now,
     }));
-    await insert(Notification, workspaceId, students * 10, (j) => ({
-      userId: studentIds[Math.floor(j / 10)],
-      kind: 'live.scheduled',
-      title: `Class ${j % 10} is scheduled`,
-      href: '/home',
-      readAt: j % 10 < 7 ? daysAgo(j % 10) : null,
-      expiresAt: later,
-      createdAt: daysAgo(j % 30),
-      updatedAt: now,
-    }));
-    await insert(LessonProgress, workspaceId, students * PER_STUDENT * 4, (j) => {
-      const c = classOf(Math.floor(j / (PER_STUDENT * 4)), Math.floor(j / 4) % PER_STUDENT);
-      const done = j % 4 < 2;
-      return {
-        lessonId: lessonIds[c]?.[j % 4],
-        offeringId: classIds[c],
-        studentId: studentIds[Math.floor(j / (PER_STUDENT * 4))],
-        watchedSec: LESSON_SEC * (done ? 1 : 0.4),
-        progressPct: done ? 100 : 40,
-        completedAt: done ? daysAgo(j % 20) : null,
-        lastBeaconAt: daysAgo(j % 20),
-        createdAt: now,
-        updatedAt: now,
-      };
+    await fillClasses(workspaceId, {
+      ownerId: owner._id,
+      classIds,
+      moduleIds,
+      studentIds,
+      each: PER_STUDENT,
+      classAt: classOf,
     });
-    const sessionIds = classIds.map(() => ids(CLASSES_HELD));
-    await insert(LiveSession, workspaceId, classCount * CLASSES_HELD, (i) => {
-      const c = Math.floor(i / CLASSES_HELD);
-      const held = daysAgo(7 * ((i % CLASSES_HELD) + 1));
-      return {
-        _id: sessionIds[c]?.[i % CLASSES_HELD],
-        offeringId: classIds[c],
-        kind: 'class',
-        title: `Class ${(i % CLASSES_HELD) + 1}`,
-        scheduledStart: held,
-        scheduledEnd: new Date(held.getTime() + 3_600_000),
-        startedAt: held,
-        endedAt: new Date(held.getTime() + 3_600_000),
-        finalizedAt: new Date(held.getTime() + 3_700_000),
-        status: 'ended',
-        roomName: `load-${id}-${c}-${i % CLASSES_HELD}`,
-        attendanceMode: 'derived',
-        createdBy: owner._id,
-        createdAt: now,
-        updatedAt: now,
-      };
-    });
-    await insert(Attendance, workspaceId, students * PER_STUDENT * CLASSES_HELD, (j) => {
-      const i = Math.floor(j / (PER_STUDENT * CLASSES_HELD));
-      const c = classOf(i, Math.floor(j / CLASSES_HELD) % PER_STUDENT);
-      const present = (i + j) % 5 !== 0;
-      return {
-        sessionId: sessionIds[c]?.[j % CLASSES_HELD],
-        offeringId: classIds[c],
-        studentId: studentIds[i],
-        status: present ? 'present' : 'absent',
-        source: 'derived',
-        sid: `load-${j}`,
-        joinedAt: daysAgo(7),
-        presenceSec: present ? 3_300 : 0,
-        focusedSec: present ? 3_000 : 0,
-        presence: [],
-        createdAt: now,
-        updatedAt: now,
-      };
-    });
-    // The homes read a student's year and a teacher's weeks from these.
-    await insert(EngagementDaily, workspaceId, students * ENGAGED_DAYS, (j) => {
-      const i = Math.floor(j / ENGAGED_DAYS);
-      return {
-        offeringId: classIds[classOf(i, 0)],
-        studentId: studentIds[i],
-        day: istDayKey(daysAgo(j % ENGAGED_DAYS)),
-        videoSec: 600,
-        liveSec: 0,
-        focusedSec: 600,
-        quizAttempts: 0,
-        codeRuns: 0,
-        submissions: j % 7 === 0 ? 1 : 0,
-        onTimeSubmissions: 0,
-        lessonsCompleted: 1,
-        expiresAt: later,
-      };
-    });
-    await insert(AuditLog, workspaceId, students * AUDIT_PER_STUDENT, (j) => ({
-      at: daysAgo(j % 60),
-      actorId: owner._id,
-      action: 'lesson.updated',
-      entity: 'offering',
-      entityId: classIds[j % classCount],
-      offeringId: classIds[j % classCount],
-    }));
   });
   console.log(`${kind} ${n}: ${students} students, ${classCount} classes`);
+}
+
+// The college of 2,400 (`--college`): four programmes of four years, each year three sections of 50, and seven courses with
+// four outcomes each in every semester that runs now.
+const SECTIONS = ['A', 'B', 'C'];
+const SECTION_SIZE = 50;
+const COURSES_A_SEMESTER = 7;
+async function seedCollege() {
+  const email = 'load-owner-college@load.test';
+  const owner = await User.create({ name: COLLEGE_NAME, email, status: 'active' });
+  const { id } = await createWorkspaceFor(
+    { id: String(owner._id), name: COLLEGE_NAME, email },
+    COLLEGE_NAME,
+    'university',
+  );
+  await Workspace.updateOne({ _id: id }, { $addToSet: { modules: { $each: ['evaluation', 'outcomes'] } } });
+  const workspaceId = new Types.ObjectId(id);
+  await withWorkspace(id, async () => {
+    const studentRole = await Role.findOne({ preset: 'student' }, { _id: 1 }).lean();
+    if (!studentRole) throw new Error(`${COLLEGE_NAME} has no Student role`);
+    const department = await Department.create({ code: 'LOAD', name: 'Load department', status: 'active' });
+    const term = await Term.create({
+      code: '2026-LOAD',
+      name: 'Load term',
+      academicYear: '2026-27',
+      startsOn: daysAgo(120),
+      endsOn: later,
+    });
+    await MarkingPolicy.create({ name: 'Load rules', rules: FIRST_RULES, updatedBy: owner._id });
+    const batches: TermClassesJob['batches'] = [];
+    for (const p of [0, 1, 2, 3]) {
+      const program = await Program.create({
+        code: `LOAD${p}`,
+        name: `Load programme ${p}`,
+        departmentId: department._id,
+        durationSemesters: 8,
+        outcomes: [...NBA_ENGINEERING_POS],
+      });
+      for (const year of [0, 1, 2, 3]) {
+        const [startYear, semester] = [2026 - year, 2 * year + 1];
+        const name = intakeName(program.code, startYear, 8);
+        const intake = await Intake.create({ programId: program._id, name, startYear, sections: SECTIONS });
+        batches.push({ intakeId: String(intake._id), semester });
+        for (let n = 0; n < COURSES_A_SEMESTER; n += 1) {
+          const code = `L${p}${semester}0${n}`;
+          const cos = ids(4).map((_id, i) => ({
+            _id,
+            code: `CO${i + 1}`,
+            statement: `Do what part ${i + 1} teaches.`,
+          }));
+          const course = await Course.create({
+            code,
+            title: `Load course ${code}`,
+            credits: { theory: 3, practice: 0, project: 0 },
+            status: 'active',
+            cos,
+            coSeq: cos.length,
+            coMap: cos.map((co, i) => ({ coId: co._id, outcome: `PO${((n + i) % 11) + 1}`, level: (i % 3) + 1 })),
+            modules: [{ title: 'Unit 1' }],
+          });
+          await CurriculumEntry.create({ programId: program._id, courseId: course._id, courseCode: code, semester });
+        }
+        for (const section of SECTIONS) {
+          const tag = `college ${p}${year}${section}`;
+          const roll = `L${p}${year}${section}`;
+          const people = { roleId: studentRole._id, addedBy: owner._id, tag, roll, count: SECTION_SIZE };
+          const userId = { $in: await insertStudents(workspaceId, people) };
+          await Membership.updateMany({ userId }, { $set: { intakeId: intake._id, section } });
+        }
+      }
+    }
+
+    const took = async (what: string, work: () => Promise<unknown>) => {
+      const from = performance.now();
+      await work();
+      console.log(`${COLLEGE_NAME}: ${what} in ${((performance.now() - from) / 1000).toFixed(1)} s`);
+    };
+    const run = await SyncRun.create({
+      kind: 'classes_make',
+      termId: term._id,
+      actorId: owner._id,
+      startedAt: new Date(),
+    });
+    await took('the classes of the term', () =>
+      termClasses({ runId: String(run._id), departments: null, batches }, true),
+    );
+    await Offering.updateMany({ termId: term._id }, { $set: { status: 'active', facultyIds: [owner._id] } });
+    const classes = await Offering.find({ termId: term._id }, { courseId: 1, modules: 1 }).lean();
+    // Everyone is in the classes of their section, as many as it has courses.
+    const seats = await Enrollment.find({}, { offeringId: 1, studentId: 1 }).sort({ studentId: 1 }).lean();
+    const place = new Map(classes.map((one, c) => [String(one._id), c]));
+    const classAt = (i: number, k: number) => place.get(String(seats[i * COURSES_A_SEMESTER + k]?.offeringId)) ?? 0;
+    const studentIds = seats.filter((_, j) => j % COURSES_A_SEMESTER === 0).map((seat) => seat.studentId);
+    const classIds = classes.map((one) => one._id);
+    await fillClasses(workspaceId, {
+      ownerId: owner._id,
+      classIds,
+      moduleIds: classes.flatMap((one) => one.modules.map((module) => module._id)),
+      studentIds,
+      each: COURSES_A_SEMESTER,
+      classAt,
+    });
+
+    const courses = await Course.find({}, { cos: 1 }).lean();
+    const cosOf = new Map(courses.map((course) => [String(course._id), course.cos]));
+    const asked = classes.map((one) =>
+      (cosOf.get(String(one.courseId)) ?? []).map(({ _id, code, statement }) => ({ coId: _id, code, statement })),
+    );
+    const surveyIds = ids(classes.length);
+    await insert(Survey, workspaceId, classes.length, (c) => ({
+      _id: surveyIds[c],
+      offeringId: classIds[c],
+      cos: asked[c],
+      closesAt: later,
+      openedBy: owner._id,
+      closedBy: null,
+      createdAt: now,
+      updatedAt: now,
+    }));
+    const answered = seats.filter((_, j) => j % 2 === 0);
+    await insert(SurveyResponse, workspaceId, answered.length, (j) => {
+      const c = place.get(String(answered[j]?.offeringId)) ?? 0;
+      return {
+        surveyId: surveyIds[c],
+        offeringId: classIds[c],
+        studentId: answered[j]?.studentId,
+        ratings: asked[c]?.map(({ coId }, i) => ({ coId, rating: (i + j) % 4 })),
+        answeredAt: now,
+      };
+    });
+    await took('every class’s internal marks and attainment', async () => {
+      for (const offeringId of classIds) {
+        await recomputeInternalMarks(String(offeringId), now);
+        await recomputeAttainment(String(offeringId), now);
+      }
+    });
+    console.log(`${COLLEGE_NAME}: ${studentIds.length} students, ${classes.length} classes, ${seats.length} seats`);
+  });
 }
 
 await db();
@@ -396,8 +583,10 @@ if (!local && (await User.estimatedDocumentCount()) > 0) {
   process.exit(1);
 }
 const seeded = Boolean(await User.exists({ email: /^load-owner-/ }));
-if (seeded && SESSIONS === 0 && EXAM === 0 && BATCH === 0 && !STORE) {
-  console.error('This database already has the load data. Pass --sessions <n>, --exam <n>, --batch <n> or --store.');
+if (seeded && SESSIONS === 0 && EXAM === 0 && BATCH === 0 && !STORE && !COLLEGE) {
+  console.error(
+    'This database already has the load data. Pass --sessions <n>, --exam <n>, --batch <n>, --store or --college.',
+  );
   process.exit(1);
 }
 if (!seeded) {
@@ -406,8 +595,15 @@ if (!seeded) {
   }
 }
 
-// The sealed sessions of some students of a workspace, each for its address, with the runs they are in.
-async function sessionsOf(place: { _id: Types.ObjectId; slug: string }, rollNo: Row, count: number) {
+if (COLLEGE && !(await Workspace.exists({ name: COLLEGE_NAME }))) await seedCollege();
+
+// The sealed sessions of some students of a workspace, each for its address, with the runs they are in, and whether it
+// keeps marks and outcomes.
+async function sessionsOf(
+  place: { _id: Types.ObjectId; slug: string; modules?: readonly string[] },
+  rollNo: Row,
+  count: number,
+) {
   const { members, enrolments, lessons } = await withWorkspace(String(place._id), async () => {
     const members = await Membership.find({ candidate: false, rollNo }, { userId: 1 })
       .sort({ _id: 1 })
@@ -438,6 +634,7 @@ async function sessionsOf(place: { _id: Types.ObjectId; slug: string }, rollNo: 
         ),
         offeringIds,
         lessonId: firstOf.get(offeringIds[0] ?? ''),
+        records: place.modules?.includes('evaluation') ?? false,
       };
     }),
   );
@@ -445,7 +642,7 @@ async function sessionsOf(place: { _id: Types.ObjectId; slug: string }, rollNo: 
 
 if (SESSIONS > 0) {
   // Round the workspaces, so the k6 run signs in as students of many of them.
-  const places = await Workspace.find({ name: /^Load / }, { slug: 1 })
+  const places = await Workspace.find({ name: COLLEGE ? COLLEGE_NAME : /^Load / }, { slug: 1, modules: 1 })
     .sort({ _id: 1 })
     .lean();
   const perPlace = Math.max(1, Math.ceil(SESSIONS / places.length));
@@ -739,5 +936,10 @@ if (STORE) {
   }
   writeFileSync('tests/load/.store.json', JSON.stringify(pages));
   console.log(`tests/load/.store.json: ${pages.length} pages on sale over ${places.length} workspaces`);
+}
+if (COLLEGE) {
+  // Making classes queues work and marks screens as changed: these connections are let go, or this script would never end.
+  await computeQueue().close();
+  await Promise.all([redis().quit(), nearRedis().quit()]);
 }
 await mongoose.disconnect();

@@ -9,6 +9,9 @@ import { SharedArray } from 'k6/data';
 //   2. The production build serving it, one process per core, e.g. on ports 3200 and 3201.
 //   3. k6 run -e BASE_URLS=http://localhost:3200,http://localhost:3201 -e SITE_PORT=3100 tests/load/pages.js
 //
+// M24 T13: with `--college` in step 1 the students are those of one college of 2,400, which keeps marks and outcomes and
+// has a survey open in every class.
+//
 // A student signs in at their workspace's address (M19 T7b), so each request names that address as its host, with the
 // port the app's own address has (SITE_PORT).
 //
@@ -45,6 +48,12 @@ export function openAs(session) {
     ['assessments', `${course}/assessments`],
     ['notifications', '/notifications'],
     ['tests', '/tests'],
+    ...(session.records
+      ? [
+          ['marks', `${course}/marks`],
+          ['outcomes', `${course}/outcomes`],
+        ]
+      : []),
   ]);
   const response = http.get(pick(bases) + path, {
     headers: { Cookie: `lms_session=${session.cookie}`, Host: `${session.host}:${__ENV.SITE_PORT || '3100'}` },
