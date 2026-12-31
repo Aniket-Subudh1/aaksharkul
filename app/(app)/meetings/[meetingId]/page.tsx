@@ -13,9 +13,9 @@ import { Section } from '@/components/section';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { requireModule } from '@/lib/auth/modules';
+import { requireViewer } from '@/lib/auth/session';
 import { getMeeting, type GuestState, type Person } from '@/lib/data/meetings';
 import { formatDay, formatTime } from '@/lib/format';
-import { BRAND } from '@/lib/schemas/common';
 
 export const metadata: Metadata = { title: 'Meeting' };
 
@@ -58,6 +58,7 @@ function People({ people, empty, share }: { people: Person[]; empty: string; sha
 async function Meeting({ params }: { params: PageProps<'/meetings/[meetingId]'>['params'] }) {
   await connection();
   await requireModule('live');
+  const here = (await requireViewer('member')).workspace?.name ?? 'this workspace';
   const { meetingId } = await params;
   const meeting = await getMeeting(meetingId);
   const { session } = meeting;
@@ -103,6 +104,7 @@ async function Meeting({ params }: { params: PageProps<'/meetings/[meetingId]'>[
             )}
             {meeting.canEdit && (
               <MeetingDialog
+                from={here}
                 meeting={meeting}
                 trigger={
                   <Button variant="outline">
@@ -137,7 +139,7 @@ async function Meeting({ params }: { params: PageProps<'/meetings/[meetingId]'>[
           title="How people join"
           description={
             invitation.passcode
-              ? `Each invitation holds the person’s own link and this passcode. Signed in to ${BRAND.product}, the link opens the meeting at once; otherwise it asks for the passcode. If an invitation did not arrive, copy that person’s link below or send it again.`
+              ? `Each invitation holds the person’s own link and this passcode. Signed in, the link opens the meeting at once; otherwise it asks for the passcode. If an invitation did not arrive, copy that person’s link below or send it again.`
               : 'Each invitation holds the person’s own link. If one did not arrive, copy that person’s link below or send it again.'
           }
           action={invitation.passcode ? <CopyButton value={invitation.passcode} label="Copy passcode" /> : undefined}
@@ -159,10 +161,10 @@ async function Meeting({ params }: { params: PageProps<'/meetings/[meetingId]'>[
         </Section>
         <Section
           icon={<PageIcon name="users" className="size-8" />}
-          title={`People from ${BRAND.product}`}
+          title={`People from ${here}`}
           description="They join from their own link, signed in or with the passcode."
         >
-          <People people={meeting.members} empty={`Nobody else from ${BRAND.product} is invited.`} share={share} />
+          <People people={meeting.members} empty={`Nobody else from ${here} is invited.`} share={share} />
         </Section>
       </div>
       <RecordingList recordings={meeting.recordings} noun="meeting" />

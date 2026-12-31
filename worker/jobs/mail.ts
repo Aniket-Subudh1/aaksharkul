@@ -274,6 +274,7 @@ async function coursePlanPublished(offeringId: string, version: number): Promise
   if (!school) return;
   const code = new Map(course.cos.map((co) => [String(co._id), co.code]));
   const plan = {
+    school,
     // T7b: students open their course, and its files, at the workspace's address.
     courseHref: workspaceUrl(school, `/courses/${offeringId}`),
     courseCode: course.code ?? null,
@@ -344,7 +345,11 @@ async function meetingInvites(job: Extract<MailJob, { kind: 'meetingInvites' }>)
     start: session.scheduledStart,
     end: session.scheduledEnd,
     title: session.title,
-    organizer: { name: hosts[0] ?? BRAND.product, email: /<([^>]+)>/.exec(MAIL_FROM)?.[1] ?? MAIL_FROM },
+    // A meeting without a host left is its workspace's, where that shows under its own name alone (M25); else ours.
+    organizer: {
+      name: hosts[0] ?? (school?.ownName ? school.name : BRAND.product),
+      email: /<([^>]+)>/.exec(MAIL_FROM)?.[1] ?? MAIL_FROM,
+    },
   };
   const recipients = [
     ...withEmail(users).map((u) => ({
@@ -387,6 +392,7 @@ async function meetingInvites(job: Extract<MailJob, { kind: 'meetingInvites' }>)
         link: r.link,
         guest: r.guest,
         passcode,
+        ...(school && { school }),
         ics: meetingIcs({
           ...event,
           description: `Your link: ${r.link}${passcode ? `\nPasscode: ${passcode}` : ''}`,

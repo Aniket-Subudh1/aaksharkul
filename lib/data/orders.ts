@@ -11,7 +11,7 @@ import { readPlatformSetting } from '@/lib/data/platform-rules';
 import { hideReviewOf } from '@/lib/data/ratings';
 import { begunAtEdge } from '@/lib/data/sittings';
 import { db } from '@/lib/db';
-import { giftEmail } from '@/lib/domain/email-templates';
+import { giftEmail, schoolLook } from '@/lib/domain/email-templates';
 import { chargeable, couponDiscount, GST_BPS, splitSale, sumPaise } from '@/lib/domain/money';
 import {
   accessFrom,
@@ -291,7 +291,14 @@ export async function fulfilOrder(orderId: string, now: Date): Promise<Fulfilmen
     const path = opensAt({ item: order.item, itemId: String(order.itemId), offeringId });
     const title = `${order.buyer.name} gave you ${order.title}`;
     await notify([learnerId], { kind: order.item === 'course' ? 'course.enrolled' : 'test.given', title, href: path });
-    const workspace = await Workspace.findById(await workspaceInScope(), { name: 1, slug: 1, domain: 1 }).lean();
+    const workspace = await Workspace.findById(await workspaceInScope(), {
+      name: 1,
+      slug: 1,
+      domain: 1,
+      kind: 1,
+      brand: 1,
+      modules: 1,
+    }).lean();
     if (learner.email && workspace) {
       await mailQueue().add(
         'send',
@@ -300,7 +307,7 @@ export async function fulfilOrder(orderId: string, now: Date): Promise<Fulfilmen
           name: learner.status === 'invited' ? '' : learner.name,
           giver: order.buyer.name,
           title: order.title,
-          school: workspace.name,
+          school: schoolLook(workspace, workspaceUrl(workspace, '/api/address/logo')),
           link: workspaceUrl(workspace, path),
         }),
         { jobId: `mail-gift-${orderId}` },

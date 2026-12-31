@@ -29,6 +29,7 @@ import {
   giftEmail,
   studentInvitationEmail,
   testGivenEmail,
+  testInvitationEmail,
 } from '@/lib/domain/email-templates';
 
 describe('email templates', () => {
@@ -129,6 +130,84 @@ describe('email templates', () => {
       contact: null,
       ownName: false,
     });
+  });
+
+  it('speaks as the workspace, with the add-on, where an e-mail was in our own voice (M25, SIT-06)', () => {
+    const link = 'https://learn.acme.example/t/abc';
+    const school = schoolLook(
+      { name: 'Acme Academy', kind: 'institute', modules: ['core', 'site'], brand: { email: 'hello@acme.example' } },
+      'https://learn.acme.example/api/address/logo',
+    );
+    const riya = { to: 'riya@example.com', name: 'Riya' };
+    const hour = { start: new Date('2027-01-10T04:30:00Z'), end: new Date('2027-01-10T05:30:00Z') };
+    const meeting = {
+      ...riya,
+      ...hour,
+      changed: false,
+      title: 'Doubts before the test',
+      hosts: ['Asha Rao'],
+      invitedBy: 'Asha Rao',
+      link,
+      guest: false,
+      passcode: '482913',
+      ics: 'BEGIN:VCALENDAR',
+    };
+    const plan = {
+      ...riya,
+      courseHref: link,
+      courseCode: null,
+      courseTitle: 'Physics',
+      credits: '3-0-1',
+      calendar: [],
+      modules: [],
+      projects: [],
+      textbooks: [],
+      references: [],
+      syllabusPdfHref: null,
+      objectives: [],
+      cos: [],
+      outcomes: [],
+    };
+    const sent = (from: ReturnType<typeof schoolLook> | undefined) => {
+      const by = from && { school: from };
+      return [
+        guestCodeEmail({ ...riya, code: '482913', test: 'Mock test 3', link, ...by }),
+        testInvitationEmail({
+          to: riya.to,
+          test: 'Mock test 3',
+          from: 'Asha Rao',
+          opensAt: hour.start,
+          closesAt: hour.end,
+          link,
+          ...by,
+        }),
+        meetingEmail({ ...meeting, method: 'REQUEST', ...by }),
+        meetingEmail({ ...meeting, method: 'CANCEL', ...by }),
+        coursePlanEmail({ ...plan, ...by }),
+      ];
+    };
+    const earned = (from: ReturnType<typeof schoolLook>) => [
+      certificateEmail({ ...riya, link, title: 'Physics', school: from, on: '3 Jan 2027' }),
+      giftEmail({ ...riya, link, giver: 'Meera Das', title: 'Physics', school: from }),
+    ];
+    for (const mail of [...sent(school), ...earned(school)]) {
+      expect(`${mail.subject} ${mail.html} ${mail.text}`).not.toMatch(/Aaksharkul|Devsomeware|Powered by/);
+      expect(mail.fromName).toBe('Acme Academy');
+      expect(mail.text.endsWith('\n\n—\nAcme Academy\n')).toBe(true);
+      expect(mail.html).toContain('Questions? hello@acme.example');
+    }
+    // For a workspace without the add-on, and where none is named, each stays ours as it was.
+    const plain = { ...school, ownName: false };
+    for (const mail of [...sent(plain), ...sent(undefined), ...earned(plain)]) {
+      expect(mail.fromName).toBeUndefined();
+      expect(mail.text.endsWith('\n\n—\nAaksharkul · Devsomeware Private Limited\n')).toBe(true);
+      expect(mail.html).toContain('Sent by Aaksharkul');
+      expect(mail.html).not.toContain('Questions? hello@acme.example');
+    }
+    expect(sent(plain)[1]?.text).toContain('has invited you to take “Mock test 3” on Aaksharkul.');
+    expect(sent(school)[1]?.text).toContain('has invited you to take “Mock test 3”.');
+    expect(sent(plain)[2]?.text).toContain('If you are signed in to Aaksharkul, it takes you straight in.');
+    expect(sent(school)[2]?.text).toContain('If you are signed in, it takes you straight in.');
   });
 
   it('names us nowhere in what a workspace with the own-domain add-on sends (M25, SIT-06)', () => {
@@ -482,7 +561,7 @@ describe('testGivenEmail (M20b)', () => {
       to: 'riya@example.org',
       name: 'Riya Das',
       title: 'Physics <Basics>',
-      school: 'Asha’s Physics Classes',
+      school: { name: 'Asha’s Physics Classes', kind: 'individual' },
       on: '3 Jan 2027',
       link: 'http://asha-physics.localhost:3000/learning',
     });
@@ -539,7 +618,7 @@ describe('testGivenEmail (M20b)', () => {
       name: 'riya',
       giver: 'Meera <Das>',
       title: 'Physics Basics',
-      school: 'Asha’s Physics Classes',
+      school: { name: 'Asha’s Physics Classes', kind: 'individual' },
       link: 'http://asha.localhost:3000/courses/abc',
     });
     expect(mail.subject).toBe('Meera <Das> gave you Physics Basics');
@@ -555,7 +634,7 @@ describe('testGivenEmail (M20b)', () => {
       name: '',
       giver: 'Meera',
       title: 'T',
-      school: 'S',
+      school: { name: 'S', kind: 'individual' },
       link: 'http://x/y',
     });
     expect(unnamed.text.startsWith('Hello,\n')).toBe(true);

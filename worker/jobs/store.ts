@@ -10,7 +10,7 @@ import { keepBankFile, payoutsToPay, preparePayoutBatch, workspacesDue } from '@
 import { readPlatformSetting } from '@/lib/data/platform-rules';
 import { isDuplicateKey } from '@/lib/db';
 import { buildBankFile } from '@/lib/domain/csv';
-import { certificateEmail, receiptEmail, refundEmail } from '@/lib/domain/email-templates';
+import { certificateEmail, receiptEmail, refundEmail, schoolLook } from '@/lib/domain/email-templates';
 import { rupees } from '@/lib/domain/money';
 import {
   documentAmounts,
@@ -625,7 +625,7 @@ export async function courseCertificate({ enrollmentId }: CourseCertificateJob, 
     Offering.findById(enrolment.offeringId, { title: 1, facultyIds: 1 }).lean(),
     Membership.findOne({ userId: enrolment.studentId }, { name: 1 }).lean(),
     User.findById(enrolment.studentId, { name: 1, email: 1 }).lean(),
-    Workspace.findById(await workspaceInScope(), { name: 1, slug: 1, domain: 1 }).lean(),
+    Workspace.findById(await workspaceInScope(), { name: 1, slug: 1, domain: 1, kind: 1, brand: 1, modules: 1 }).lean(),
   ]);
   if (!course || !account || !workspace) return;
   const name = member?.name ?? account.name;
@@ -690,7 +690,7 @@ export async function courseCertificate({ enrollmentId }: CourseCertificateJob, 
         to: account.email,
         name,
         title: course.title,
-        school: workspace.name,
+        school: schoolLook(workspace, workspaceUrl(workspace, '/api/address/logo')),
         on,
         link: workspaceUrl(workspace, `/courses/${String(enrolment.offeringId)}`),
       }),

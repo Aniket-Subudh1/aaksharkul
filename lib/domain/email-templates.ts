@@ -109,6 +109,11 @@ function layout(mail: {
 const stopLabel = (school: School) => `Stop reminder e-mails from ${school.name}`;
 // How a plain-text e-mail of a workspace ends.
 const signedBy = (school: School) => `\n\n—\n${school.name}${school.ownName ? '' : ` · Powered by ${BRAND.product}`}\n`;
+// M25 (SIT-06): an e-mail in our own voice (a test's invitation, a meeting's, a certificate's) is the workspace's
+// instead where that workspace shows under its own name alone: its name at the top and as the sender, its sign-off,
+// and no sentence that names us. For any other workspace such an e-mail stays as it was.
+const voiceOf = (school: School | undefined) => (school?.ownName ? school : undefined);
+const endOf = (school: School | undefined) => (school ? signedBy(school) : SIGN_OFF);
 const origin = (href: string) => new URL(href).origin;
 const paragraph = (text: string, style = '') => `<p style="margin:0 0 14px;${style}">${escapeHtml(text)}</p>`;
 const note = (text: string) => paragraph(text, `font-size:13px;${MUTED}`);
@@ -330,7 +335,7 @@ export function emailCodeEmail(mail: Recipient & { code: string; newEmail: strin
     subject: `${mail.code} is your code to change your e-mail`,
     text:
       `Hello ${mail.name},\n\n${asks}\n\n    ${mail.code}\n\nType it on your Profile page. It works for 10 minutes.\n\n` +
-      `Back to Profile: ${mail.link}\n\n${unasked}${mail.school ? signedBy(mail.school) : SIGN_OFF}`,
+      `Back to Profile: ${mail.link}\n\n${unasked}${endOf(mail.school)}`,
     html: layout({
       origin: origin(mail.link),
       preview: `Your code is ${mail.code}. It works for 10 minutes.`,
@@ -451,7 +456,7 @@ export function emailChangedEmail(mail: Recipient & { newEmail: string; school?:
     to: mail.to,
     ...(mail.school && { fromName: mail.school.name }),
     subject: 'Your e-mail was changed',
-    text: `Hello ${mail.name},\n\n${now}\n\n${unasked}${mail.school ? signedBy(mail.school) : SIGN_OFF}`,
+    text: `Hello ${mail.name},\n\n${now}\n\n${unasked}${endOf(mail.school)}`,
     html: layout({
       origin: origin(mail.link),
       preview: now,
@@ -656,19 +661,29 @@ export function dayEmail(
 }
 
 // TP-03: the one-time code a guest confirms. It is in the subject too, so a phone's notification shows it.
-export function guestCodeEmail(mail: { to: string; name: string; code: string; test: string; link: string }): MailSend {
+export function guestCodeEmail(mail: {
+  to: string;
+  name: string;
+  code: string;
+  test: string;
+  link: string;
+  school?: School;
+}): MailSend {
+  const school = voiceOf(mail.school);
   return {
     to: mail.to,
+    ...(school && { fromName: school.name }),
     subject: `${mail.code} is your code for ${mail.test}`,
     text:
       `Hello ${mail.name},\n\nYour code for “${mail.test}” is:\n\n    ${mail.code}\n\n` +
       `Type it on the test's page to continue. It works for 10 minutes.\n\nBack to the test: ${mail.link}\n\n` +
-      `If you didn't ask for this, ignore this email.${SIGN_OFF}`,
+      `If you didn't ask for this, ignore this email.${endOf(school)}`,
     html: layout({
       origin: origin(mail.link),
       preview: `Your code is ${mail.code}. It works for 10 minutes.`,
       label: 'Sign-in code',
       heading: mail.test,
+      school,
       body:
         paragraph(`Hello ${mail.name},`) +
         paragraph("Here is your code. Type it on the test's page to continue.") +
@@ -688,24 +703,29 @@ export function testInvitationEmail(mail: {
   opensAt: Date;
   closesAt: Date;
   link: string;
+  school?: School;
 }): MailSend {
   const opens = `${dateTimeFormat.format(mail.opensAt)} IST`;
   const closes = `${dateTimeFormat.format(mail.closesAt)} IST`;
+  const school = voiceOf(mail.school);
+  const where = school ? '' : ` on ${BRAND.product}`;
   return {
     to: mail.to,
+    ...(school && { fromName: school.name }),
     subject: `You are invited: ${mail.test}`,
     text:
-      `Hello,\n\n${mail.from} has invited you to take “${mail.test}” on ${BRAND.product}.\n\n` +
+      `Hello,\n\n${mail.from} has invited you to take “${mail.test}”${where}.\n\n` +
       `Opens: ${opens}\nCloses: ${closes}\n\nOpen the test: ${mail.link}\n\n` +
-      `You'll be asked to sign in, or to register with this email address if you're new.${SIGN_OFF}`,
+      `You'll be asked to sign in, or to register with this email address if you're new.${endOf(school)}`,
     html: layout({
       origin: origin(mail.link),
       preview: `${mail.from} invited you. Opens ${opens}.`,
       label: 'Test invitation',
       heading: mail.test,
+      school,
       body:
         paragraph('Hello,') +
-        paragraph(`${mail.from} has invited you to take this test on ${BRAND.product}.`) +
+        paragraph(`${mail.from} has invited you to take this test${where}.`) +
         facts([
           ['Opens', opens],
           ['Closes', closes],
@@ -782,7 +802,9 @@ export function meetingEmail(mail: {
   guest: boolean;
   passcode: string | null;
   ics: string;
+  school?: School;
 }): MailSend {
+  const school = voiceOf(mail.school);
   const day = dayFormat.format(mail.start);
   const time = `${clockFormat.format(mail.start)} – ${clockFormat.format(mail.end)} IST`;
   const short = `${shortDayFormat.format(mail.start)}, ${clockFormat.format(mail.start)} IST`;
@@ -798,13 +820,15 @@ export function meetingEmail(mail: {
     const message = `“${mail.title}” has been cancelled, or you are no longer on its guest list. There is nothing you need to do.`;
     return {
       to: mail.to,
+      ...(school && { fromName: school.name }),
       subject: subject('Cancelled'),
-      text: `${hello}\n\n${message}\n\nMeeting: ${mail.title}\nWhen: ${day}, ${time}${SIGN_OFF}`,
+      text: `${hello}\n\n${message}\n\nMeeting: ${mail.title}\nWhen: ${day}, ${time}${endOf(school)}`,
       html: layout({
         origin: origin(mail.link),
         preview: `${mail.title} on ${short} is cancelled.`,
         label: 'Meeting',
         heading: mail.title,
+        school,
         body:
           // The LMS's status badge: a dot and coloured text, no fill.
           `<p style="margin:-8px 0 16px;font-size:13px;font-weight:500;color:${DESTRUCTIVE}">` +
@@ -822,7 +846,7 @@ export function meetingEmail(mail: {
     : `${mail.invitedBy} has invited you to a meeting.`;
   const howToJoin = mail.guest
     ? 'No account or app is needed: the meeting opens in your web browser. Click Join meeting a few minutes before it starts.'
-    : `Click Join meeting a few minutes before it starts. If you are signed in to ${BRAND.product}, it takes you straight in.`;
+    : `Click Join meeting a few minutes before it starts. If you are signed in${school ? '' : ` to ${BRAND.product}`}, it takes you straight in.`;
   const passcodeHint = mail.guest
     ? 'You will be asked for this code and your name when you join.'
     : 'If you are asked for a passcode, type this code.';
@@ -832,17 +856,19 @@ export function meetingEmail(mail: {
 
   return {
     to: mail.to,
+    ...(school && { fromName: school.name }),
     subject: subject(mail.changed ? 'Updated invitation' : 'Invitation'),
     text:
       `${hello}\n\n${intro}\n\n${mail.title}\nWhen: ${day}, ${time}\nHosts: ${mail.hosts.join(', ')}\n` +
       (mail.passcode ? `Passcode: ${mail.passcode}\n` : '') +
       `\nJoin the meeting: ${mail.link}\n\n${howToJoin}\n\n` +
-      `To add it to your calendar, open the invite.ics file attached to this email.\n\n${personal}${SIGN_OFF}`,
+      `To add it to your calendar, open the invite.ics file attached to this email.\n\n${personal}${endOf(school)}`,
     html: layout({
       origin: origin(mail.link),
       preview: `${mail.invitedBy} ${mail.changed ? 'updated' : 'invited you to'} a meeting on ${short}.`,
       label: mail.changed ? 'Updated invitation' : 'Meeting invitation',
       heading: mail.title,
+      school,
       body:
         paragraph(hello) +
         paragraph(intro) +
@@ -885,6 +911,7 @@ export type CoursePlanMail = {
   cos: { code: string; statement: string; bloomLevels: string[] }[];
   // The outcomes of the class's programme, by name.
   outcomes: { code: string; title: string }[];
+  school?: School;
 };
 
 const dateFormat = new Intl.DateTimeFormat('en-IN', {
@@ -957,11 +984,13 @@ export function coursePlanEmail(mail: CoursePlanMail): MailSend {
     `Open the course: ${mail.courseHref}`,
   ].join('\n\n');
 
+  const school = voiceOf(mail.school);
   const html = layout({
     origin: origin(mail.courseHref),
     preview: `The course plan for ${course} is ready.`,
     label: 'Course plan',
     heading: course,
+    school,
     body:
       paragraph(`Hello ${mail.name},`) +
       paragraph(intro) +
@@ -976,7 +1005,13 @@ export function coursePlanEmail(mail: CoursePlanMail): MailSend {
       `<h2 style="${H2}">Program outcomes</h2>${table(['Code', 'Outcome'], outcomes)}`,
   });
 
-  return { to: mail.to, subject: `Course plan: ${course}`, text: `${text}${SIGN_OFF}`, html };
+  return {
+    to: mail.to,
+    ...(school && { fromName: school.name }),
+    subject: `Course plan: ${course}`,
+    text: `${text}${endOf(school)}`,
+    html,
+  };
 }
 
 // M21 (STO-06): the receipt of a purchase, sent once its tax invoice is ready. `amount` is already in words
@@ -1009,17 +1044,20 @@ export function receiptEmail(
 
 // M21 (STO-12): a learner finished a course where the workspace sells, and its certificate is made. The link opens
 // the course there, where it is downloaded.
-export function certificateEmail(mail: Recipient & { title: string; school: string; on: string }): MailSend {
-  const said = `You finished ${mail.title}, from ${mail.school}, on ${mail.on}. Well done. Your certificate is ready to download.`;
+export function certificateEmail(mail: Recipient & { title: string; school: School; on: string }): MailSend {
+  const said = `You finished ${mail.title}, from ${mail.school.name}, on ${mail.on}. Well done. Your certificate is ready to download.`;
+  const school = voiceOf(mail.school);
   return {
     to: mail.to,
+    ...(school && { fromName: school.name }),
     subject: `Your certificate for ${mail.title} is ready`,
-    text: `Hello ${mail.name},\n\n${said}\n\nAnyone can check it with the code printed on it.\n\nDownload it: ${mail.link}${SIGN_OFF}`,
+    text: `Hello ${mail.name},\n\n${said}\n\nAnyone can check it with the code printed on it.\n\nDownload it: ${mail.link}${endOf(school)}`,
     html: layout({
       origin: origin(mail.link),
       preview: said,
       label: 'Certificate',
       heading: 'Your certificate is ready',
+      school,
       body:
         paragraph(`Hello ${mail.name},`) +
         paragraph(said) +
@@ -1159,19 +1197,22 @@ export function complaintReceivedEmail(mail: Recipient & { number: string; by: s
 // M21 (STO-22, J14): someone bought a course, a test or a series for this person. `link` is where it opens, at the
 // workspace's address, where they sign in with their own code or PIN.
 // `name` is empty for an account that has not signed in yet: its name is theirs to give.
-export function giftEmail(mail: Recipient & { giver: string; title: string; school: string }): MailSend {
+export function giftEmail(mail: Recipient & { giver: string; title: string; school: School }): MailSend {
   const hello = mail.name ? `Hello ${mail.name},` : 'Hello,';
-  const said = `${mail.giver} gave you ${mail.title}, from ${mail.school}. It is yours to learn from now.`;
+  const said = `${mail.giver} gave you ${mail.title}, from ${mail.school.name}. It is yours to learn from now.`;
   const how = 'Sign in with this e-mail address: we send you a code, and it opens.';
+  const school = voiceOf(mail.school);
   return {
     to: mail.to,
+    ...(school && { fromName: school.name }),
     subject: `${mail.giver} gave you ${mail.title}`,
-    text: `${hello}\n\n${said}\n\n${how}\n${mail.link}${SIGN_OFF}`,
+    text: `${hello}\n\n${said}\n\n${how}\n${mail.link}${endOf(school)}`,
     html: layout({
       origin: origin(mail.link),
       preview: said,
-      label: mail.school,
+      label: mail.school.name,
       heading: `${mail.title} is yours`,
+      school,
       body: paragraph(hello) + paragraph(said) + paragraph(how) + button('Open it', mail.link),
     }),
   };

@@ -9,7 +9,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { ProjectView, TaskView } from '@/lib/data/projects';
 import { istDayKey, istTimeOfDay } from '@/lib/domain/time';
-import { BRAND } from '@/lib/schemas/common';
 
 // M07 T7: a task for one member, due at the end of a day; a new one starts in Backlog and its assignee is told.
 export function TaskDialog({
@@ -146,7 +145,7 @@ export function LinkRepositoryDialog({ projectId, installUrl }: { projectId: str
       trigger={<Button size="sm">Link the repository</Button>}
       icon={<PageIcon name="github" className="size-8" />}
       title="Link the repository"
-      description={`Install ${BRAND.product}’s GitHub App on it first.`}
+      description="Install the GitHub App on it first, with the link below."
       action={linkRepository}
       submitLabel="Link the repository"
       successMessage="Linked. Its commits arrive within a minute."

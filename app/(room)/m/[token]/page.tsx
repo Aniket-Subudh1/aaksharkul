@@ -9,6 +9,7 @@ import { AutoRefresh } from '@/components/auto-refresh';
 import { LiveRoom } from '@/components/live-room';
 import { RoomNotice } from '@/components/room-notice';
 import { Input } from '@/components/ui/input';
+import { hostSchool } from '@/lib/auth/host';
 import { getMeetingLink } from '@/lib/data/meetings';
 import { formatDay, formatTime } from '@/lib/format';
 import { meetingLink } from '@/lib/schemas/live';
@@ -92,12 +93,14 @@ async function Join({ params }: { params: PageProps<'/m/[token]'>['params'] }) {
       </RoomNotice>
     );
   }
+  // At a workspace's address or its own domain the meeting is that workspace's; a host's link is on the main site.
+  const at = (await hostSchool())?.school.name ?? BRAND.product;
   return (
     <div className="grid min-h-0 flex-1 place-items-center overflow-y-auto p-4 sm:p-8">
       <div className="grid w-full max-w-md items-center gap-8">
         <div className="grid content-start gap-5">
           <div className="grid gap-1.5">
-            <p className="text-[0.8125rem] text-white/60">{BRAND.product} · meeting</p>
+            <p className="text-[0.8125rem] text-white/60">{at} · meeting</p>
             <h1 className="font-display text-2xl text-balance">{session.title}</h1>
             <p className="text-sm text-white/70">
               {when} · hosted by {link.hosts}
@@ -134,7 +137,7 @@ async function Join({ params }: { params: PageProps<'/m/[token]'>['params'] }) {
                 `You were invited as ${person.email}. This link is yours alone.`
               ) : (
                 <>
-                  Have an {BRAND.product} account?{' '}
+                  Have an account?{' '}
                   <Link
                     href={`/login?next=/m/${token}`}
                     className="text-primary font-medium underline-offset-4 hover:underline"

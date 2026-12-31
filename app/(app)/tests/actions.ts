@@ -5,6 +5,7 @@ import { refresh } from 'next/cache';
 import mongoose from 'mongoose';
 import { action } from '@/lib/action';
 import { requireManage } from '@/lib/auth/access';
+import { schoolOf } from '@/lib/auth/host';
 import { writeAudit } from '@/lib/audit';
 import { presetRoles } from '@/lib/data/members';
 import { givenCounts, nameGrants, whomToGive } from '@/lib/data/test-people';
@@ -126,6 +127,7 @@ export const inviteToTest = action({ input: InviteToTest, can: 'member' }, async
     );
   }
   const day = Math.floor(Date.now() / DAY);
+  const school = await schoolOf(place.slug);
   await mailQueue().addBulk(
     input.emails.map((to) => ({
       name: 'send' as const,
@@ -136,6 +138,7 @@ export const inviteToTest = action({ input: InviteToTest, can: 'member' }, async
         opensAt: test.opensAt,
         closesAt: test.closesAt,
         link: linkUrl(place, link.token),
+        ...(school && { school }),
       }),
       opts: { jobId: `mail-test-invite-${String(link._id)}-${Buffer.from(to).toString('base64url')}-${day}` },
     })),

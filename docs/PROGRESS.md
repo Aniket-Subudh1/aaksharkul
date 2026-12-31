@@ -116,6 +116,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M25 T10 | The mock-ups of Part 2 (https://claude.ai/artifact/3XnuBohPufLnxf94bHumkF), drawn from the finished screens, with four points: the line "Own domain" stands under Address in Your brand, not in Workspace; the section is called "Own domain" until Part 3 adds the landing page; an add-on whose paid day is over stays on the console's list until it is turned off, and nothing is turned off by itself; in the console the add-on is lines at the left of the workspace's window and **Change add-on**, not a section of its own | @owner | Settled 1 Jan 2027: "yes build the screens as drawn, push it and deploy both". Approved as drawn, with all four points | — |
 | M25 Q3 | T5, on the main server. Asked on 1 Jan 2027 with the mock-ups, and not answered by "yes build the screens as drawn, push it and deploy both": may the web server's settings file there be changed so that a workspace's own domain is let in? It is checked on the server first (`caddy validate`), the old file kept beside it, and the web server reloaded, with no restart and no token. Later, for one certificate for all addresses: a Cloudflare token that may change the DNS records of the site domain, kept on that server, and a restart of about a second | @owner | Open. Until then a domain added on the live site stops at "Getting its certificate", and nothing else of the site depends on it | T5, T11 (AC-M25-07) |
 | M25 Q4 | The live bucket's rule. Pages on a workspace's own domain play videos and send files only if the bucket answers a page of any origin; `scripts/s3-setup.ts` now sets that (each request carries a signature of its own, which is what lets it in). May it be applied on the main server, with the server's own settings? | @owner | Open; asked 1 Jan 2027. Nothing changes for the main site or the addresses, which the rule already answers | T5 |
+| M25 Q5 | With the add-on, a student's scorecard and certificate still carry our mark and name: our lockup and "AAKSHARKUL" at the top of a scorecard and "Made by Aaksharkul on …" at its foot; "Aaksharkul · Issuing platform" as a certificate's second signature; and "Issued by Aaksharkul" on the page that checks a certificate's code. AC-M25-05 says our name is on no file a student gets. These are two files a student keeps, so their changed look is drawn first | @owner | Open; asked 1 Jan 2027. Recommended, with the add-on only: the workspace's own logo, or its kind's building, and its name at the top; "Made on <day> from the marks on record then." at the foot; the certificate's one signature, its teacher's; "Issued by <the workspace>" on the page that checks the code, which stays at the workspace's own address. Without the add-on nothing changes | T9, AC-M25-05 |
 | M26 Q19 | While the main server builds a release, its pages take about twice as long (0.5 s where 0.26 s), and in each of the last two deploys one request of about 150 from the laptop got no answer within 15 s. Whether the server stalled or the laptop's line did is not proven. Give the build less of the disk and the processor than the site (the deploy unit has `Nice=10` and nothing for the disk), or build off the server? | @dev | Weights for the deploy unit first (`IOWeight`, `CPUWeight`), measured over a deploy with a probe from the other server; building off the server when a second web server comes | — |
 | M26 Q18 | Google's monitoring agent came with both servers and has sent nothing since 20 Dec 2026: their account in Google's console lacks the two permissions it needs. It takes about 120 MB of memory and 4 % of a processor on each, and writes about 1,500 failures an hour into the server's log. Take it off, or give it the permissions? | @owner | Settled 31 Dec 2026: "yes remove it from both servers". Done the same evening | — |
 | M26 Q15–Q16 | Consent for children a school gives IDs to; the mail service (SES with tenants) | @owner | The school's, recorded; SES | M26 B11, T18 |
@@ -6905,3 +6906,41 @@ Found while running the browser tests of the task after this one. Both come from
 - `simple-course` on the build before: 5 of 7. One failure was the console's list. The other was a quiz whose tab closed as it opened, which is what a form does when the server refuses its action; it passed in the next run, and I did not find what had refused it. That first run had four parts and four long walks going at once.
 - `npm test` 2,306 of 2,306 on the working tree, which also holds the next task's changes; `npx tsc --noEmit` and `eslint` on the changed files clean.
 - The live server, read over ssh: 0 lines of this error and 0 error lines in all, in both web processes' journals.
+
+### 2027-01-01 · M25/T9, our name in what a student of a workspace with the add-on still got · Claude Code
+
+The list the entry of T11 left open under AC-M25-05, as far as it is words and a look that exists already. What is a new look of a file waits for the owner (M25 Q5).
+
+**Created** — nothing.
+
+**Changed**
+
+- **Six e-mails that spoke in our own voice** are the workspace's where it has the add-on, and only there: a guest's code for a test, a test's invitation by e-mail, a meeting's invitation and its cancellation, the course plan, a certificate's e-mail and a gift's. Its name is at the top and is the sender's name, with its logo and contact, its own sign-off, and no sentence that names us (`voiceOf`, `endOf` in `lib/domain/email-templates.ts`). For a workspace without the add-on each is word for word as it was. Their callers pass the workspace: `app/(auth)/t/[token]/actions.ts`, `app/(app)/tests/actions.ts`, `worker/jobs/mail.ts` (also the calendar file's organiser where a meeting has no host left), `worker/jobs/store.ts`, `lib/data/orders.ts`. `certificateEmail` and `giftEmail` now take the workspace as the others do, in place of its name alone.
+- **The page a meeting's link opens** (`app/(room)/m/[token]/page.tsx`) names the workspace whose address or domain it is opened at, in place of us, and asks "Have an account?".
+- **The Meetings screens** said "people from Aaksharkul" of whom a meeting may invite besides guests. They say the workspace's name, for every workspace: `app/(app)/meetings/page.tsx`, `[meetingId]/page.tsx`, `app/(room)/meetings/[meetingId]/room/page.tsx`, `components/meeting-dialog.tsx` and `meeting-people.tsx` (one more prop, `from`), `app/(app)/meetings/actions.ts`, and one message of `lib/schemas/live.ts`.
+- **A project's three sentences about the GitHub App** no longer name it: the dialog's link leads to it, and GitHub's own page names it (`project-forms.tsx`, the project's page, `lib/integrations/github.ts`).
+- `scripts/seed.ts` (test data only): the workspace with a connected domain has meetings, so that the walk of its student reads those screens for our name.
+- Tests: `lib/domain/email-templates.test.ts` (one new case: the six under a workspace's own name, without the add-on, and with no workspace); `tests/integration/projects.test.ts` (the sentence).
+- Documents: `docs/milestones/M25-sites.md` (§8.6a, new: what is under the workspace's own name, what stays ours, what waits), this file (M25 Q5).
+
+**Not done**
+
+- **A scorecard and a certificate still carry our mark and name with the add-on,** and the page that checks a certificate's code says "Issued by Aaksharkul": M25 Q5. That is a changed look of two files a student keeps, so it is drawn for the owner first.
+- **The address mail is sent from is ours,** and so are a calendar file's maker line and its identifiers, until mail comes from a workspace's own domain (M26 P9, D40). A PDF's author field goes with Q5.
+- The page a meeting's link opens was not opened in a browser at an own domain: no browser test makes a meeting with a link.
+
+**Assumptions**
+
+- **For a workspace without the add-on these six e-mails stay ours,** word for word: the criterion asks for the add-on's case, and changing whose voice they are in for everyone was not asked.
+- **"People from <the workspace>" on the Meetings screens is right for every workspace,** add-on or not: a meeting can invite that workspace's people and nobody else's, and the words were written before there were workspaces.
+- **The GitHub App needs no name in our sentences:** the link under the box leads to it.
+
+**Open questions** — M25 Q5, the owner's (§3).
+
+**Verification**
+
+- **Unit:** `npm test`, 2,306 of 2,306, one case new: the six e-mails under a workspace's own name (no word of us, its name as the sender, its sign-off, its contact), for a workspace without the add-on and with no workspace named (ours, word for word as before).
+- **Types, lint, format:** `npx tsc --noEmit` clean for the repository's files; `eslint` and `prettier --check` on every changed file clean.
+- **Integration, the whole suite in six parts:** 1,592 of 1,592 (325, 232, 269, 224, 225 and 317), with the meetings', the projects', the store's and the test links' files among them.
+- **In a browser, on builds of this tree:** the walk of a student of a workspace with its own domain, which now has Meetings: no screen it reaches says our name; the walks of the owner of a school that waits for its domain, of a teacher, and of a teacher where there are only tests: 4 of 4. `sites` 6 of 6, `home` and `workspaces` 6 of 6, `store` 14 of 14, `door` 5 of 5, `simple-course` 7 of 7 (after the entry before this one).
+- **Not verified:** no e-mail was read in a mailbox, only as the templates make them; the page a meeting's link opens was not opened; nothing on the live site.

@@ -11,9 +11,10 @@ import { Section } from '@/components/section';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { requireModule } from '@/lib/auth/modules';
+import { requireViewer } from '@/lib/auth/session';
 import { listMeetings, type MeetingRow } from '@/lib/data/meetings';
 import { formatDay, formatTime } from '@/lib/format';
-import { BRAND, page as pageParam, pageSize } from '@/lib/schemas/common';
+import { page as pageParam, pageSize } from '@/lib/schemas/common';
 
 export const metadata: Metadata = { title: 'Meetings' };
 
@@ -36,6 +37,8 @@ const STATE: Record<MeetingRow['state'], string> = {
 async function Meetings({ searchParams }: { searchParams: PageProps<'/meetings'>['searchParams'] }) {
   await connection();
   await requireModule('live');
+  // Whom a meeting may invite besides guests: the people of this workspace, named as it is.
+  const here = (await requireViewer('member')).workspace?.name ?? 'this workspace';
   const { page, up } = Search.parse(await searchParams);
   const list = await listMeetings(up, page);
   const columns = (past: boolean) => [
@@ -65,7 +68,7 @@ async function Meetings({ searchParams }: { searchParams: PageProps<'/meetings'>
       header: 'People',
       cell: (m: MeetingRow) => (
         <span className="text-xs">
-          {m.people} from {BRAND.product}
+          {m.people} from {here}
           {m.guests > 0 ? ` · ${m.guests} guest${m.guests === 1 ? '' : 's'}` : ''}
         </span>
       ),
@@ -90,10 +93,11 @@ async function Meetings({ searchParams }: { searchParams: PageProps<'/meetings'>
       <PageHeader
         icon={<PageIcon name="meetings" />}
         title="Meetings"
-        description={`Meetings outside classes, with people from ${BRAND.product} and guests by email. Everyone invited gets an email with the link and a calendar file.`}
+        description={`Meetings outside classes, with people from ${here} and guests by email. Everyone invited gets an email with the link and a calendar file.`}
         actions={
           list.canSchedule && (
             <MeetingDialog
+              from={here}
               trigger={
                 <Button>
                   <PlusIcon /> New meeting

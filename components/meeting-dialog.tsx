@@ -15,7 +15,16 @@ import { formatDay, formatTime } from '@/lib/format';
 // notification.
 // T19 (decision 13): while it runs only its people change, so the rest is text; "Invite people" in the room opens it
 // here (`?new=people`).
-export function MeetingDialog({ meeting, trigger }: { meeting?: MeetingDetail; trigger?: ReactNode }) {
+export function MeetingDialog({
+  meeting,
+  trigger,
+  from,
+}: {
+  meeting?: MeetingDetail;
+  trigger?: ReactNode;
+  // The workspace's name, for the words about whom it may invite.
+  from: string;
+}) {
   const start = meeting?.session.scheduledStart;
   const end = meeting?.session.scheduledEnd;
   const running = meeting?.session.state === 'live';
@@ -81,6 +90,7 @@ export function MeetingDialog({ meeting, trigger }: { meeting?: MeetingDetail; t
         </>
       )}
       <MeetingPeople
+        from={from}
         owner={meeting?.owner ?? null}
         initial={{
           coHosts: meeting?.coHosts ?? [],

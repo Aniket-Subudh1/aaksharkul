@@ -10,10 +10,10 @@ import { LiveRoom } from '@/components/live-room';
 import { RoomNotice } from '@/components/room-notice';
 import { Button } from '@/components/ui/button';
 import { requireModule } from '@/lib/auth/modules';
+import { requireViewer } from '@/lib/auth/session';
 import { getMeetingRoom } from '@/lib/data/meetings';
 import { istDayKey } from '@/lib/domain/time';
 import { formatDay, formatTime } from '@/lib/format';
-import { BRAND } from '@/lib/schemas/common';
 
 export const metadata: Metadata = { title: 'Meeting' };
 
@@ -34,6 +34,7 @@ export default function MeetingRoomPage({ params }: PageProps<'/meetings/[meetin
 async function Room({ params }: { params: PageProps<'/meetings/[meetingId]/room'>['params'] }) {
   await connection();
   await requireModule('live');
+  const here = (await requireViewer('member')).workspace?.name ?? 'this workspace';
   const { meetingId } = await params;
   const room = await getMeetingRoom(meetingId);
   const { session } = room;
@@ -101,7 +102,7 @@ async function Room({ params }: { params: PageProps<'/meetings/[meetingId]/room'
     return (
       <RoomNotice
         title={canStart ? 'Ready to start' : `You can start the meeting from ${formatTime(room.canStartAt)}`}
-        text={`It is set for ${when}. Everyone from ${BRAND.product} is told the moment you start, and anyone waiting on their own link can join with the passcode.`}
+        text={`It is set for ${when}. Everyone from ${here} is told the moment you start, and anyone waiting on their own link can join with the passcode.`}
       >
         {canStart ? (
           <div className="text-foreground">

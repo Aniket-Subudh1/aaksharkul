@@ -421,6 +421,16 @@ Every note is the one template `siteEmail`, once a day at most for each kind (`m
 
 `lib/integrations/mail.ts` gains `createMailDomain`, `mailDomainStatus`, `removeMailDomain`. With Amazon SES these are identity calls of its API, not SMTP: which service and which calls are settled in T1 with M26's choice (§19 Q13).
 
+### 8.6a Under its own name (SIT-06; T9)
+
+With the module a workspace shows under its own name alone: `ownName` on what a page or an e-mail knows of it (`School`, `lib/auth/host.ts` and `lib/domain/email-templates.ts`).
+
+- **Pages.** No "Powered by Aaksharkul" at the foot of its sign-in pages or beside its name (`components/lockup.tsx`, `AuthScreen`); its public page says "Welcome to"; a link to it, shared, says "Sign in to <name>". The page a meeting's link opens names the workspace whose address or domain it is opened at.
+- **E-mails.** What a workspace sends to those who learn there is under its name, with its logo, its contact and its own sign-off: sign-in codes, invitations, tests given and their reminders, announcements, records moved, an e-mail address changed. The e-mails that otherwise speak in our own voice are the workspace's too with the module, and only with it (`voiceOf`): a guest's code and a test's invitation, a meeting's invitation and its cancellation, the course plan, a certificate's and a gift's e-mail.
+- **Words that never needed our name.** The Meetings screens speak of "people from <the workspace>", which is whom a meeting may invite besides guests, for every workspace; a project's words about the GitHub App do not name it, as GitHub's own page does.
+- **Ours by law or by design, with the module too:** the seller where a learner pays, the receipt, the tax invoice and a refund's note; the legal pages; the page that reports a page; what the platform writes to a workspace's Owner and staff, who work on the main site.
+- **Ours until a task of its own:** the address mail is sent from, and with it a calendar file's maker line and identifiers, until mail comes from the workspace's own domain (§8.6); a scorecard's and a certificate's top, foot and second signature, and the page that checks a certificate's code (M25 Q5: a changed look of two files, drawn for the owner before it is built).
+
 ### 8.7 Shared and found (SIT-05; Part 1, T2 to T4)
 
 For every workspace, with or without the add-on. Nothing here reads a cookie. Each page's tags come from the reads the page itself is drawn from (`lib/data/store-public.ts`), and every address in a tag is built with `workspaceUrl` or from `APP_URL`, never from the request.

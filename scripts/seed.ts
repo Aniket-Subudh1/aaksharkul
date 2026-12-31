@@ -1451,7 +1451,8 @@ if (e2e) {
       { _id: place._id },
       domain
         ? {
-            $addToSet: { modules: 'site' },
+            // The connected one has meetings too, so that the walk of its student reads those screens for our name.
+            $addToSet: { modules: { $each: domain.active ? ['site', 'live'] : ['site'] } },
             $set: { sitePaidUntil: new Date('2027-12-31T00:00:00+05:30'), domain: domain.active ? domain.host : null },
             $unset: { siteRequestedAt: 1 },
           }
