@@ -10,12 +10,24 @@ import { Button } from '@/components/ui/button';
 import { Welcome } from '@/components/welcome';
 import { getPlatformSetting } from '@/lib/data/platform-settings';
 import { getMarketplace, MARKET_PAGE } from '@/lib/data/store-public';
+import { shareTags } from '@/lib/domain/sites';
+import { env } from '@/lib/env';
+import { BRAND } from '@/lib/schemas/common';
 import { OrderChoice } from './order-choice';
 
-export const metadata: Metadata = {
-  title: 'Explore courses',
-  description: 'Courses, tests and test series from teachers across India. Prices include GST.',
-};
+// M25 (SIT-05): the marketplace is known by one address a page. What someone searched for is no page of its own.
+export async function generateMetadata({ searchParams }: PageProps<'/explore'>): Promise<Metadata> {
+  const { q, page } = Search.parse(await searchParams);
+  return {
+    ...shareTags({
+      title: 'Explore courses',
+      description: 'Courses, tests and test series from teachers across India. Prices include GST.',
+      at: new URL(page > 1 ? `/explore?page=${page}` : '/explore', env().APP_URL).href,
+      site: BRAND.product,
+    }),
+    ...(q && { robots: { index: false, follow: true } }),
+  };
+}
 
 const Search = z.object({
   q: z.string().trim().max(80).catch(''),

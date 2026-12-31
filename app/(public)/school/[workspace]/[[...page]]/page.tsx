@@ -1,11 +1,39 @@
 import { Suspense } from 'react';
+import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { EnvelopeSimpleIcon, WhatsappLogoIcon } from '@phosphor-icons/react/ssr';
 import { PageNav } from '@/components/data-table';
 import { ListingCard } from '@/components/listing-card';
 import { Welcome } from '@/components/welcome';
+import { workspaceUrl } from '@/lib/auth/address';
 import { getWorkspaceStore, MARKET_PAGE } from '@/lib/data/store-public';
+import { shareTags } from '@/lib/domain/sites';
+
+type Asked = Pick<PageProps<'/school/[workspace]/[[...page]]'>, 'params'>['params'];
+
+// The workspace, and which page of what it sells: none for a path that names no page.
+async function asked(params: Asked) {
+  const { workspace: slug, page: [given, ...more] = [] } = await params;
+  const page = given === undefined ? 1 : /^[1-9]\d{0,3}$/.test(given) && more.length === 0 ? Number(given) : null;
+  return { slug, page };
+}
+
+// M25 (SIT-05): what a link to this page shows where it is shared, and what a search engine reads of it. An address
+// that sells nothing says nothing of itself.
+export async function generateMetadata({ params }: { params: Asked }): Promise<Metadata> {
+  const { slug, page } = await asked(params);
+  const found = page === null ? null : await getWorkspaceStore(slug, page);
+  if (!found || page === null || found.rows.length === 0) return {};
+  const { name, logo } = found.workspace.brand;
+  return shareTags({
+    title: name,
+    description: `${found.total} ${found.total === 1 ? 'course or test' : 'courses and tests'} on sale at ${name}. Prices include GST.`,
+    at: workspaceUrl(slug, page === 1 ? '/' : `/?page=${page}`),
+    site: name,
+    picture: 'key' in logo ? { url: workspaceUrl(slug, '/api/address/logo'), large: false } : null,
+  });
+}
 
 // M21 §7.1 (STO-02; the look approved on 27 Dec 2026): what a workspace sells, at its own address, for someone who is
 // not signed in. A workspace with nothing on sale opens on its sign-in, as before. The page number is part of the
@@ -18,10 +46,9 @@ export default function SchoolPage({ params }: PageProps<'/school/[workspace]/[[
   );
 }
 
-async function OnSale({ params }: Pick<PageProps<'/school/[workspace]/[[...page]]'>, 'params'>) {
+async function OnSale({ params }: { params: Asked }) {
   await connection();
-  const { workspace: slug, page: [given, ...more] = [] } = await params;
-  const page = given === undefined ? 1 : /^[1-9]\d{0,3}$/.test(given) && more.length === 0 ? Number(given) : null;
+  const { slug, page } = await asked(params);
   const found = page === null ? null : await getWorkspaceStore(slug, page);
   if (!found || page === null || found.total === 0) redirect('/login');
   if (found.rows.length === 0) redirect('/');

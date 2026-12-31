@@ -1,4 +1,5 @@
 import { Suspense, type ReactNode } from 'react';
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
@@ -20,8 +21,10 @@ import { NewLink } from '@/components/new-link';
 import { Review, Stars } from '@/components/review';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
+import { workspaceUrl } from '@/lib/auth/address';
 import { getPlatformSetting, getStoreState } from '@/lib/data/platform-settings';
 import { getCoursePage, type CoursePage } from '@/lib/data/store-public';
+import { shareTags } from '@/lib/domain/sites';
 import { env } from '@/lib/env';
 import { formatDate, formatDuration, formatRating, formatRupees, initials } from '@/lib/format';
 import { BRAND } from '@/lib/schemas/common';
@@ -37,6 +40,29 @@ const STEP_ICON: Record<LessonKind, typeof PlayCircleIcon> = {
 };
 const ABOUT = { course: 'About this course', test: 'About this test', series: 'About this series' } as const;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const A = { course: 'A course', test: 'A test', series: 'A test series' } as const;
+
+// M25 (SIT-05): what a link to this page shows where it is shared, and what a search engine reads of it. Its picture is
+// the cover, else the workspace's logo. A page that is not on sale says nothing of itself.
+export async function generateMetadata({ params }: PageProps<'/school/[workspace]/c/[slug]'>): Promise<Metadata> {
+  const { workspace, slug } = await params;
+  const found = await getCoursePage(workspace, slug);
+  if (!found) return {};
+  const { page, workspace: school } = found;
+  const { name, logo } = school.brand;
+  return shareTags({
+    title: `${page.title} · ${name}`,
+    description:
+      page.summary || `${A[page.item]} by ${name}. ${page.pricing === 'free' ? 'Free' : formatRupees(page.price)}.`,
+    at: workspaceUrl(school.slug, `/c/${page.slug}`),
+    site: name,
+    picture: page.cover
+      ? { url: workspaceUrl(school.slug, `/api/covers/${page.id}`), large: true }
+      : 'key' in logo
+        ? { url: workspaceUrl(school.slug, '/api/address/logo'), large: false }
+        : null,
+  });
+}
 
 // M21 §7.1 (STO-02, J2; the look approved on 27 Dec 2026): the page that sells one course, test or series, at its
 // workspace's address. It is the same for everyone: what depends on the address bar (a preview playing,

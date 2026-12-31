@@ -6391,3 +6391,30 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 - Read on the web the same day: Let's Encrypt's rate limits (50 new certificates a week for one registered domain; page updated 5 Aug 2026), Caddy's page on automatic HTTPS (a certificate on demand, after asking; a wildcard needs the DNS challenge), the Cloudflare DNS module of Caddy (a token with Zone Read and DNS Edit), and Meta's guidance on link previews from a copy (a picture under 600 KB, at least 300 px wide).
 - Measured: a 1600 × 640 JPEG at the quality the browser's cut uses (0.82) is 189 KB for shapes with grain and 602 KB for noise in every pixel, the hardest picture there is (made with `sharp`, not with a browser's own encoder). So a real cover stays well under 600 KB.
 - `npx prettier --check` on the five documents → clean. No code changed, so no suite was run.
+
+### 2026-12-31 · M25/T2, the tags of a shared link · Claude Code
+
+**Created** — `lib/domain/sites.ts` (`shareTags`: a public page's title and description, the one address it is known by, and its picture) with `lib/domain/sites.test.ts` (the milestone's §10.8).
+
+**Changed**
+
+- `app/(public)/school/[workspace]/c/[slug]/page.tsx`: a page that sells says its title with the workspace's name, its summary (without one, "A course by <workspace>. ₹499."), its own address as the canonical one, and its cover, or else the workspace's logo.
+- `app/(public)/school/[workspace]/[[...page]]/page.tsx`: a workspace's page says its name and how many things it sells. The tab says the workspace's name too, where it said "Aaksharkul".
+- `app/(public)/(site)/explore/page.tsx`: the marketplace is known by `/explore` and its page number; what someone searched for is marked as no page to index.
+
+**Not done**
+
+- A share picture of the workspace's own choosing comes with the landing page (Part 3).
+- A link reader that Next does not know as running no script gets the tags further down the page, where it may not look. WhatsApp's, Facebook's, X's, Telegram's, LinkedIn's, Slack's and Discord's are known to it (`node_modules/next/dist/shared/lib/router/utils/html-bots.js`).
+
+**Assumptions**
+
+- The words are written where they are used, and `shareTags` alone is shared by the three pages. The plan had the words as functions of their own; a summary is 160 characters at most (M21), so nothing needs cutting.
+- The picture's width and height are not said.
+
+**Open questions** — none.
+
+**Verification**
+
+- `npx vitest run --project unit lib/domain/sites.test.ts` → 4 pass. Types clean, lint without an error.
+- What a browser and a link reader get is in T4's entry.
