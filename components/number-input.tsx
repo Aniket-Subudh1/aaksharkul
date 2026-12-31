@@ -4,16 +4,18 @@ import type { ComponentProps } from 'react';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/cn';
 
-type Range = { min?: number; max?: number; step?: number | 'any' };
+// `or`: a word it takes in place of a number, such as AB for absent.
+type Range = { min?: number; max?: number; step?: number | 'any'; or?: string };
 
 // What is wrong with a typed number, in words that say how to put it right.
-function problemOf(typed: string, { min, max, step = 1 }: Range): string {
+function problemOf(typed: string, { min, max, step = 1, or }: Range): string {
   const text = typed.trim();
-  if (text === '') return '';
-  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(text)) return `Write a number, like ${max ?? Math.max(min ?? 1, 1)}.`;
+  if (text === '' || text.toUpperCase() === or) return '';
+  const word = or ? `, or ${or}` : '';
+  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(text)) return `Write a number, like ${max ?? Math.max(min ?? 1, 1)}${word}.`;
   const value = Number(text);
   if (min !== undefined && max !== undefined && (value < min || value > max)) {
-    return `Write a number from ${min} to ${max.toLocaleString('en-IN')}.`;
+    return `Write a number from ${min} to ${max.toLocaleString('en-IN')}${word}.`;
   }
   if (min !== undefined && value < min) return min === 0 ? 'Write 0 or more.' : `Write ${min} or more.`;
   if (max !== undefined && value > max) return `Write ${max.toLocaleString('en-IN')} or less.`;
@@ -33,20 +35,22 @@ export function NumberInput({
   min,
   max,
   step,
+  or,
   unit,
   className,
   ...input
 }: Omit<ComponentProps<typeof Input>, 'type' | 'min' | 'max' | 'step' | 'ref'> & Range & { unit?: string }) {
+  const check = (el: HTMLInputElement | null) => el?.setCustomValidity(problemOf(el.value, { min, max, step, or }));
+  // Some phones' number keys have no minus, and none has letters.
+  const letters = or !== undefined || min === undefined || min < 0;
   const box = (
     <Input
       autoComplete="off"
+      autoCapitalize={or && 'characters'}
       {...input}
-      // Some phones' number keys have no minus.
-      inputMode={min === undefined || min < 0 ? 'text' : step === undefined || step === 1 ? 'numeric' : 'decimal'}
-      ref={(el) => el?.setCustomValidity(problemOf(el.value, { min, max, step }))}
-      onInput={(event) =>
-        event.currentTarget.setCustomValidity(problemOf(event.currentTarget.value, { min, max, step }))
-      }
+      inputMode={letters ? 'text' : step === undefined || step === 1 ? 'numeric' : 'decimal'}
+      ref={check}
+      onInput={(event) => check(event.currentTarget)}
       className={cn('tabular-nums', unit ? UNIT_ROOM[unit.length > 3 ? 'long' : 'short'] : 'w-28', className)}
     />
   );

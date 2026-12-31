@@ -32,7 +32,7 @@ import { SyncRun } from '@/lib/models/sync-run';
 import { User } from '@/lib/models/user';
 import { computeQueue, mailQueue, redis, syncQueue } from '@/lib/queue';
 import { githubProject } from '@/worker/jobs/github';
-import { enroll, form, makeOffering, makeUser, markedBy, RULES, signInAs } from '../factories';
+import { enroll, form, makeOffering, makeUser, markedBy, marksPage, RULES, signInAs } from '../factories';
 
 const github = vi.hoisted(() => ({
   githubConfigured: () => true,
@@ -373,13 +373,12 @@ describe('GitHub (T4, T5)', () => {
 });
 
 describe('project reviews (T8, decision 2)', () => {
-  const marks = (reviewId: string, w: World, a: (string | number)[], b: (string | number)[]) =>
-    form({
-      reviewId,
-      'part[]': RULES.project.parts.map((part) => part.key),
-      'student[]': [String(w.a._id), String(w.b._id)],
-      'mark[]': [...a, ...b].map(String),
-    });
+  type Lines = [a: (string | number)[], b: (string | number)[]];
+  const NONE = ['', '', '', '', '', ''];
+  const marks = (reviewId: string, w: World, now: Lines, was: Lines = [NONE, NONE]) => {
+    const [boxes, opened] = [now, was].map((lines) => lines.map((line) => line.map(String)));
+    return form({ reviewId, ...marksPage(RULES.project.parts, [w.a, w.b], boxes, opened) });
+  };
 
   it('hold a live class for the team only, and their marks become the project internal (AC-M07-05)', async () => {
     const w = await world('tracker');
@@ -397,12 +396,12 @@ describe('project reviews (T8, decision 2)', () => {
     expect(
       (await Notification.find({ kind: 'live.scheduled' }, { userId: 1 }).lean()).map((n) => String(n.userId)).sort(),
     ).toEqual([String(w.a._id), String(w.b._id)].sort());
-    expect(await saveReviewMarks(marks(String(first._id), w, [4, 4, 8, 8, 7, 8], [3, 3, 6, 6, 6, 6]))).toMatchObject({
-      ok: true,
-    });
-    expect(
-      await saveReviewMarks(marks(String(second._id), w, [5, 4, 9, 7, 8, 9], ['', '', '', '', '', ''])),
-    ).toMatchObject({
+    const [one, two]: Lines = [
+      [4, 4, 8, 8, 7, 8],
+      [3, 3, 6, 6, 6, 6],
+    ];
+    expect(await saveReviewMarks(marks(String(first._id), w, [one, two]))).toMatchObject({ ok: true });
+    expect(await saveReviewMarks(marks(String(second._id), w, [[5, 4, 9, 7, 8, 9], NONE]))).toMatchObject({
       ok: true,
     });
     expect(await AuditLog.countDocuments({ action: 'project.review_marked', entityId: String(first._id) })).toBe(2);
@@ -410,9 +409,9 @@ describe('project reviews (T8, decision 2)', () => {
     // (4+5)/2 + 4 + 8.5 + 7.5 + 7.5 + 8.5 = 40.5; the second student's only review gives 30.
     expect(await InternalMark.findOne({ studentId: w.a._id }).lean()).toMatchObject({ components: { project: 40.5 } });
     expect(await InternalMark.findOne({ studentId: w.b._id }).lean()).toMatchObject({ components: { project: 30 } });
-    expect(await saveReviewMarks(marks(String(first._id), w, [6, 4, 8, 8, 7, 8], [3, 3, 6, 6, 6, 6]))).toMatchObject({
+    expect(await saveReviewMarks(marks(String(first._id), w, [[6, 4, 8, 8, 7, 8], two], [one, two]))).toMatchObject({
       code: 'VALIDATION',
-      message: 'Relevance is out of 5.',
+      fieldErrors: { [`mark-${String(w.a._id)}-projectRelevance`]: ['Relevance is out of 5.'] },
     });
     expect(await deleteReview(form({ reviewId: String(first._id) }))).toMatchObject({ code: 'CONFLICT' });
     expect(
@@ -420,15 +419,46 @@ describe('project reviews (T8, decision 2)', () => {
         form({
           offeringId: String(w.offering._id),
           component: 'project',
-          'part[]': ['projectReport'],
-          'student[]': [String(w.a._id)],
-          'mark[]': ['9'],
+          ...marksPage([{ key: 'projectReport', max: 10 }], [w.a], [['9']]),
         }),
       ),
     ).toMatchObject({ code: 'VALIDATION', message: expect.stringContaining('marks have changed') });
     await Offering.updateOne({ _id: w.offering._id }, { $set: { lockedAt: new Date() } });
-    expect(await saveReviewMarks(marks(String(first._id), w, [5, 4, 8, 8, 7, 8], [3, 3, 6, 6, 6, 6]))).toMatchObject({
+    expect(await saveReviewMarks(marks(String(first._id), w, [[5, 4, 8, 8, 7, 8], two], [one, two]))).toMatchObject({
       code: 'LOCKED',
+    });
+  });
+
+  it('keep the marks somebody else gave since the page was opened', async () => {
+    const w = await world('tracker');
+    const id = await made(w, [w.a, w.b]);
+    const day = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+    await saveReview(form({ projectId: id, title: 'Mid-semester', date: day, time: '10:00' }));
+    const [{ _id }] = await ProjectReview.find({ projectId: id }).lean();
+    const save = (...lines: Lines[]) => saveReviewMarks(marks(String(_id), w, lines[0], lines[1]));
+    const kept = async (who: { _id: Types.ObjectId }) =>
+      (await ProjectReview.findById(_id).lean())?.marks.find((one) => one.studentId.equals(who._id))?.criteria;
+    // Two reviewers mark a student each from the same empty page, in the same moment.
+    const [relevance, report] = [
+      [4, '', '', '', '', ''],
+      ['', '', '', '', '', 9],
+    ];
+    expect(await Promise.all([save([relevance, NONE]), save([NONE, report])])).toMatchObject([
+      { ok: true },
+      { ok: true },
+    ]);
+    expect([await kept(w.a), await kept(w.b)]).toEqual([{ projectRelevance: 4 }, { projectReport: 9 }]);
+    // The empty page still stands open.
+    expect(await save([report, NONE])).toMatchObject({ ok: true });
+    expect([await kept(w.a), await kept(w.b)]).toEqual([
+      { projectRelevance: 4, projectReport: 9 },
+      { projectReport: 9 },
+    ]);
+    expect(await save([[5, '', '', '', '', ''], NONE])).toMatchObject({
+      code: 'VALIDATION',
+      fieldErrors: {
+        [`mark-${String(w.a._id)}-projectRelevance`]: ['Changed to 4 meanwhile. Type 4 to go on, or reload the page.'],
+      },
     });
   });
 });

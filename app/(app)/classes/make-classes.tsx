@@ -43,13 +43,17 @@ export function MakeClasses({ termId, term, plan }: { termId: string; term: stri
   const chosenByStudents = total(making, (batch) => classesOf(batch, 'chosen'));
   const unplaced = total(making, (batch) => batch.unplaced);
   const bare = plan.batches.filter((batch) => pickOf(batch) !== OUT && classesOf(batch, 'courses') === 0);
-  // Why nothing would be made for some batches: they have their classes, sit the term out, or have no courses then.
+  const unmarked = plan.batches.filter((batch) => pickOf(batch) !== OUT && batch.noPolicy[Number(pickOf(batch)) - 1]);
+  // Why nothing would be made for some batches: they have their classes, sit the term out, no marking policy counts for
+  // them, or they have no courses then.
   const why = (batches: readonly Batch[]) =>
     batches.every((batch) => pickOf(batch) === OUT)
       ? 'None'
-      : batches.some((batch) => classesOf(batch, 'courses') > 0)
-        ? 'Made'
-        : 'No courses';
+      : batches.some((batch) => unmarked.includes(batch))
+        ? 'No policy'
+        : batches.some((batch) => classesOf(batch, 'courses') > 0)
+          ? 'Made'
+          : 'No courses';
 
   const semesters = (batches: readonly Batch[], label: string) => {
     const picks = new Set(batches.map(pickOf));
@@ -173,8 +177,14 @@ export function MakeClasses({ termId, term, plan }: { termId: string; term: stri
           })}
         </ul>
         <FieldErrors name="batches[]" />
-        {(bare.length > 0 || chosenByStudents > 0 || unplaced > 0 || plan.noSemester > 0) && (
+        {(unmarked.length > 0 || bare.length > 0 || chosenByStudents > 0 || unplaced > 0 || plan.noSemester > 0) && (
           <ul className="text-muted-foreground mt-3 grid gap-1 text-[0.8125rem]">
+            {unmarked.length > 0 && (
+              <li>
+                No marking policy counts for {someOf(unmarked.map((batch) => batch.name))} yet, so nothing is made for{' '}
+                {unmarked.length === 1 ? 'it' : 'them'}.
+              </li>
+            )}
             {bare.length > 0 && (
               <li>
                 {someOf(bare.map((batch) => batch.name))} {bare.length === 1 ? 'has' : 'have'} no courses in the

@@ -88,8 +88,19 @@ export function termNow<T extends Dates>(terms: readonly T[], now: Date, ahead =
 
 // --- How far a university is set up ---
 
-export const SETUP_STEPS = ['departments', 'programmes', 'intakes', 'terms', 'courses', 'people', 'classes'] as const;
+export const SETUP_STEPS = [
+  'departments',
+  'programmes',
+  'intakes',
+  'terms',
+  'courses',
+  'people',
+  'marking',
+  'classes',
+] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
+// The steps a university has, each done or not: the marking policy is one only where marks are kept.
+export type SetupDone = Partial<Record<SetupStep, boolean>>;
 
 // Which steps are done. Its people are there once a student has a batch, as classes are made for a batch's students.
 export function setupDone(state: {
@@ -100,8 +111,9 @@ export function setupDone(state: {
   courses: number;
   students: number;
   unplaced: number;
+  policies: number | null;
   classes: number;
-}): Record<SetupStep, boolean> {
+}): SetupDone {
   return {
     departments: state.departments > 0,
     programmes: state.programs > 0,
@@ -109,6 +121,7 @@ export function setupDone(state: {
     terms: state.terms > 0,
     courses: state.courses > 0,
     people: state.students > state.unplaced,
+    ...(state.policies !== null && { marking: state.policies > 0 }),
     classes: state.classes > 0,
   };
 }

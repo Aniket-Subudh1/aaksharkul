@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { QueueEvents } from 'bullmq';
 import { Redis } from 'ioredis';
 import type { Types } from 'mongoose';
-import { importEndSem, publishGradeSheets } from '@/app/(app)/admin/exams/actions';
+import { importEndSem, publishGradeSheets } from '@/app/(app)/exams/actions';
 import { saveCoMap } from '@/app/(app)/catalog/actions';
 import { requestAttainment } from '@/app/(app)/courses/[offeringId]/outcomes/actions';
 import { recomputeAttainment } from '@/lib/data/attainment';

@@ -1,10 +1,13 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import mongoose, { type Types } from 'mongoose';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { db } from '@/lib/db';
 import { rulesFrom } from '@/lib/domain/old-marking';
+import { Offering } from '@/lib/models/offering';
 import { OldGrades, OldPolicy } from '@/lib/schemas/old-marking';
-import { newId } from '../factories';
+import { moveToM24 } from '@/scripts/migrate-m24';
+import { makeOffering, markedBy, newId, RULES } from '../factories';
 
 // M24 (§13): `scripts/sync-indexes.ts` as every deploy runs it, on a database the release before wrote. It is one of its
 // own, and is written and read through the driver, as the models of these tests have today's shape.
@@ -354,6 +357,23 @@ describe('the marking of the release before', () => {
     expect((await one('offerings', unruled))?.policy).toBeNull();
     expect((await one('offerings', theory))?.policy).toMatchObject({ version: 1, rules: rulesOf(NOW, GRADES) });
     expect(await collection('markingPolicies').find().toArray()).toMatchObject([{ rules: changed, version: 2 }]);
+  });
+});
+
+describe('a class of the release before that is given a policy while the others are moved', () => {
+  it('keeps what it is given', async () => {
+    await db();
+    const [mine, other] = [await makeOffering(), await makeOffering()];
+    await Offering.collection.updateMany({ _id: { $in: [mine._id, other._id] } }, { $unset: { policy: 1 } });
+    const given = { ...markedBy(RULES), name: 'Given meanwhile' };
+    const write = Offering.collection.updateOne.bind(Offering.collection);
+    vi.spyOn(Offering.collection, 'updateOne').mockImplementationOnce(async (...args: Parameters<typeof write>) => {
+      await write({ _id: mine._id }, { $set: { policy: given } });
+      return write(...args);
+    });
+    await moveToM24();
+    const nameIn = async (which: typeof mine) => (await Offering.findById(which._id).lean())?.policy?.name;
+    expect([await nameIn(mine), await nameIn(other)]).toEqual(['Given meanwhile', 'Earlier marking rules']);
   });
 });
 

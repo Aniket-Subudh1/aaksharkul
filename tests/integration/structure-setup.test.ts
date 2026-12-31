@@ -40,14 +40,17 @@ import { Course } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Department } from '@/lib/models/department';
 import { Intake } from '@/lib/models/intake';
+import { MarkingPolicy } from '@/lib/models/marking-policy';
 import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
 import { Role } from '@/lib/models/role';
 import { School } from '@/lib/models/school';
 import { Term } from '@/lib/models/term';
+import { Workspace } from '@/lib/models/workspace';
+import { FIRST_RULES } from '@/lib/schemas/marking';
 import type { Permission } from '@/lib/schemas/permissions';
-import { withWorkspace } from '@/lib/tenancy';
+import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
 import {
   form,
   makeCourse,
@@ -1214,6 +1217,7 @@ describe('the activity log and the set-up’s progress', () => {
       term('GS5', '2035-01-04T18:30:00.000Z', '2035-05-19T18:30:00.000Z'),
       term('GS6', '2034-07-14T18:30:00.000Z', '2034-12-09T18:30:00.000Z'),
     ]);
+    await MarkingPolicy.create({ name: 'Counted', fromYear: 2035, rules: FIRST_RULES, updatedBy: newId() });
     await makeOffering();
     await makeUser({ programId: program._id, intakeId: intake._id });
     await makeUser();
@@ -1230,6 +1234,7 @@ describe('the activity log and the set-up’s progress', () => {
       noSemester: plus('noSemester', 1),
       noCourses: plus('noCourses', 1),
       noDepartment: plus('noDepartment', 1),
+      policies: plus('policies', 1),
       classes: plus('classes', 1),
       students: plus('students', 2),
       unplaced: plus('unplaced', 1),
@@ -1257,10 +1262,13 @@ describe('a new university', () => {
     expect(await inside(getSetupState)).toEqual({
       ...{ schools: 0, departments: 0, programs: 0, intakes: 0, terms: 0, courses: 0, classes: 0 },
       ...{ noDepartment: 0, noCourses: 0, noSemester: 0, students: 0, unplaced: 0, teachers: false, lastTerm: null },
+      policies: null,
     });
-    // The first so many steps are done and no other, by the counts and by the short answer.
+    // The first so many steps are done and no other, by the counts and by the short answer. No marks are kept here yet,
+    // so a marking policy is none of them.
     const expectDone = async (steps: number) => {
-      const done = Object.fromEntries(SETUP_STEPS.map((step, i) => [step, i < steps]));
+      const asked = SETUP_STEPS.filter((step) => step !== 'marking');
+      const done = Object.fromEntries(asked.map((step, i) => [step, i < steps]));
       const state = await inside(getSetupState);
       expect([state && setupDone(state), await inside(getSetupDone)]).toEqual([done, done]);
     };
@@ -1289,6 +1297,11 @@ describe('a new university', () => {
     await expectDone(6);
     await inside(() => makeOffering());
     await expectDone(7);
+    const _id = await inside(workspaceInScope);
+    await Workspace.updateOne({ _id }, { $addToSet: { modules: 'evaluation' } });
+    expect(await inside(getSetupDone)).toMatchObject({ people: true, marking: false, classes: true });
+    await inside(() => MarkingPolicy.create({ name: 'Rules', rules: FIRST_RULES, updatedBy: newId() }));
+    expect(await inside(getSetupDone)).toMatchObject({ marking: true });
   });
 
   it('has teachers once somebody who teaches was added, whoever runs it, keeps a part of it or studies there', async () => {

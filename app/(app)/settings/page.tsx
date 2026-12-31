@@ -2,19 +2,19 @@ import { Suspense, type ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { z } from 'zod';
 import { requestGithubSync } from '../courses/[offeringId]/projects/actions';
 import { changeAddress, deleteWorkspace, renameWorkspace, retryJob, saveBrand, saveLogo, setUses } from './actions';
 import { BrandFields, SignInPicture, type Look } from './brand-fields';
 import { SettingsSection } from './forms';
+import { SettingsFrame, sectionsFor } from './frame';
 import { Row, Rows } from './rows';
 import { ActionForm, Field } from '@/components/action-form';
 import { DataTable } from '@/components/data-table';
-import { FilterForm } from '@/components/filter-form';
 import { FormDialog } from '@/components/form-dialog';
-import { PageHeader } from '@/components/page-header';
-import { PageIcon, type PageIconName } from '@/components/page-icon';
+import { PageIcon } from '@/components/page-icon';
 import { PageSkeleton } from '@/components/page-skeleton';
 import { PictureDrop } from '@/components/picture-drop';
 import { USES, WorkspaceTile } from '@/components/school-art';
@@ -22,72 +22,36 @@ import { UsesChoice } from '@/components/school-board';
 import { Section } from '@/components/section';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
-import { viewerHas } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { listAudit } from '@/lib/data/audit';
 import { getBrand } from '@/lib/data/brand';
 import { getGithub, listExamRuns, listFailedJobs, type ExamRun } from '@/lib/data/integrations';
 import { whatIsInside } from '@/lib/data/workspaces';
-import { settingsOn, usesOf } from '@/lib/domain/modules';
+import { usesOf } from '@/lib/domain/modules';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { page as pageParam, pageSize } from '@/lib/schemas/common';
-import { SETTINGS } from '@/lib/schemas/settings';
 
 export const metadata: Metadata = { title: 'Settings' };
 
-// Every section in the page's order. One of a module the workspace does not have is not there.
-type SectionItem = { key: string; label: string; icon: PageIconName; on?: (viewer: Viewer) => boolean; show: Show };
-type Show = (viewer: Viewer, page: number) => ReactNode;
-
-const setting = (key: keyof typeof SETTINGS, icon: PageIconName, show: Show): SectionItem => ({
-  key,
-  label: SETTINGS[key].label,
-  icon,
-  on: (viewer) => settingsOn(key, viewer.workspace?.modules ?? []),
-  show,
-});
-
-const SECTIONS: readonly SectionItem[] = [
-  { key: 'workspace', label: 'Workspace', icon: 'settings', show: (viewer) => <WorkspaceSection viewer={viewer} /> },
-  { key: 'brand', label: 'Your brand', icon: 'globe', show: (viewer) => <BrandSection viewer={viewer} /> },
-  setting('lessons', 'lessons', () => <SettingsSection name="lessons" icon="lessons" />),
-  setting('video', 'video', () => <SettingsSection name="video" icon="video" />),
-  setting('attendance', 'live', () => <SettingsSection name="attendance" icon="live" />),
-  {
-    ...setting('attendanceRule', 'attendance', () => <SettingsSection name="attendanceRule" icon="attendance" />),
-    // Attendance comes from live classes alone.
-    on: (viewer) => viewerHas(viewer, 'structure') && viewerHas(viewer, 'live'),
-  },
-  setting('codeRunner', 'code', () => <SettingsSection name="codeRunner" icon="code" />),
-  setting('proctoring', 'proctoring', () => <SettingsSection name="proctoring" icon="proctoring" />),
-  setting('ceTrend', 'marks', () => <SettingsSection name="ceTrend" icon="marks" />),
-  setting('attainment', 'outcomes', () => <SettingsSection name="attainment" icon="outcomes" />),
-  setting('projects', 'projects', () => <SettingsSection name="projects" icon="projects" />),
-  setting('engagement', 'engagement', () => <SettingsSection name="engagement" icon="engagement" />),
-  {
-    key: 'github',
-    label: 'GitHub',
-    icon: 'github',
-    on: (viewer) => viewerHas(viewer, 'projects'),
-    show: () => <GithubSection />,
-  },
-  {
-    key: 'exams',
-    label: 'Exam section',
-    icon: 'exams',
-    on: (viewer) => viewerHas(viewer, 'evaluation'),
-    show: () => <ExamSection />,
-  },
-  { key: 'jobs', label: 'Background work that failed', icon: 'integrations', show: () => <JobsSection /> },
-  {
-    key: 'activity',
-    label: 'Activity log',
-    icon: 'history',
-    on: (viewer) => viewer.permissions.has('audit.view'),
-    show: (_, page) => <ActivitySection page={page} />,
-  },
-];
+// What each section of the page shows.
+const SHOW: Partial<Record<string, (viewer: Viewer, page: number) => ReactNode>> = {
+  workspace: (viewer) => <WorkspaceSection viewer={viewer} />,
+  brand: (viewer) => <BrandSection viewer={viewer} />,
+  lessons: () => <SettingsSection name="lessons" icon="lessons" />,
+  video: () => <SettingsSection name="video" icon="video" />,
+  attendance: () => <SettingsSection name="attendance" icon="live" />,
+  attendanceRule: () => <SettingsSection name="attendanceRule" icon="attendance" />,
+  codeRunner: () => <SettingsSection name="codeRunner" icon="code" />,
+  proctoring: () => <SettingsSection name="proctoring" icon="proctoring" />,
+  ceTrend: () => <SettingsSection name="ceTrend" icon="chart" />,
+  attainment: () => <SettingsSection name="attainment" icon="outcomes" />,
+  projects: () => <SettingsSection name="projects" icon="projects" />,
+  engagement: () => <SettingsSection name="engagement" icon="engagement" />,
+  github: () => <GithubSection />,
+  exams: () => <ExamSection />,
+  jobs: () => <JobsSection />,
+  activity: (_, page) => <ActivitySection page={page} />,
+};
 
 const Search = z.object({
   section: z.string().max(20).optional().catch(undefined),
@@ -102,50 +66,17 @@ export default function SettingsPage({ searchParams }: PageProps<'/settings'>) {
   );
 }
 
-// Everything about the workspace on one page: the sections on the left, the chosen one on the right as text, each with
-// its Edit.
 async function Settings({ searchParams }: { searchParams: PageProps<'/settings'>['searchParams'] }) {
   await connection();
   const viewer = await requireViewer('workspace.settings');
   const { section, page } = Search.parse(await searchParams);
-  const sections = SECTIONS.filter((s) => s.on?.(viewer) ?? true);
-  const current = sections.find((s) => s.key === section) ?? sections[0];
+  const sections = sectionsFor(viewer);
+  const current = sections.find((one) => one.key === section) ?? sections[0];
+  if (current.href) redirect(current.href);
   return (
-    <>
-      <PageHeader
-        icon={<PageIcon name="settings" />}
-        title="Settings"
-        description="Everything about your workspace, in one place."
-      />
-      <div className="grid items-start gap-4 lg:grid-cols-[14.5rem_minmax(0,1fr)]">
-        <nav aria-label="Settings sections" className="surface grid gap-0.5 p-2 max-lg:hidden">
-          {sections.map(({ key, label, icon }) => (
-            <Link
-              key={key}
-              href={`/settings?section=${key}`}
-              scroll={false}
-              aria-current={key === current.key ? 'page' : undefined}
-              className="hover:bg-foreground/[0.04] aria-[current=page]:bg-brand-soft aria-[current=page]:text-brand-ink flex min-h-9 items-center gap-2.5 rounded-[0.625rem] px-2.5 py-1.5 text-[0.9375rem] leading-tight font-medium"
-            >
-              <PageIcon name={icon} className="size-5" />
-              {label}
-            </Link>
-          ))}
-        </nav>
-        <div className="lg:hidden sm:[&_form>div]:ml-0">
-          <FilterForm action="/settings">
-            <NativeSelect key={current.key} name="section" aria-label="Section" defaultValue={current.key}>
-              {sections.map(({ key, label }) => (
-                <NativeSelectOption key={key} value={key}>
-                  {label}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </FilterForm>
-        </div>
-        <div className="grid min-w-0 gap-4">{current.show(viewer, page)}</div>
-      </div>
-    </>
+    <SettingsFrame viewer={viewer} current={current.key}>
+      {SHOW[current.key]?.(viewer, page)}
+    </SettingsFrame>
   );
 }
 
@@ -482,7 +413,7 @@ async function ExamSection() {
             cell: (r) =>
               r.intake && (
                 <Button asChild variant="outline" size="sm">
-                  <Link href={`/admin/exams/${r.intake.id}${r.termId ? `?term=${r.termId}` : ''}`}>Open</Link>
+                  <Link href={`/exams/${r.intake.id}${r.termId ? `?term=${r.termId}` : ''}`}>Open</Link>
                 </Button>
               ),
           },

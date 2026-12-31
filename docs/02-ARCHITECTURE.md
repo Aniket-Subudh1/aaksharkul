@@ -69,7 +69,8 @@ Paths are exact. A milestone that adds a folder adds it here in the same commit.
 │   │   ├── catalog · meetings · notifications · profile · reports · results · tests
 │   │   ├── people · settings    who is here and what they may do; the workspace's own settings (M19, M20)
 │   │   ├── structure/… · classes   a university's departments, programmes and terms; a term's classes (M24)
-│   │   ├── admin/…              the exam section's work and the activity log
+│   │   ├── exams/…              the exam section's work: from the marks teachers gave to grade sheets (M24)
+│   │   ├── admin/…              the activity log
 │   │   └── actions.ts · error.tsx · layout.tsx
 │   ├── (attempt)/               a quiz or test being taken, full screen; take/ is the page of one taken at the edge
 │   ├── (room)/                  a live class or meeting, full screen; m/[token] for a meeting guest
@@ -202,7 +203,7 @@ Any read of `cookies()`, `headers()`, `params`, `searchParams`, `connection()` o
 
 - There is no `loading.tsx` under `(app)`: a segment's `loading.tsx` is a boundary that shows on every click into it.
 - **A New modal asks the server nothing to open or close** (M18b). Its page renders it from the start, closed, and its button is a `NewLink`, which puts `?new=…` in the browser's history itself; `FormDialog` follows the address. After a save it closes as the page shows what the action's answer brought, and the result is said at the foot of the screen, or at its top while another window is open (`toaster`): no pause, and a create loads one page. Nothing changes the address or asks for another page before that moment, because Next then drops what the action brought back and reads the page again. Nor is the page asked for once more after it (M24): `refresh()` at an address changed in the browser alone is, to Next 16.4, a page that moved, so it asks twice, and a window opened meanwhile may not come. A modal a row opens (its Edit, a panel) shows that row's own values, so the page renders it only while the address names it, at the cost of one request. A window whose choices depend on one made in it asks for just that (M24): the classes and teachers of another batch (`?for=<batch>`, `app/(app)/classes/for-batch.tsx`), how many students each section of a batch has (`countSections`).
-- The exceptions keep `<Suspense fallback={<PageSkeleton />}>` in the page because they can take longer than a skeleton lasts: the reports, the exam pages, the audit log, Integrations, and a student's engagement page (which can call the AI).
+- The exceptions keep `<Suspense fallback={<PageSkeleton />}>` in the page because they can take longer than a skeleton lasts: the reports, the audit log, Integrations, and a student's engagement page (which can call the AI).
 - `(attempt)`, `(room)`, `(auth)`, `(platform)` and `(public)` have no such layout boundary and keep one boundary per page.
 - **A build reads no database.** A page kept for everyone (the policies under `/legal`) reads its records through `'use cache'` functions only after awaiting a route parameter, and its route's sample parameter names nothing; a read with no parameter to wait for waits for the request (`connection()`). CI builds with no database at all.
 - **A static shell is one for every host.** Nothing about a workspace may be written into it: a title inside the app carries no product name, and the name and picture at the top of the menu are a hole filled for each request (§8.5).
@@ -353,7 +354,7 @@ The other sweeps need no escape: they read the platform-wide list of active work
 6. stamps it on a new document at `validate`, and refuses to save or delete (`doc.deleteOne()`) a document whose `workspaceId` differs from the scope;
 7. refuses `estimatedDocumentCount` inside a workspace, because it takes no filter.
 
-Fixed by hand, because the hooks cannot see them: the `estimatedDocumentCount` calls on tenant-owned collections (they became `countDocuments`), and the two `$lookup` stages (`lib/data/classroom.ts`, `lib/data/offerings.ts`), which match `workspaceId` themselves. `withWorkspace` awaits its work inside the scope, so a query returned unexecuted still runs there; the scope survives `connection.transaction` callbacks because they run in the same async context. Tested by `tests/integration/tenancy.test.ts`.
+Fixed by hand, because the hooks cannot see them: the `estimatedDocumentCount` calls on tenant-owned collections (they became `countDocuments`), and every `$lookup` stage (`lib/data/{learning,offerings,people}.ts`), which matches `workspaceId` itself. `withWorkspace` awaits its work inside the scope, so a query returned unexecuted still runs there; the scope survives `connection.transaction` callbacks because they run in the same async context. Tested by `tests/integration/tenancy.test.ts`.
 
 ### 7.6 What leaves a request carries the workspace
 

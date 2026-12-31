@@ -325,10 +325,11 @@ const some = (what: string) =>
   );
 const YEAR = 'Choose a year.';
 
-// Whom a policy is for. `version` is the one that was open, so that nobody saves over what someone else has changed.
+// Whom a policy is for. `updatedAt` is when the one that was open had last been changed, so that nobody saves over what
+// someone else has changed since.
 const PolicyHead = z.object({
   policyId: blankIsMissing(objectId),
-  version: blankIsMissing(z.coerce.number().int()),
+  updatedAt: blankIsMissing(z.string()),
   name: word('Give the policy a name.', 60, 'Keep the name to 60 characters.'),
   fromYear: z.preprocess(
     (value) => (value === '' ? undefined : value),

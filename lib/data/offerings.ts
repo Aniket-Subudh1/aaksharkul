@@ -5,7 +5,7 @@ import { scopeDepartments, scopeFilter } from '@/lib/auth/access';
 import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
-import { termBatches } from '@/lib/data/classes';
+import { termBatches, unmarkedOf } from '@/lib/data/classes';
 import { STALE_RUN_MS } from '@/lib/data/exams';
 import { rolesGranting } from '@/lib/data/members';
 import { termChoices } from '@/lib/data/terms';
@@ -506,6 +506,8 @@ export type TermPlan = {
     courses: number[];
     classes: number[];
     chosen: number[];
+    // The semesters in which it gets none of them yet, as no marking policy counts for it.
+    noPolicy: boolean[];
     students: number;
     // Those of them who are in none of its sections, and so join no class of a section.
     unplaced: number;
@@ -523,17 +525,28 @@ export async function getTermPlan(termId: string): Promise<TermPlan | null> {
   if (!term) notFound();
   if (termStatus(term, new Date()) === 'closed') return null;
   const { batches: found, noSemester, begun } = await termBatches(termId, departments);
-  const batches = found.map(({ intake, semesters, coursesIn, missing }) => {
+  const planned = found.map(({ intake, semesters, coursesIn, missing }) => ({
+    intake,
+    all: Array.from({ length: semesters }, (_, i) => ({ courses: coursesIn(i + 1), waiting: missing(i + 1) })),
+  }));
+  const unmarked = await unmarkedOf(
+    planned.flatMap(({ intake, all }) =>
+      all.flatMap((semester) => semester.waiting.map(({ courseId }) => ({ courseId, intake, semester }))),
+    ),
+  );
+  const held = new Set(unmarked.map((one) => one.semester));
+  const batches = planned.map(({ intake, all }) => {
     const semester = semesterAt(intake.startYear, istDayKey(term.startsOn));
-    const all = Array.from({ length: semesters }, (_, i) => ({ courses: coursesIn(i + 1), waiting: missing(i + 1) }));
+    const toMake = all.map((one) => (held.has(one) ? [] : one.waiting));
     return {
       id: String(intake._id),
       name: intake.name,
       startYear: intake.startYear,
-      semester: semester >= 1 && semester <= semesters ? semester : null,
+      semester: semester >= 1 && semester <= all.length ? semester : null,
       courses: all.map(({ courses }) => courses.length),
-      classes: all.map(({ waiting }) => waiting.length),
-      chosen: all.map(({ waiting }) => waiting.filter((one) => one.elective).length),
+      classes: toMake.map((classes) => classes.length),
+      chosen: toMake.map((classes) => classes.filter((one) => one.elective).length),
+      noPolicy: all.map((one) => held.has(one)),
       sections: intake.sections.length,
     };
   });

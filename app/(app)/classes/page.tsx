@@ -14,7 +14,7 @@ import {
   updateOfferingFaculty,
 } from './actions';
 import { CourseAndStudents } from './course-and-students';
-import { ForBatch, KeepForm } from './for-batch';
+import { ForBatch } from './for-batch';
 import { MakeClasses } from './make-classes';
 import { TeacherGrid } from './teacher-grid';
 import { ActionForm, FieldErrors } from '@/components/action-form';
@@ -22,7 +22,7 @@ import { FilterChoice } from '@/components/choice';
 import { CourseCover } from '@/components/course-cover';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
-import { FormDialog } from '@/components/form-dialog';
+import { FormDialog, KeepForm } from '@/components/form-dialog';
 import { NewLink } from '@/components/new-link';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
@@ -117,8 +117,9 @@ export default async function ClassesPage({ searchParams }: PageProps<'/classes'
   const { page, q, department, batch, state } = search;
   const [{ options: terms, term }, batches] = await Promise.all([listClassTerms(search.term), listIntakesForSelect()]);
   const runs = viewer.permissions.has('courses.manage');
-  // Terms are the whole university's: someone who keeps a department adds none.
+  // Terms and marking policies are the whole university's: someone who keeps a department adds none.
   const adds = can(viewer, 'structure.manage', {});
+  const marks = can(viewer, 'evaluation.manage', {});
   const header = (rest: { actions?: ReactNode; children?: ReactNode }) => (
     <PageHeader
       icon={<PageIcon name="offerings" />}
@@ -239,7 +240,7 @@ export default async function ClassesPage({ searchParams }: PageProps<'/classes'
         </FormDialog>
       )}
       {runs && (
-        <KeepForm about={search.for}>
+        <KeepForm at={{ new: 'class', for: search.for ?? null }}>
           <NewClass term={term} batches={batches} batchId={about} />
         </KeepForm>
       )}
@@ -280,6 +281,7 @@ export default async function ClassesPage({ searchParams }: PageProps<'/classes'
                   plan={plan}
                   run={busy ? run : null}
                   runs={runs && !busy}
+                  marks={marks}
                   at={at}
                 />
               </div>
@@ -290,7 +292,7 @@ export default async function ClassesPage({ searchParams }: PageProps<'/classes'
                   plan={plan}
                   toMake={toMake}
                   make={at({ new: 'make' })}
-                  keeps={viewer.permissions.has('structure.manage')}
+                  keeps={{ 'academic structure': viewer.permissions.has('structure.manage'), marks }}
                   over={over}
                   // The newest term comes first: after an older one there is a next one already.
                   adds={adds && terms.at(0)?.id === term.id}
@@ -467,15 +469,32 @@ const closing = (count: number) => ({
   message: 'Their students keep everything in them. A closed class cannot be opened again.',
 });
 
-// The batches that study in the term and whose semester has no courses.
+// The batches that study in the term and whose semester has no courses, and those no marking policy counts for.
 const withoutCourses = ({ batches }: TermPlan) =>
   batches.filter((one) => one.semester !== null && one.courses[one.semester - 1] === 0);
+const withoutPolicy = ({ batches }: TermPlan) =>
+  batches.filter((one) => one.semester !== null && one.noPolicy[one.semester - 1]);
+// A new policy that counts from the year the first of these batches began.
+const newPolicy = (batches: TermPlan['batches']) =>
+  `/settings/marking-policy?new=policy&year=${Math.min(...batches.map((one) => one.startYear))}`;
 
-// Why there is nothing to make, and the page where whoever keeps the academic structure puts it right.
-function lacking(plan: TermPlan, term: string): { why: string; go?: { href: string; label: string } } {
+// Why there is nothing to make, and the page where whoever keeps the academic structure, or the marks, puts it right.
+function lacking(
+  plan: TermPlan,
+  term: string,
+): { why: string; go?: { href: string; label: string; by: 'academic structure' | 'marks' } } {
+  const by = 'academic structure';
   if (plan.batches.length === 0) {
-    const go = { href: '/structure/programmes?new=batches', label: 'Add batches' };
+    const go = { href: '/structure/programmes?new=batches', label: 'Add batches', by } as const;
     return { why: 'Classes are made for the batches that study now, and there are none yet.', go };
+  }
+  const unmarked = withoutPolicy(plan);
+  if (unmarked.length > 0) {
+    const names = someOf(unmarked.map((one) => one.name));
+    return {
+      why: `No marking policy counts for ${names} yet, so ${unmarked.length === 1 ? 'its' : 'their'} classes would have no marks.`,
+      go: { href: newPolicy(unmarked), label: 'Set up the marking policy', by: 'marks' },
+    };
   }
   const bare = withoutCourses(plan);
   if (bare.length === 0) {
@@ -492,8 +511,8 @@ function lacking(plan: TermPlan, term: string): { why: string; go?: { href: stri
     why: `${names} ${none}.${unsaid > 0 ? ` ${many(unsaid, 'course has', 'courses have')} no semester.` : ''}`,
     go:
       unsaid > 0
-        ? { href: '/structure/programmes', label: 'Go to the programmes' }
-        : { href: '/structure/programmes?new=courses', label: 'Add courses' },
+        ? { href: '/structure/programmes', label: 'Go to the programmes', by }
+        : { href: '/structure/programmes?new=courses', label: 'Add courses', by },
   };
 }
 
@@ -512,7 +531,7 @@ function NoClasses({
   plan: TermPlan | null;
   toMake: number;
   make: string;
-  keeps: boolean;
+  keeps: Record<'academic structure' | 'marks', boolean>;
   over: boolean;
   adds: boolean;
 }) {
@@ -530,7 +549,7 @@ function NoClasses({
     );
   }
   const { why, go } = lacking(plan, term.label);
-  const first = keeps ? go : undefined;
+  const first = go && keeps[go.by] ? go : undefined;
   return (
     <section className="grid items-center gap-x-10 gap-y-4 sm:grid-cols-[minmax(0,1fr)_16rem] sm:px-3 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="grid justify-items-start gap-2">
@@ -540,7 +559,7 @@ function NoClasses({
         <p className="text-muted-foreground max-w-lg text-sm leading-relaxed">
           {toMake > 0
             ? 'Each section gets a class for every course of its semester, with its students in it. You see the whole list before anything is made.'
-            : `${why}${go && !keeps ? ' Whoever keeps the academic structure can put this right.' : ''}`}
+            : `${why}${go && !first ? ` Whoever keeps the ${go.by} can put this right.` : ''}`}
         </p>
         <div className="mt-2 flex flex-wrap gap-2 empty:hidden">
           {toMake === 0 && first && (
@@ -569,6 +588,7 @@ function Standing({
   plan,
   run,
   runs,
+  marks,
   at,
 }: {
   standing: TermStanding;
@@ -578,6 +598,8 @@ function Standing({
   // The run that is on.
   run: ClassRun | null;
   runs: boolean;
+  // They may add a marking policy.
+  marks: boolean;
   at: (over: Record<string, string>) => string;
 }) {
   const over = istDayKey(new Date()) > term.endsOn;
@@ -585,6 +607,9 @@ function Standing({
   const lead = (step: typeof next) => (step === next ? 'default' : 'outline');
   const shut = closed > 0 && open === 0;
   const bare = plan ? withoutCourses(plan) : [];
+  const unmarked = plan ? withoutPolicy(plan) : [];
+  const lack = (batches: TermPlan['batches'], what: string) =>
+    `${batches.length === 1 ? `${batches[0].name} has` : `${n(batches.length)} batches have`} no ${what}`;
   const steps = [
     {
       label: 'Classes made',
@@ -598,16 +623,26 @@ function Standing({
           ? `${n(toMake)} to make`
           : !plan
             ? `For ${many(batches.length, 'batch', 'batches')}`
-            : bare.length > 0
-              ? `${bare.length === 1 ? `${bare[0].name} has` : `${n(bare.length)} batches have`} no courses`
-              : plan.noSemester > 0
-                ? `${many(plan.noSemester, 'course has', 'courses have')} no semester`
-                : 'Every batch has its classes',
-      action: toMake > 0 && (
-        <Button asChild size="sm" variant={lead('make')}>
-          <NewLink href={at({ new: 'make' })}>Make the classes</NewLink>
-        </Button>
-      ),
+            : unmarked.length > 0
+              ? lack(unmarked, 'marking policy')
+              : bare.length > 0
+                ? lack(bare, 'courses')
+                : plan.noSemester > 0
+                  ? `${many(plan.noSemester, 'course has', 'courses have')} no semester`
+                  : 'Every batch has its classes',
+      action:
+        toMake > 0 ? (
+          <Button asChild size="sm" variant={lead('make')}>
+            <NewLink href={at({ new: 'make' })}>Make the classes</NewLink>
+          </Button>
+        ) : (
+          unmarked.length > 0 &&
+          marks && (
+            <Button asChild size="sm" variant="outline">
+              <Link href={newPolicy(unmarked)}>Add a policy</Link>
+            </Button>
+          )
+        ),
     },
     {
       label: 'Have a teacher',
@@ -677,7 +712,7 @@ function Standing({
             <span className="eyebrow">{step.label}</span>
             <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1.5 overflow-hidden">
               <span className="text-muted-foreground text-[0.8125rem] whitespace-nowrap md:text-sm">
-                <b className="text-foreground text-base font-semibold md:text-[1.625rem] md:leading-none md:tracking-[-0.045em]">
+                <b className="text-foreground text-base font-semibold md:mr-0.5 md:text-[1.625rem] md:leading-none md:tracking-[-0.045em]">
                   {n(step.value)}
                 </b>{' '}
                 of {n(step.of)}

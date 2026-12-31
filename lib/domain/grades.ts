@@ -1,8 +1,8 @@
 import { componentsOf, creditTotal, type Credits } from '@/lib/domain/catalog';
-import { coursePercentage, roundedBy, type ComponentMarks } from '@/lib/domain/evaluation';
-import { paperOf } from '@/lib/domain/marking';
+import { coursePercentage, roundedBy, savedGrid, type ComponentMarks, type Grid } from '@/lib/domain/evaluation';
+import { examCredits, paperOf } from '@/lib/domain/marking';
 import { ceilTo, roundHalfUp } from '@/lib/domain/round';
-import { BELOW, COMPONENT_WORD, EXAM_LIMITS, type Component } from '@/lib/schemas/exams';
+import { BELOW, COMPONENT_WORD, EXAM_LIMITS, examMark, type Component } from '@/lib/schemas/exams';
 import type { MarkingRules } from '@/lib/schemas/marking';
 
 // (M08): a student's grade sheet for a term, from the locked internal marks and the exam section's marks.
@@ -21,6 +21,11 @@ const ofEach = (value: (component: Component) => number): Maxima => ({
   project: value('project'),
 });
 
+// The papers of one course: what each of its exams is marked out of.
+export type Paper = { component: Component; max: number };
+export const papersOf = (credits: Credits, rules: MarkingRules): Paper[] =>
+  componentsOf(examCredits(credits, rules)).map((component) => ({ component, max: paperOf(rules[component]) }));
+
 // The first grade, highest first, that the course percentage (already rounded) reaches. The rules keep a grade from 0 %,
 // so every percentage has one.
 export function gradeFor(pct: number, scale: MarkingRules['grades']['scale']): { grade: string; points: number } {
@@ -31,6 +36,48 @@ export function gradeFor(pct: number, scale: MarkingRules['grades']['scale']): {
 }
 
 export type External = { component: Component; marks: number | null; max: number; absent: boolean };
+
+// A student's exam marks as they are typed: a number, or AB.
+export const examMarksOf = (
+  externals: readonly { component: Component; marks?: number | null; absent: boolean }[],
+): Partial<Record<string, number | 'AB'>> =>
+  Object.fromEntries(
+    externals.flatMap(({ component, marks, absent }) => {
+      const mark = absent ? 'AB' : (marks ?? null);
+      return mark === null ? [] : [[component, mark] as const];
+    }),
+  );
+
+// The exam marks a page of students has once it is saved, against the papers of their class. A paper without one is a mark
+// still to come, so that student's are not `whole` yet, but there is none to come for whoever may not sit the exam
+// (`kept`).
+export function typedExams(
+  grid: Grid,
+  papers: readonly Paper[],
+  had: (studentId: string) => readonly External[],
+  kept: (studentId: string) => boolean,
+) {
+  const saved = savedGrid(
+    grid,
+    papers.map(({ component, max }) => ({ key: component, name: 'This paper', max })),
+    new Map(grid['student[]'].map((studentId) => [studentId, examMarksOf(had(studentId))])),
+    examMark,
+  );
+  if ('refused' in saved) return saved;
+  return {
+    rows: saved.rows.map(({ studentId, marks }) => {
+      const before = had(studentId);
+      const was = examMarksOf(before);
+      const externals = papers.flatMap(({ component, max }): External[] => {
+        const mark = marks[component];
+        if (mark === was[component]) return before.filter((one) => one.component === component);
+        if (mark === undefined) return [];
+        return [{ component, marks: mark === 'AB' ? null : mark, max, absent: mark === 'AB' }];
+      });
+      return { studentId, externals, whole: externals.length === papers.length || kept(studentId) };
+    }),
+  };
+}
 
 export type CourseMarks = {
   courseCode: string;

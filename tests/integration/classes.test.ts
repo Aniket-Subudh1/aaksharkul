@@ -207,6 +207,7 @@ describe('a term’s classes', () => {
       courses: [3, 0, 1, 0, 0, 0, 0, 0],
       classes: [5, 0, 2, 0, 0, 0, 0, 0],
       chosen: [1, 0, 0, 0, 0, 0, 0, 0],
+      noPolicy: Array(8).fill(false),
       students: 4,
       unplaced: 1,
     });
@@ -775,8 +776,12 @@ describe('who comes later', () => {
     expect(await where()).toEqual([[id(asha)], [], [id(asha)]]);
 
     vi.mocked(updateTag).mockClear();
+    const marks = () => Promise.all([own, dropped, byHand].map((one) => computeQueue().getJob(`ce-${id(one)}`)));
+    for (const job of await marks()) await job?.remove();
     expect(await removeMember(form({ memberId: id(asha) }))).toMatchObject({ ok: true });
     expect(await where()).toEqual([[], [], []]);
+    // The marks of each class they were in are worked out again without them.
+    expect((await marks()).map(Boolean)).toEqual([true, false, true]);
     // The number of students in each class's header, too.
     const counted = vi.mocked(updateTag).mock.calls.map(([tag]) => tag);
     expect(counted).toEqual(expect.arrayContaining([own, byHand].map((one) => cacheTags.classroom(id(one)))));

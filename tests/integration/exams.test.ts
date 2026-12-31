@@ -1,18 +1,21 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { QueueEvents } from 'bullmq';
 import { Redis } from 'ioredis';
-import type { Types } from 'mongoose';
+import mongoose, { type Types } from 'mongoose';
 import {
   computeGradeSheets,
   importEndSem,
   lockCompleteCourses,
   lockOffering,
   publishGradeSheets,
+  saveExamMarks,
   unlockOffering,
   unpublishGradeSheets,
-} from '@/app/(app)/admin/exams/actions';
+} from '@/app/(app)/exams/actions';
 import { GET as exportInternalMarks } from '@/app/api/exports/internal-marks/route';
-import { getExamIntake, getExamsTerm, getIntakeSheet, getMyResults } from '@/lib/data/exams';
+import { givePolicy } from '@/lib/data/classes';
+import { getExamGrid, getExamIntake, getExamsTerm, getIntakeSheet, getMyResults } from '@/lib/data/exams';
+import { recomputeInternalMarks } from '@/lib/data/internal-marks';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 import { Assessment } from '@/lib/models/assessment';
@@ -24,6 +27,7 @@ import { EndSemMark } from '@/lib/models/end-sem-mark';
 import { Enrollment } from '@/lib/models/enrollment';
 import { GradeSheet } from '@/lib/models/grade-sheet';
 import { InternalMark } from '@/lib/models/internal-mark';
+import { MarkingPolicy } from '@/lib/models/marking-policy';
 import { Notification } from '@/lib/models/notification';
 import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
@@ -33,8 +37,8 @@ import { School } from '@/lib/models/school';
 import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
 import { User } from '@/lib/models/user';
-import { computeQueue, mailQueue, redis } from '@/lib/queue';
-import type { MarkingRules } from '@/lib/schemas/marking';
+import { computeQueue, mailQueue, queueLockOffering, redis } from '@/lib/queue';
+import { FIRST_RULES, type MarkingRules } from '@/lib/schemas/marking';
 import { startComputeWorker } from '@/worker/jobs/compute';
 import {
   enroll,
@@ -45,6 +49,7 @@ import {
   makeProgram,
   makeUser,
   markedBy,
+  marksPage,
   newId,
   RULES,
   signInAs,
@@ -94,6 +99,7 @@ beforeAll(async () => {
   await queueEvents.waitUntilReady();
 });
 
+afterEach(() => vi.restoreAllMocks());
 afterAll(async () => {
   await Promise.all([worker.close(), queueEvents.close(), computeQueue().close(), mailQueue().close()]);
   await redis().quit();
@@ -149,6 +155,14 @@ async function finished(jobId: string) {
   const job = await computeQueue().getJob(jobId);
   await job?.waitUntilFinished(queueEvents);
 }
+// Lets somebody else do something in the moment when the next change is about to be written.
+function meanwhile(others: () => Promise<unknown>) {
+  const real = mongoose.connection.transaction.bind(mongoose.connection);
+  vi.spyOn(mongoose.connection, 'transaction').mockImplementationOnce(async (...args) => {
+    await others();
+    return real(...args);
+  });
+}
 const csvFile = (text: string) => new File([text], 'marks.csv', { type: 'text/csv' });
 const exported = async (w: World) =>
   exportInternalMarks(
@@ -202,12 +216,15 @@ describe('locking (T3, CE-12, AC-M08-01)', () => {
     expect((await AuditLog.findOne({ action: 'marks.locked', entityId: id }).lean())?.reason).toBeUndefined();
   });
 
-  it('locks every complete course of the batch in the worker and says which it left', async () => {
+  it('locks every class of the batch that is ready in the worker, and says which it left', async () => {
     const w = await world();
-    const done = await course(w, c(0, 2, 0));
-    const open = await course(w, c(0, 2, 0));
-    await Promise.all(w.students.map((s) => rubric(done.offering._id, s._id, FULL)));
-    await rubric(open.offering._id, w.students[0]._id, FULL);
+    const [done, open] = [await course(w, c(0, 2, 0)), await course(w, c(0, 2, 0))];
+    for (const { offering, id } of [done, open]) {
+      await Promise.all(w.students.map((s) => rubric(offering._id, s._id, FULL)));
+      await recomputeInternalMarks(id, new Date());
+    }
+    // Two marks of the second are gone before its turn comes.
+    await RubricMark.deleteMany({ offeringId: open.id, studentId: { $ne: w.students[0]._id } });
     await signInAs(w.admin);
     expect(await lockCompleteCourses(w.ids)).toMatchObject({ ok: true, data: { queued: 2 } });
     const run = await SyncRun.findOne({ kind: 'marks_lock', intakeId: w.intake._id }).lean();
@@ -219,7 +236,67 @@ describe('locking (T3, CE-12, AC-M08-01)', () => {
       stats: { rows: 2, applied: 1, failed: 1 },
       failures: [{ message: expect.stringContaining('2 students’ internal marks are incomplete') }],
     });
-    expect(await lockCompleteCourses(w.ids)).toMatchObject({ ok: true, data: { queued: 1 } });
+    // By now it is known not to be ready.
+    expect(await lockCompleteCourses(w.ids)).toMatchObject({
+      code: 'CONFLICT',
+      message: 'No class of this batch is ready to lock.',
+    });
+  });
+
+  it('locks more classes than any page shows, those without students too', async () => {
+    const w = await world();
+    const mine = { termId: w.term._id, intakeId: w.intake._id, credits: c(0, 2, 0) };
+    const many = await Promise.all(Array.from({ length: 52 }, () => makeOffering(mine)));
+    const open = await course(w, c(0, 2, 0));
+    await signInAs(w.admin);
+    expect(await lockCompleteCourses(w.ids)).toMatchObject({ ok: true, data: { queued: 52 } });
+    const run = await SyncRun.findOne({ kind: 'marks_lock', intakeId: w.intake._id }).lean();
+    await Promise.all(many.map(({ _id }) => finished(`lock-${String(run?._id)}-${String(_id)}`)));
+    expect(await SyncRun.findById(run?._id).lean()).toMatchObject({
+      status: 'succeeded',
+      stats: { rows: 52, applied: 52 },
+    });
+    expect(await Offering.countDocuments({ ...mine, lockedAt: { $ne: null } })).toBe(52);
+    expect((await Offering.findById(open.id).lean())?.lockedAt).toBeUndefined();
+  });
+
+  it('looks again at a class that is given another policy while it is being locked', async () => {
+    const w = await world();
+    const { id } = await course(w, c(3, 0, 0));
+    const typed = (key: string, name: string, max: number) => ({
+      ...{ key, name, max, source: 'entered' as const },
+      ...{ best: null, bands: [] },
+    });
+    const rulesOf = (...parts: ReturnType<typeof typed>[]): MarkingRules => ({
+      ...FIRST_RULES,
+      theory: { ...FIRST_RULES.theory, parts, externalMax: 100 - parts.reduce((sum, one) => sum + one.max, 0) },
+    });
+    const midTerm = typed('midTerm', 'Mid-term', 30);
+    const policy = await MarkingPolicy.create({
+      ...{ name: `Regulations ${n}`, version: 2, updatedBy: w.admin._id },
+      rules: rulesOf(midTerm, typed('quiz', 'Quizzes', 10)),
+    });
+    const own = { policyId: policy._id, name: policy.name, version: 1, rules: rulesOf(midTerm) };
+    await Offering.updateOne({ _id: id }, { $set: { policy: own } });
+    await Promise.all(
+      w.students.map((s) =>
+        RubricMark.create({
+          ...{ offeringId: id, studentId: s._id, component: 'theory', updatedBy: w.admin._id },
+          criteria: { midTerm: 28 },
+        }),
+      ),
+    );
+    await signInAs(w.admin);
+    // By its first policy nothing is missing; by the one it is given in that moment, the quizzes are.
+    const forAll = { fromYear: null, programIds: [], courseIds: [] };
+    meanwhile(() => givePolicy(id, { ...policy.toObject(), ...forAll }, String(w.admin._id)));
+    expect(await lockOffering(form({ offeringId: id, overrideReason: '' }))).toMatchObject({
+      code: 'VALIDATION',
+      fieldErrors: { overrideReason: [expect.stringContaining('3 students’ internal marks are incomplete')] },
+    });
+    const now = await Offering.findById(id).lean();
+    expect([now?.lockedAt, now?.policy?.version]).toEqual([undefined, 2]);
+    expect(await AuditLog.countDocuments({ action: 'marks.locked', entityId: id })).toBe(0);
   });
 
   it('unlocks with a reason, audited, and works the marks out again', async () => {
@@ -442,6 +519,21 @@ describe('grade sheets (T6, AC-M08-04, AC-M08-05)', () => {
     });
   });
 
+  it('ask to be worked out again once a file has brought another mark', async () => {
+    const w = await world();
+    const { dect } = await sheets(w);
+    const [a, , s3] = w.students;
+    const again = `rollno,coursecode,termcode,theoryexternal,practiceexternal,projectexternal\n${a.rollNo},${dect.code},${w.term.code},50,45,45`;
+    expect(await importEndSem(form({ ...w.ids, file: csvFile(again) }))).toMatchObject({ ok: true });
+    const sheetOf = (s: typeof a) => GradeSheet.findOne({ termId: w.term._id, studentId: s._id }).lean();
+    expect(await sheetOf(a)).toMatchObject({
+      ...{ status: 'incomplete', rows: [], credits: 0, sgpa: null },
+      missing: ['End-semester marks changed after these were worked out.'],
+    });
+    expect(await sheetOf(s3)).toMatchObject({ status: 'draft' });
+    expect(await publishGradeSheets(w.ids)).toMatchObject({ ok: true, data: { published: 1 } });
+  });
+
   it('publish to the ready students only, who see their own; then freeze their marks and the lock', async () => {
     const w = await world();
     const { dect } = await sheets(w);
@@ -635,6 +727,9 @@ describe('classes marked by rules of their own (M24, UNI-09)', () => {
     expect(await send(w, [[0, code, 45]])).toMatchObject(wait);
     expect(await unlock()).toMatchObject(wait);
     expect(await publishGradeSheets(w.ids)).toMatchObject(wait);
+    // Asked for again, they are not worked out twice.
+    expect(await computeGradeSheets(w.ids)).toMatchObject({ ok: true, data: { started: false } });
+    expect(await SyncRun.countDocuments({ kind: 'grade_sheets', intakeId: w.intake._id })).toBe(1);
     await SyncRun.updateOne({ _id: run._id }, { $set: { status: 'succeeded', finishedAt: new Date() } });
     expect(await send(w, [[0, code, 45]])).toMatchObject({ ok: true });
     expect(await unlock()).toMatchObject({ ok: true });
@@ -649,10 +744,24 @@ describe('classes marked by rules of their own (M24, UNI-09)', () => {
       code: 'CONFLICT',
       message: why,
     });
-    expect(await lockCompleteCourses(w.ids)).toMatchObject({ ok: true, data: { queued: 1 } });
-    const run = await SyncRun.findOne({ kind: 'marks_lock', intakeId: w.intake._id }).lean();
-    await finished(`lock-${String(run?._id)}-${id}`);
-    expect(await SyncRun.findById(run?._id).lean()).toMatchObject({ failures: [{ message: why }] });
+    expect(await lockCompleteCourses(w.ids)).toMatchObject({
+      code: 'CONFLICT',
+      message: 'No class of this batch is ready to lock.',
+    });
+    // Nor does the worker lock one that has none.
+    const run = await SyncRun.create({
+      ...{ kind: 'marks_lock', ...w.ids, status: 'running', actorId: w.admin._id },
+      ...{ startedAt: new Date(), stats: { rows: 1 } },
+    });
+    const syncRunId = String(run._id);
+    // Nothing is started beside a run that is going.
+    expect(await lockCompleteCourses(w.ids)).toMatchObject({
+      code: 'CONFLICT',
+      message: 'This batch’s courses are being locked. Wait for that to finish.',
+    });
+    await queueLockOffering({ offeringId: id, syncRunId, actorId: String(w.admin._id) });
+    await finished(`lock-${syncRunId}-${id}`);
+    expect(await SyncRun.findById(syncRunId).lean()).toMatchObject({ failures: [{ message: why }] });
     expect((await Offering.findById(id).lean())?.lockedAt).toBeUndefined();
     expect(await refusedFor(send(w, [[0, code, 45]]))).toEqual([
       `Row 2: ${code} has no marking policy yet, so nothing says what its exam is out of.`,
@@ -660,6 +769,468 @@ describe('classes marked by rules of their own (M24, UNI-09)', () => {
     for (const sheet of await sheetsNow(w)) {
       expect(sheet).toMatchObject({ status: 'incomplete', missing: [`${code}: no marking policy yet`] });
     }
+  });
+});
+
+describe('a term in the exam section (M24, J3)', () => {
+  it('counts a batch as sent once each class with an exam is in a file made since it was locked', async () => {
+    const w = await world();
+    const noExam = structuredClone(RULES);
+    noExam.theory.externalMax = 0;
+    const { id } = await course(w, c(3, 0, 0));
+    await course(w, c(3, 0, 0), undefined, noExam);
+    // One that belongs to no batch.
+    await makeOffering({ termId: w.term._id, credits: c(3, 0, 0), intakeId: null });
+    await signInAs(w.admin);
+    const sent = async (lockedAt: string, lastPushedAt: string | null) => {
+      const at = { lockedAt: new Date(lockedAt), lastPushedAt: lastPushedAt && new Date(lastPushedAt) };
+      await Offering.updateOne({ _id: id }, { $set: at });
+      const { totals, rows } = await getExamsTerm(w.ids.termId, 1);
+      expect(totals).toMatchObject({ intakes: 1, classes: 2, locked: 1, sent: rows[0].sent ? 1 : 0, due: 3 });
+      return rows[0].sent;
+    };
+    expect(await sent('2026-12-01T10:00:00Z', null)).toBe(false);
+    expect(await sent('2026-12-01T10:00:00Z', '2026-12-01T10:00:01Z')).toBe(true);
+    // Unlocked and locked again, it waits for a new file.
+    expect(await sent('2026-12-02T10:00:00Z', '2026-12-01T10:00:01Z')).toBe(false);
+  });
+
+  it('counts a batch without any exam once all its classes are locked', async () => {
+    const w = await world();
+    const noExam = structuredClone(RULES);
+    noExam.theory.externalMax = 0;
+    const classes = [await course(w, c(3, 0, 0), undefined, noExam), await course(w, c(3, 0, 0), undefined, noExam)];
+    await signInAs(w.admin);
+    const over = async () => {
+      const { totals, rows } = await getExamsTerm(w.ids.termId, 1);
+      return [totals.sent, totals.back, rows[0].sent, rows[0].back];
+    };
+    expect(await over()).toEqual([0, 0, false, false]);
+    await Offering.updateOne({ _id: classes[0].id }, { $set: { lockedAt: new Date() } });
+    expect(await over()).toEqual([0, 0, false, false]);
+    await Offering.updateOne({ _id: classes[1].id }, { $set: { lockedAt: new Date() } });
+    expect(await over()).toEqual([1, 1, true, true]);
+  });
+});
+
+describe('exam marks typed on the page (M24, J3)', () => {
+  const ALL = { theory: 30, practice: 40 };
+  // A locked class with a theory and a practical exam, whose students have these internal marks.
+  async function locked(w: World, internals: { theory: number; practice: number }[] = [ALL, ALL, ALL], rules = RULES) {
+    const made = await course(w, c(2, 1, 0), undefined, rules);
+    await Offering.updateOne({ _id: made.id }, { $set: { lockedAt: new Date() } });
+    await InternalMark.insertMany(
+      w.students.map((s, i) => ({
+        offeringId: made.offering._id,
+        studentId: s._id,
+        components: internals[i],
+        complete: true,
+        parts: [],
+        trend: 'insufficient',
+        computedAt: new Date(),
+      })),
+    );
+    return made;
+  }
+  const PAPERS = [
+    { key: 'theory', max: 60 },
+    { key: 'practice', max: 50 },
+  ] as const;
+  type Boxes = Record<(typeof PAPERS)[number]['key'], string[]>;
+  // What the boxes of the class's page say, one of its students after the other.
+  const opened = async (w: World, offeringId: string): Promise<Boxes> => {
+    const rows = (await getExamGrid(offeringId, 1))?.rows ?? [];
+    const under = (key: string) =>
+      w.students.map((s) => String(rows.find((row) => row.id === String(s._id))?.marks[key] ?? ''));
+    return { theory: under('theory'), practice: under('practice') };
+  };
+  // One page of the class, opened just before unless it says what it was opened with.
+  const type = async (w: World, offeringId: string, boxes: Boxes, was?: Boxes) => {
+    const before = was ?? (await opened(w, offeringId));
+    const lines = (from: Boxes) => w.students.map((_, i) => PAPERS.map(({ key }) => from[key][i]));
+    return saveExamMarks(form({ offeringId, ...marksPage(PAPERS, w.students, lines(boxes), lines(before)) }));
+  };
+  const box = (w: World, i: number, component: string) => `mark-${String(w.students[i]._id)}-${component}`;
+  const marksOf = async (w: World, offeringId: string) => {
+    const rows = await EndSemMark.find({ offeringId }).lean();
+    return w.students.map((s) => rows.find((row) => row.studentId.equals(s._id)) ?? null);
+  };
+  const changes = (offeringId: string) =>
+    AuditLog.find({ action: 'endsem.changed', offeringId }).sort({ _id: 1 }).lean();
+  const sheetsNow = async (w: World) => {
+    expect(await computeGradeSheets(w.ids)).toMatchObject({ ok: true, data: { started: true } });
+    const run = await SyncRun.findOne({ kind: 'grade_sheets', intakeId: w.intake._id }).sort({ startedAt: -1 }).lean();
+    await finished(`gs-${String(run?._id)}`);
+    return Promise.all(w.students.map((s) => GradeSheet.findOne({ termId: w.term._id, studentId: s._id }).lean()));
+  };
+  const exam = (component: string, marks: number | null, max: number) => ({
+    component,
+    marks,
+    max,
+    absent: marks === null,
+  });
+
+  it('are kept one paper at a time, and nothing is graded before both are here', async () => {
+    const w = await world();
+    const { id, code, offering } = await locked(w);
+    await signInAs(w.admin);
+    const term = () => getExamsTerm(w.ids.termId, 1);
+    const grid = () => getExamGrid(id, 1);
+    expect(await grid()).toMatchObject({
+      papers: [
+        { component: 'theory', max: 60 },
+        { component: 'practice', max: 50 },
+      ],
+      rows: w.students.map((s) => ({ id: String(s._id), rollNo: s.rollNo, kept: false, marks: {} })),
+      total: 3,
+    });
+    expect(await type(w, id, { theory: ['41.5', 'ab', ''], practice: ['44', '', ''] })).toMatchObject({ ok: true });
+    expect(await computeQueue().getJob(`att-${id}`)).toBeDefined();
+    const [a, b, none] = await marksOf(w, id);
+    expect(a).toMatchObject({ whole: true, source: 'typed', syncRunId: null });
+    expect(a?.externals).toMatchObject([exam('theory', 41.5, 60), exam('practice', 44, 50)]);
+    expect(b).toMatchObject({ whole: false, externals: [exam('theory', null, 60)] });
+    expect(none).toBeNull();
+    expect((await grid())?.rows.map((row) => row.marks)).toEqual([
+      { theory: 41.5, practice: 44 },
+      { theory: 'AB' },
+      {},
+    ]);
+    // Only the first student's are all here.
+    const batch = () => getExamIntake(w.ids.intakeId, { termId: w.ids.termId, page: 1 });
+    expect((await batch()).courses).toMatchObject([{ endSem: 1, students: 3 }]);
+    expect(await term()).toMatchObject({ totals: { back: 0 }, rows: [{ marks: { done: 1, of: 3 } }] });
+    // 30 + 41.5 and 40 + 44, weighted 2 to 1, are 75.67, so 76.
+    const sheets = await sheetsNow(w);
+    expect(sheets[0]).toMatchObject({ status: 'draft', rows: [{ pct: 76, grade: 'A' }] });
+    expect(sheets.slice(1)).toMatchObject([
+      { status: 'incomplete', missing: [`${code}: no practical external mark`] },
+      { status: 'incomplete', missing: [`${code}: no end-semester marks`] },
+    ]);
+
+    expect(await type(w, id, { theory: ['42', 'AB', '50'], practice: ['44', '30', '25'] })).toMatchObject({ ok: true });
+    expect(await term()).toMatchObject({ totals: { back: 1 }, rows: [{ marks: { done: 3, of: 3 } }] });
+    expect(await GradeSheet.findOne({ termId: w.term._id, studentId: w.students[0]._id }).lean()).toMatchObject({
+      status: 'incomplete',
+      missing: ['End-semester marks changed after these were worked out.'],
+    });
+    const [one, two, three] = w.students.map((s) => s._id);
+    const [first, second] = [exam('theory', 41.5, 60), exam('practice', 44, 50)];
+    expect(await changes(id)).toMatchObject([
+      { entityId: one, actorId: w.admin._id, before: { externals: [] }, after: { externals: [first, second] } },
+      { entityId: two, before: { externals: [] }, after: { externals: [exam('theory', null, 60)] } },
+      {
+        entityId: one,
+        before: { externals: [first, second] },
+        after: { externals: [exam('theory', 42, 60), second] },
+      },
+      {
+        entityId: two,
+        before: { externals: [exam('theory', null, 60)] },
+        after: { externals: [exam('theory', null, 60), exam('practice', 30, 50)] },
+      },
+      { entityId: three, before: { externals: [] } },
+    ]);
+    // What is the same is not written again, and a box that is emptied takes its mark away.
+    const same = { theory: ['42', 'ab', '50'], practice: ['44.00', '30', '25'] };
+    const written = await marksOf(w, id);
+    expect(await type(w, id, same)).toMatchObject({ ok: true });
+    expect(await marksOf(w, id)).toEqual(written);
+    expect(await changes(id)).toHaveLength(5);
+    expect(await type(w, id, { theory: ['42', '', ''], practice: ['44', '30', ''] })).toMatchObject({ ok: true });
+    expect(await marksOf(w, id)).toMatchObject([
+      { whole: true },
+      { whole: false, externals: [exam('practice', 30, 50)] },
+      null,
+    ]);
+    expect((await changes(id)).slice(5)).toMatchObject([
+      { entityId: two },
+      { entityId: three, after: { externals: [] } },
+    ]);
+    // A file takes their place, whole.
+    const file = `rollno,coursecode,termcode,theoryexternal,practiceexternal,projectexternal\n${w.students[1].rollNo},${code},${w.term.code},33,30,`;
+    expect(await importEndSem(form({ ...w.ids, file: csvFile(file) }))).toMatchObject({ ok: true });
+    expect(await EndSemMark.findOne({ offeringId: offering._id, studentId: two }).lean()).toMatchObject({
+      whole: true,
+      source: 'csv',
+    });
+  });
+
+  it('say at each box what is wrong with it, and then save none', async () => {
+    const w = await world();
+    const { id } = await locked(w);
+    await signInAs(w.admin);
+    const words = ['Type a mark with at most two decimals, or AB.'];
+    expect(await type(w, id, { theory: ['61', '45', 'absent'], practice: ['50', '7.125', ''] })).toMatchObject({
+      code: 'VALIDATION',
+      fieldErrors: {
+        [box(w, 0, 'theory')]: ['This paper is out of 60.'],
+        [box(w, 2, 'theory')]: words,
+        [box(w, 1, 'practice')]: words,
+      },
+    });
+    expect(await EndSemMark.countDocuments({ offeringId: id })).toBe(0);
+    expect(await changes(id)).toEqual([]);
+  });
+
+  it('wait for none of whoever is below the least internal marks', async () => {
+    const w = await world();
+    const rules = structuredClone(RULES);
+    rules.practice.pass = { internal: 40, exam: 35, together: null };
+    // 19 of 50; the least is 20.
+    const { id } = await locked(w, [ALL, ALL, { theory: 30, practice: 19 }], rules);
+    await signInAs(w.admin);
+    expect((await getExamGrid(id, 1))?.rows.map((row) => row.kept)).toEqual([false, false, true]);
+    expect(await type(w, id, { theory: ['40', '41', ''], practice: ['30', '31', ''] })).toMatchObject({ ok: true });
+    expect(await marksOf(w, id)).toMatchObject([{ whole: true }, { whole: true }, { whole: true, externals: [] }]);
+    // No mark of theirs has changed, so nothing is kept of them.
+    expect(await changes(id)).toHaveLength(2);
+    expect(await getExamsTerm(w.ids.termId, 1)).toMatchObject({ totals: { back: 1 } });
+    expect((await sheetsNow(w))[2]).toMatchObject({ status: 'draft', rows: [{ grade: 'F' }] });
+  });
+
+  it('change none of a published grade sheet, and a late one beside it is still taken', async () => {
+    const w = await world();
+    const { id } = await locked(w);
+    await signInAs(w.admin);
+    await type(w, id, { theory: ['40', '41', ''], practice: ['30', '31', ''] });
+    await sheetsNow(w);
+    expect(await publishGradeSheets(w.ids)).toMatchObject({ ok: true, data: { published: 2 } });
+    const before = await marksOf(w, id);
+    expect(await type(w, id, { theory: ['40', '41', '42'], practice: ['30', '32', '33'] })).toMatchObject({
+      code: 'CONFLICT',
+      message: 'Nothing was saved, as some of these grade sheets are published.',
+      fieldErrors: {
+        [box(w, 1, 'practice')]: ['This grade sheet is published. Unpublish the batch’s grade sheets first.'],
+      },
+    });
+    expect(await marksOf(w, id)).toEqual(before);
+    expect(await type(w, id, { theory: ['40', '41', '42'], practice: ['30', '31', '33'] })).toMatchObject({ ok: true });
+    expect((await marksOf(w, id))[2]).toMatchObject({ whole: true });
+    expect(await GradeSheet.countDocuments({ termId: w.term._id, status: 'published' })).toBe(2);
+  });
+
+  it('are taken for a locked class alone, as its page showed it, and not while sheets are worked out', async () => {
+    const w = await world();
+    const { id, offering } = await locked(w);
+    await signInAs(w.admin);
+    const page = { theory: ['40', '41', '42'], practice: ['30', '31', '32'] };
+    const conflict = (message: string) => ({ code: 'CONFLICT', message: expect.stringContaining(message) });
+    // A page from when it had an exam of a project too.
+    const three = marksPage(
+      [...PAPERS, { key: 'project', max: 50 }],
+      w.students,
+      w.students.map(() => ['40', '30', '20']),
+    );
+    expect(await saveExamMarks(form({ offeringId: id, ...three }))).toMatchObject({
+      code: 'VALIDATION',
+      message: expect.stringContaining('marks have changed since you opened the page'),
+    });
+    const run = await SyncRun.create({
+      kind: 'grade_sheets',
+      termId: w.term._id,
+      intakeId: w.intake._id,
+      status: 'running',
+      startedAt: new Date(),
+    });
+    expect(await type(w, id, page)).toMatchObject(conflict('being worked out'));
+    await SyncRun.deleteOne({ _id: run._id });
+    await Enrollment.updateOne({ offeringId: id, studentId: w.students[1]._id }, { $set: { status: 'dropped' } });
+    expect(await type(w, id, page)).toMatchObject(conflict('class list has changed'));
+    expect((await getExamGrid(id, 1))?.total).toBe(2);
+    await Enrollment.updateOne({ offeringId: id, studentId: w.students[1]._id }, { $set: { status: 'active' } });
+    await Offering.updateOne({ _id: offering._id }, { $unset: { lockedAt: 1 } });
+    expect(await getExamGrid(id, 1)).toBeNull();
+    expect(await type(w, id, page)).toMatchObject(conflict('Lock this class’s internal marks first.'));
+    expect(await EndSemMark.countDocuments({ offeringId: id })).toBe(0);
+    await Offering.updateOne({ _id: offering._id }, { $set: { lockedAt: new Date() } });
+    expect(await type(w, id, page)).toMatchObject({ ok: true });
+    expect(await EndSemMark.countDocuments({ offeringId: id })).toBe(3);
+    // One that ends without an exam has nothing to type.
+    const rules = structuredClone(RULES);
+    for (const kind of [rules.theory, rules.practice]) kind.externalMax = 0;
+    expect(await getExamGrid((await locked(w, undefined, rules)).id, 1)).toBeNull();
+  });
+
+  const given = async (w: World, offeringId: string) =>
+    (await marksOf(w, offeringId)).map((row) => row?.externals.map((one) => one.marks) ?? []);
+
+  it('bring back nothing that has changed since the page was opened', async () => {
+    const w = await world();
+    const { id, code } = await locked(w);
+    await signInAs(w.admin);
+    const empty = await opened(w, id);
+    await type(w, id, { theory: ['41', '42', ''], practice: ['31', '32', ''] });
+    // The page of somebody else is still the empty one: they type the third student's marks.
+    expect(await type(w, id, { theory: ['', '', '43'], practice: ['', '', '33'] }, empty)).toMatchObject({ ok: true });
+    expect(await given(w, id)).toEqual([
+      [41, 31],
+      [42, 32],
+      [43, 33],
+    ]);
+    // 41 is put right to 57 while another page still says 41.
+    const old = await opened(w, id);
+    await type(w, id, { ...old, theory: ['57', '42', '43'] });
+    expect(await type(w, id, { ...old, practice: ['31', '32', '34'] }, old)).toMatchObject({ ok: true });
+    const now = [
+      [57, 31],
+      [42, 32],
+      [43, 34],
+    ];
+    expect(await given(w, id)).toEqual(now);
+    expect(await type(w, id, { ...old, theory: ['45', '42', '43'] }, old)).toMatchObject({
+      code: 'VALIDATION',
+      fieldErrors: { [box(w, 0, 'theory')]: ['Changed to 57 meanwhile. Type 57 to go on, or reload the page.'] },
+    });
+    expect(await given(w, id)).toEqual(now);
+    // What a file brought stays as well.
+    const lines = w.students.map((s) => `${s.rollNo},${code},${w.term.code},50,40,`);
+    const file = ['rollno,coursecode,termcode,theoryexternal,practiceexternal,projectexternal', ...lines].join('\n');
+    expect(await importEndSem(form({ ...w.ids, file: csvFile(file) }))).toMatchObject({ ok: true });
+    expect(await type(w, id, old, old)).toMatchObject({ ok: true });
+    expect(await given(w, id)).toEqual(lines.map(() => [50, 40]));
+  });
+
+  it('are all kept when two pages are saved at the same moment', async () => {
+    const w = await world();
+    const { id } = await locked(w);
+    await signInAs(w.admin);
+    const empty = await opened(w, id);
+    const pages = [
+      { theory: ['41', '', '43'], practice: ['', '', ''] },
+      { theory: ['', '', ''], practice: ['31', '32', ''] },
+    ];
+    expect(await Promise.all(pages.map((page) => type(w, id, page, empty)))).toMatchObject([
+      { ok: true },
+      { ok: true },
+    ]);
+    expect(await given(w, id)).toEqual([[41, 31], [32], [43]]);
+  });
+
+  it('are taken out of what the paper is out of, and not out of what it was when the page was opened', async () => {
+    const w = await world();
+    const { id, offering } = await locked(w);
+    await signInAs(w.admin);
+    const page = await opened(w, id);
+    await Offering.updateOne({ _id: offering._id }, { $set: { 'policy.rules.theory.paperMax': 100 } });
+    expect(await type(w, id, { ...page, theory: ['45', '', ''] }, page)).toMatchObject({
+      code: 'VALIDATION',
+      fieldErrors: { [box(w, 0, 'theory')]: ['This paper is out of 100 now, not 60. Reload the page.'] },
+    });
+    expect(await EndSemMark.countDocuments({ offeringId: id })).toBe(0);
+  });
+
+  it('are waited for by who may sit the exam when the class is locked again', async () => {
+    const w = await world();
+    const rules = structuredClone(FIRST_RULES);
+    rules.theory.parts[0].source = 'entered';
+    // 16 of 40 in theory, and 20 of 50 in the practical.
+    for (const kind of [rules.theory, rules.practice]) kind.pass = { ...kind.pass, internal: 40 };
+    const { id, offering } = await course(w, c(2, 1, 0), undefined, rules);
+    const [[theory], [lab]] = [rules.theory.parts, rules.practice.parts];
+    const internals = (marks: number[]) =>
+      Promise.all(
+        w.students.flatMap((s, i) => [
+          RubricMark.updateOne(
+            { offeringId: offering._id, studentId: s._id, component: 'theory' },
+            { $set: { criteria: { [theory.key]: marks[i] }, updatedBy: w.admin._id } },
+            { upsert: true },
+          ),
+          RubricMark.updateOne(
+            { offeringId: offering._id, studentId: s._id, component: 'practice' },
+            { $set: { criteria: { [lab.key]: 40 }, updatedBy: w.admin._id } },
+            { upsert: true },
+          ),
+        ]),
+      );
+    const wholes = async () => (await marksOf(w, id)).map((row) => row?.whole);
+    const back = async () =>
+      (await getExamIntake(w.ids.intakeId, { termId: w.ids.termId, page: 1 })).courses.map((one) => one.endSem);
+    await signInAs(w.admin);
+    await internals([30, 30, 15]);
+    expect(await lockOffering(form({ offeringId: id }))).toMatchObject({ ok: true });
+    // The second student's practical mark is still to come; the third may not sit the exam.
+    expect(await type(w, id, { theory: ['45', '41', ''], practice: ['35', '', ''] })).toMatchObject({ ok: true });
+    expect([await wholes(), await back()]).toEqual([[true, false, true], [2]]);
+    // Two marks were the wrong way round: now it is the second who may not.
+    expect(await unlockOffering(form({ offeringId: id, reason: 'Two marks were exchanged.' }))).toMatchObject({
+      ok: true,
+    });
+    await internals([30, 15, 30]);
+    expect(await lockOffering(form({ offeringId: id }))).toMatchObject({ ok: true });
+    expect([await wholes(), await back()]).toEqual([[true, true, false], [2]]);
+  });
+
+  it('are counted for those who are in the class, not for who has left it', async () => {
+    const w = await world();
+    const { id } = await locked(w);
+    await signInAs(w.admin);
+    await type(w, id, { theory: ['41', '42', ''], practice: ['31', '32', ''] });
+    await Enrollment.updateOne({ offeringId: id, studentId: w.students[0]._id }, { $set: { status: 'dropped' } });
+    const { courses } = await getExamIntake(w.ids.intakeId, { termId: w.ids.termId, page: 1 });
+    expect(courses).toMatchObject([{ endSem: 1, students: 2 }]);
+    expect(await getExamsTerm(w.ids.termId, 1)).toMatchObject({
+      totals: { back: 0 },
+      rows: [{ back: false, marks: { done: 1, of: 2 } }],
+    });
+  });
+
+  it('wait, as every other change does, for the grade sheets that are asked for in the same moment', async () => {
+    const w = await world();
+    const { id, code } = await locked(w);
+    await signInAs(w.admin);
+    const page = { theory: ['40', '41', '42'], practice: ['30', '31', '32'] };
+    await type(w, id, page);
+    await sheetsNow(w);
+    const file = `rollno,coursecode,termcode,theoryexternal,practiceexternal,projectexternal\n${w.students[0].rollNo},${code},${w.term.code},50,30,`;
+    for (const change of [
+      () => type(w, id, { ...page, theory: ['50', '41', '42'] }),
+      () => importEndSem(form({ ...w.ids, file: csvFile(file) })),
+      () => unlockOffering(form({ offeringId: id, reason: 'A mark needs a correction.' })),
+      () => publishGradeSheets(w.ids),
+    ]) {
+      const run = new SyncRun({ kind: 'grade_sheets', ...w.ids, status: 'running', startedAt: new Date() });
+      meanwhile(() => run.save());
+      expect(await change()).toMatchObject({
+        code: 'CONFLICT',
+        message: 'The grade sheets are being worked out. Try again when that has finished.',
+      });
+      await run.deleteOne();
+    }
+    expect((await given(w, id))[0]).toEqual([40, 30]);
+    expect((await Offering.findById(id).lean())?.lockedAt).toBeInstanceOf(Date);
+    expect(await GradeSheet.countDocuments({ termId: w.term._id, status: 'draft' })).toBe(3);
+  });
+
+  it('are on the grade sheets that are asked for while they are being saved', async () => {
+    const w = await world();
+    const { id } = await locked(w);
+    await signInAs(w.admin);
+    const page = { theory: ['21', '41', '42'], practice: ['30', '31', '32'] };
+    await type(w, id, page);
+    // 21 is put right to 51. Before that is written, somebody asks for the sheets, and there is time to work them out.
+    const write = EndSemMark.bulkWrite.bind(EndSemMark);
+    const asked: ReturnType<typeof computeGradeSheets>[] = [];
+    vi.spyOn(EndSemMark, 'bulkWrite').mockImplementationOnce(async (...args: Parameters<typeof write>) => {
+      asked.push(computeGradeSheets(w.ids));
+      await new Promise((done) => setTimeout(done, 300));
+      return write(...args);
+    });
+    expect(await type(w, id, { ...page, theory: ['51', '41', '42'] })).toMatchObject({ ok: true });
+    expect(await Promise.all(asked)).toMatchObject([{ ok: true, data: { started: true } }]);
+    const run = await SyncRun.findOne({ kind: 'grade_sheets', intakeId: w.intake._id }).lean();
+    await finished(`gs-${String(run?._id)}`);
+    expect(await GradeSheet.findOne({ termId: w.term._id, studentId: w.students[0]._id }).lean()).toMatchObject({
+      status: 'draft',
+      rows: [
+        {
+          components: [
+            { component: 'theory', external: 51 },
+            { component: 'practice', external: 30 },
+          ],
+        },
+      ],
+    });
   });
 });
 
@@ -695,6 +1266,9 @@ describe('the marks of a part of the university (M24, J6)', () => {
     return Promise.all(parts);
   }
   type Part = Awaited<ReturnType<typeof twoParts>>[number];
+  // The exam mark of the class's third student, whose sheet is not published.
+  const typed = (w: Part) =>
+    form({ offeringId: w.made.id, ...marksPage([{ key: 'practice', max: 50 }], [w.students[2]], [['39']]) });
 
   it('are seen by its Dean and its Head of department, who change none of them and find no other', async () => {
     const [mine, other] = await twoParts();
@@ -706,27 +1280,40 @@ describe('the marks of a part of the university (M24, J6)', () => {
       await signInAs(person);
       expect(await getExamsTerm(mine.ids.termId, 1)).toMatchObject({
         canManage: false,
-        totals: { intakes: 1, courses: 1, locked: 0, ready: 1, published: 1 },
-        rows: [{ id: mine.ids.intakeId, courses: 1 }],
+        // A sheet for two of the three, as one who is in no class gets none.
+        totals: { intakes: 1, classes: 1, locked: 0, sent: 0, back: 0, published: 1, due: 2 },
+        rows: [{ id: mine.ids.intakeId, classes: 1, sent: false, marks: { done: 0, of: 3 } }],
         total: 1,
       });
       const [batch, sheet] = [
         (w: Part) => getExamIntake(w.ids.intakeId, { termId: w.ids.termId, page: 1 }),
         (w: Part) => getIntakeSheet(w.ids.intakeId, String(w.students[0]._id), w.ids.termId),
       ];
-      expect(await batch(mine)).toMatchObject({ canManage: false, courses: [{ id: mine.made.id }] });
+      expect(await batch(mine)).toMatchObject({
+        canManage: false,
+        courses: [{ id: mine.made.id }],
+        sheets: { due: 2 },
+      });
       expect(await sheet(mine)).toMatchObject({ student: { rollNo: mine.students[0].rollNo } });
       await expect(batch(other)).rejects.toThrow(NOT_FOUND);
       await expect(sheet(other)).rejects.toThrow(NOT_FOUND);
       expect(await lockOffering(form({ offeringId: mine.made.id }))).toMatchObject({ code: 'FORBIDDEN' });
+      expect(await saveExamMarks(typed(mine))).toMatchObject({ code: 'FORBIDDEN' });
       expect((await exported(mine)).status).toBe(404);
+    }
+    // Locked, the class has exam marks to type, but not by them.
+    await Offering.updateOne({ _id: mine.made.id }, { $set: { lockedAt: new Date() } });
+    for (const person of people) {
+      await signInAs(person);
+      expect(await getExamGrid(mine.made.id, 1)).toBeNull();
     }
     await signInAs(mine.admin);
     expect(await getExamsTerm(mine.ids.termId, 1)).toMatchObject({
       canManage: true,
-      totals: { intakes: 2, courses: 2, ready: 2, published: 2 },
+      totals: { intakes: 2, classes: 2, locked: 1, published: 2, due: 4 },
       total: 2,
     });
+    expect(await getExamGrid(mine.made.id, 1)).toMatchObject({ total: 3 });
     // Who sees nobody's marks is sent home.
     await signInAs(await makeUser({ presets: ['teacher'] }));
     await expect(getExamsTerm(mine.ids.termId, 1)).rejects.toThrow('NEXT_REDIRECT');
@@ -752,6 +1339,7 @@ describe('the marks of a part of the university (M24, J6)', () => {
     };
     const steps: ((w: Part) => Promise<unknown>)[] = [
       (w) => lockOffering(form({ offeringId: w.made.id })),
+      (w) => saveExamMarks(typed(w)),
       (w) => unlockOffering(form({ offeringId: w.made.id, reason })),
       (w) => lockCompleteCourses(w.ids),
       (w) => importEndSem(form({ ...w.ids, file: file(w) })),
@@ -775,5 +1363,9 @@ describe('the marks of a part of the university (M24, J6)', () => {
     const run = await SyncRun.findOne({ kind: 'grade_sheets', intakeId: mine.intake._id }).lean();
     await finished(`gs-${String(run?._id)}`);
     expect((await getExamIntake(mine.ids.intakeId, { termId: mine.ids.termId, page: 1 })).canManage).toBe(true);
+    // Both classes locked, the marks of one can be typed.
+    await Offering.updateMany({ _id: { $in: [mine.made.id, other.made.id] } }, { $set: { lockedAt: new Date() } });
+    expect(await getExamGrid(mine.made.id, 1)).toMatchObject({ total: 3 });
+    expect(await getExamGrid(other.made.id, 1)).toBeNull();
   });
 });

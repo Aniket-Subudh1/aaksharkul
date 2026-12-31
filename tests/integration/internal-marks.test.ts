@@ -22,7 +22,18 @@ import { Submission } from '@/lib/models/submission';
 import { Term } from '@/lib/models/term';
 import { computeQueue, mailQueue, queueInternalMarks, redis } from '@/lib/queue';
 import { startComputeWorker } from '@/worker/jobs/compute';
-import { enroll, form, makeAssessment, makeOffering, makeUser, markedBy, newId, RULES, signInAs } from '../factories';
+import {
+  enroll,
+  form,
+  makeAssessment,
+  makeOffering,
+  makeUser,
+  markedBy,
+  marksPage,
+  newId,
+  RULES,
+  signInAs,
+} from '../factories';
 
 const NOT_FOUND = 'NEXT_HTTP_ERROR_FALLBACK;404';
 const DAY = 86_400_000;
@@ -249,34 +260,75 @@ describe('"Counts toward" (Q-41)', () => {
 });
 
 describe('the marks a teacher types (Q-41)', () => {
-  const grid = (w: World, marks: string[], parts = Object.keys(PRACTICE)) => ({
+  const grid = (w: World, marks: string[], was?: string[]) => ({
     offeringId: String(w.offering._id),
     component: 'practice',
-    'part[]': parts,
-    'student[]': [String(w.second._id)],
-    'mark[]': marks,
+    ...marksPage(RULES.practice.parts, [w.second], [marks], was && [was]),
   });
+  const typedFor = async (w: World) =>
+    (await RubricMark.findOne({ offeringId: w.offering._id, studentId: w.second._id }, { criteria: 1 }).lean())
+      ?.criteria;
 
   it('is saved by the class’s teacher, audited per changed student, and kept out of reach while locked', async () => {
     const w = await world();
     await signInAs(w.faculty);
-    expect(await saveEnteredMarks(form(grid(w, ['5', '10', '', '10', '5', '10'])))).toMatchObject({ ok: true });
-    expect(
-      await RubricMark.findOne({ offeringId: w.offering._id, studentId: w.second._id }, { criteria: 1 }).lean(),
-    ).toMatchObject({ criteria: { practiceConcept: 5, practiceViva: 10 } });
+    const first = ['5', '10', '', '10', '5', '10'];
+    expect(await saveEnteredMarks(form(grid(w, first)))).toMatchObject({ ok: true });
+    expect(await typedFor(w)).toMatchObject({ practiceConcept: 5, practiceViva: 10 });
     const audited = () => AuditLog.countDocuments({ action: 'marks.rubric_saved', entityId: String(w.second._id) });
     expect(await audited()).toBe(1);
     // The same marks again change nothing.
-    await saveEnteredMarks(form(grid(w, ['5', '10', '', '10', '5', '10'])));
+    await saveEnteredMarks(form(grid(w, first)));
     expect(await audited()).toBe(1);
-    expect(await saveEnteredMarks(form(grid(w, ['6', '10', '', '10', '5', '10'])))).toMatchObject({
+    expect(await saveEnteredMarks(form(grid(w, ['6', ...first.slice(1)], first)))).toMatchObject({
       code: 'VALIDATION',
-      message: 'Concept is out of 5.',
+      message: 'Please correct the highlighted fields.',
       fieldErrors: { [`mark-${String(w.second._id)}-practiceConcept`]: ['Concept is out of 5.'] },
     });
     expect(await saveEnteredMarks(form(grid(w, ['5', '10'])))).toMatchObject({ code: 'VALIDATION' });
     await Offering.updateOne({ _id: w.offering._id }, { $set: { lockedAt: new Date() } });
-    expect(await saveEnteredMarks(form(grid(w, ['4', '10', '', '10', '5', '10'])))).toMatchObject({ code: 'LOCKED' });
+    expect(await saveEnteredMarks(form(grid(w, ['4', ...first.slice(1)], first)))).toMatchObject({ code: 'LOCKED' });
+  });
+
+  it('brings back nothing that another teacher has changed since the page was opened', async () => {
+    const w = await world();
+    await signInAs(w.faculty);
+    const opened = ['5', '10', '', '', '', ''];
+    await saveEnteredMarks(form(grid(w, opened)));
+    // Another teacher puts the first right and types the fourth, while this page stays open.
+    await saveEnteredMarks(form(grid(w, ['4', '10', '', '7', '', ''], opened)));
+    const typed = (marks: string[]) => saveEnteredMarks(form(grid(w, marks, opened)));
+    expect(await typed(['5', '10', '8', '', '', ''])).toMatchObject({ ok: true });
+    const now = { practiceConcept: 4, practicePlanning: 10, practiceResult: 8, practiceRecord: 7 };
+    expect(await typedFor(w)).toEqual(now);
+    expect(await typed(['3', '10', '', '', '', ''])).toMatchObject({
+      code: 'VALIDATION',
+      fieldErrors: {
+        [`mark-${String(w.second._id)}-practiceConcept`]: [
+          'Changed to 4 meanwhile. Type 4 to go on, or reload the page.',
+        ],
+      },
+    });
+    expect(await typedFor(w)).toEqual(now);
+    // A page on which nothing was typed asks the worker for nothing.
+    const job = `ce-${String(w.offering._id)}`;
+    await computeQueue().remove(job);
+    expect(await typed(opened)).toMatchObject({ ok: true });
+    expect(await computeQueue().getJob(job)).toBeUndefined();
+  });
+
+  it('keeps the marks of two teachers who save at the same moment', async () => {
+    const w = await world();
+    await signInAs(w.faculty);
+    const [one, other] = [
+      ['5', '', '', '', '', ''],
+      ['', '', '', '', '', '9'],
+    ];
+    expect(await Promise.all([one, other].map((marks) => saveEnteredMarks(form(grid(w, marks)))))).toMatchObject([
+      { ok: true },
+      { ok: true },
+    ]);
+    expect(await typedFor(w)).toEqual({ practiceConcept: 5, practiceViva: 9 });
   });
 
   // M19: a head of department runs the department's classes and so marks them; one who only oversees them does not.

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { istDate, istTime, objectId, richText } from '@/lib/schemas/common';
+import { istDate, istTime, list, objectId, richText } from '@/lib/schemas/common';
 import { marksGrid } from '@/lib/schemas/marks';
 
 // M07.
@@ -16,8 +16,6 @@ export const PROJECT_LIMITS = {
 };
 
 const title = z.string().trim().min(3, 'Use at least 3 characters.').max(160, 'Use at most 160 characters.');
-const list = <T extends z.ZodType>(item: T, max: number) =>
-  z.preprocess((value) => (value === undefined ? [] : Array.isArray(value) ? value : [value]), z.array(item).max(max));
 
 export const SaveProject = z
   .object({

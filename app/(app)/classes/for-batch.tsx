@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CircleNotchIcon } from '@phosphor-icons/react';
 import { Choice, type Option } from '@/components/choice';
@@ -50,15 +50,4 @@ export function ForBatch({ batches, batchId }: { batches: Option[]; batchId?: st
       </span>
     </div>
   );
-}
-
-// Around New class, whose form is its batch's (`about`: the `for` its page was read with). Back takes the batch out of
-// the address, and the page without it has no form to show, before the window can ask about what was filled in and put
-// the address back. So it shows what it showed until the page of its address is here again.
-export function KeepForm({ about, children }: { about?: string; children: ReactNode }) {
-  const params = useSearchParams();
-  const [shown, setShown] = useState(children);
-  const here = params.get('new') === 'class' && (params.get('for') ?? undefined) === about;
-  if (here && shown !== children) setShown(children);
-  return here ? children : shown;
 }

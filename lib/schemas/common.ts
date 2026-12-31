@@ -11,6 +11,10 @@ export const LAST_PAGE = 10_000;
 export const page = z.coerce.number().int().min(1).max(LAST_PAGE).default(1);
 export const pageSize = 10;
 
+// Boxes that share one name, which ends in []: one of them, several, or none.
+export const list = <T extends z.ZodType>(item: T, max: number) =>
+  z.preprocess((value) => (value === undefined ? [] : Array.isArray(value) ? value : [value]), z.array(item).max(max));
+
 // A form sends an empty box as '': nothing was typed.
 export const blankIsMissing = <T extends z.ZodType>(schema: T) =>
   z.preprocess((value) => (value === '' ? undefined : value), schema.optional());

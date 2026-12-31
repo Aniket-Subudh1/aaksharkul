@@ -4,9 +4,11 @@ import { writeAudit } from '@/lib/audit';
 import { asPerson } from '@/lib/data/members';
 import { db } from '@/lib/db';
 import { recomputeInternalMarks } from '@/lib/data/internal-marks';
+import { barred, papersOf } from '@/lib/domain/grades';
 import { markingOf } from '@/lib/domain/marking';
 import { AppError } from '@/lib/errors';
 import { COMPONENT_LABEL } from '@/lib/format';
+import { EndSemMark } from '@/lib/models/end-sem-mark';
 import { InternalMark, type InternalMarkDoc } from '@/lib/models/internal-mark';
 import { Offering, type OfferingDoc } from '@/lib/models/offering';
 import { SyncRun } from '@/lib/models/sync-run';
@@ -114,7 +116,8 @@ export const NO_POLICY = 'This class has no marking policy yet, so it has no mar
 
 // The marks are worked out again, then locked with the audit entry in one transaction. Incomplete marks need a
 // reason (M08 decision 2); those students get no grade sheet until the course is unlocked and fixed. A last recompute
-// straight after the lock catches a change made between the check and the lock; anything later is refused.
+// straight after the lock catches a change made between the check and the lock; anything later is refused. A class given
+// another marking policy meanwhile is looked at again from the start, as other marks may be missing by it.
 export async function lockOffering(
   offeringId: string,
   actorId: string,
@@ -122,19 +125,31 @@ export async function lockOffering(
   overrideReason?: string,
 ): Promise<LockResult> {
   await db();
-  const offering = await Offering.findById(offeringId, { category: 1, status: 1, lockedAt: 1, policy: 1 }).lean();
+  const offering = await Offering.findById(offeringId, {
+    category: 1,
+    status: 1,
+    lockedAt: 1,
+    credits: 1,
+    policy: 1,
+  }).lean();
   if (!offering) throw new AppError('NOT_FOUND', 'Course not found.');
   if (offering.category !== 'ugc' || offering.status === 'draft') {
     throw new AppError('VALIDATION', 'Only a credit course that has started has marks to lock.');
   }
   if (offering.lockedAt) return { outcome: 'already' };
-  if (!offering.policy) return { outcome: 'no policy' };
+  const { policy } = offering;
+  if (!policy) return { outcome: 'no policy' };
   await recomputeInternalMarks(offeringId, now);
   const incomplete = await incompleteStudents(offeringId, 20);
   if (incomplete.total > 0 && !overrideReason) return { outcome: 'incomplete', ...incomplete };
   const locked = await mongoose.connection.transaction(async (session) => {
     const written = await Offering.updateOne(
-      { _id: offeringId, lockedAt: null },
+      {
+        _id: offeringId,
+        lockedAt: null,
+        'policy.policyId': policy.policyId ?? null,
+        'policy.version': policy.version,
+      },
       { $set: { lockedAt: now, lockedBy: new Types.ObjectId(actorId) } },
       { session },
     );
@@ -154,9 +169,36 @@ export async function lockOffering(
     );
     return true;
   });
-  if (!locked) return { outcome: 'already' };
+  if (!locked) {
+    const open = await Offering.exists({ _id: offeringId, lockedAt: null });
+    return open ? lockOffering(offeringId, actorId, now, overrideReason) : { outcome: 'already' };
+  }
   await recomputeInternalMarks(offeringId, now, now);
+  await settleExams(offering);
   return { outcome: 'locked', incomplete: incomplete.total };
+}
+
+// A class that was unlocked may have exam marks already. By the internal marks it is locked with now, whoever may not sit
+// the exam has none to come, and everyone else's that is missing is waited for.
+async function settleExams({
+  _id: offeringId,
+  credits,
+  policy,
+}: Pick<OfferingDoc, 'credits' | 'policy'> & { _id: Types.ObjectId }) {
+  const rules = markingOf({ policy });
+  if (!rules) return;
+  const some = await EndSemMark.distinct('studentId', {
+    offeringId,
+    externals: { $not: { $size: papersOf(credits, rules).length } },
+  });
+  if (some.length === 0) return;
+  const internals = await InternalMark.find(
+    { offeringId, studentId: { $in: some } },
+    { studentId: 1, components: 1 },
+  ).lean();
+  const kept = internals.filter((row) => barred(credits, rules, row.components)).map((row) => row.studentId);
+  await EndSemMark.updateMany({ offeringId, studentId: { $in: kept } }, { $set: { whole: true } });
+  await EndSemMark.updateMany({ offeringId, studentId: { $in: some, $nin: kept } }, { $set: { whole: false } });
 }
 
 // `compute/lockOffering`: one course of a "Lock the complete courses" run, locked only when every student's

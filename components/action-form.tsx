@@ -479,8 +479,9 @@ export function Field({
   );
 }
 
-// Where `Field`'s single <label> does not fit: a tick box, a choice, the text editor, or a group of boxes that share one
-// list of words (a grid of rows). What is one box or one choice is tied to the words here.
+// Where `Field`'s single <label> does not fit: a tick box, a choice, the text editor, a box of a grid, or a group of
+// boxes that share one list of words. What is one box or one choice is tied to the words here. The boxes of a grid share
+// their name, so each is known by the `data-field` around it.
 export function FieldErrors({ name }: { name: string }) {
   const id = useId();
   const words = useRef<HTMLDivElement>(null);
@@ -488,8 +489,10 @@ export function FieldErrors({ name }: { name: string }) {
   const wrong = errors !== undefined && errors.length > 0;
   useEffect(() => {
     if (!wrong) return;
-    const boxes = [...(words.current?.closest('form')?.elements ?? [])].flatMap((el) =>
-      isControl(el) && el.name === name ? [el] : [],
+    const boxes = [...(words.current?.closest('form')?.elements ?? [])].filter(
+      (el): el is Control =>
+        isControl(el) &&
+        (el.name === name || (el.type !== 'hidden' && el.closest<HTMLElement>('[data-field]')?.dataset.field === name)),
     );
     const box = boxes[0]?.closest('[role=radiogroup]') ?? (boxes.length === 1 ? shownOf(boxes[0]) : null);
     if (!box) return;

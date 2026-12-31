@@ -306,6 +306,21 @@ export const rowsForm = (rows: (Record<string, string> | null)[], fields: Record
     ),
   });
 
+// One page of a grid of marks as it is posted: for each student a box under each part, with what is in it now and what it
+// was opened with (blank, unless the test says otherwise).
+export const marksPage = (
+  parts: readonly { key: string; max: number }[],
+  students: readonly { _id: Types.ObjectId }[],
+  marks: readonly string[][],
+  was: readonly string[][] = marks.map((line) => line.map(() => '')),
+) => ({
+  'part[]': parts.map((part) => part.key),
+  'student[]': students.map((student) => String(student._id)),
+  'mark[]': marks.flat(),
+  'was[]': was.flat(),
+  'of[]': students.flatMap(() => parts.map((part) => String(part.max))),
+});
+
 export const recordText = (value: unknown) =>
   JSON.stringify(value, (_key, v: unknown) => (v instanceof Map ? [...v] : v instanceof Set ? [...v] : v)) ?? '';
 

@@ -24,6 +24,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { cn } from '@/lib/cn';
 import type { ActionResult } from '@/lib/errors';
 
@@ -44,6 +45,9 @@ const BODY = cn(
 );
 
 const Step = createContext(1);
+
+// A section of a full-screen editor: what it is called, and in a few words what stands in it now.
+export type DialogSection = { title: string; note?: ReactNode };
 
 // For a window its address opens (`?member=…`), whose closing goes to `closeHref`: where its cursor goes back to.
 export function useFocusBack(closeHref: string) {
@@ -87,8 +91,8 @@ const bare = (address: string) => {
 // The step a modal in steps shows now, for a part that does its work when its step opens (M20b: Put it right's preview).
 export const useDialogStep = () => use(Step);
 
-// One step of a modal in two or three (UX-05, `FormDialog`'s `steps`). Every step's fields stay in the form, so they go
-// together and Back loses nothing.
+// One step of a modal in two or three (UX-05, `FormDialog`'s `steps`), or one section of a full-screen editor. Every step's
+// fields stay in the form, so they go together and Back loses nothing.
 export function DialogStep({ n, children }: { n: number; children: ReactNode }) {
   return (
     <div data-step={n} hidden={use(Step) !== n} className="grid gap-5">
@@ -105,6 +109,7 @@ export function FormDialog({
   size = 'default',
   openParam,
   steps = 1,
+  free = false,
   preface,
   action,
   submitLabel,
@@ -124,8 +129,11 @@ export function FormDialog({
   icon?: ReactNode;
   size?: keyof typeof SIZE;
   openParam?: string;
-  // How many `DialogStep`s the children have; the last one's button runs the action.
-  steps?: number;
+  // How many `DialogStep`s the children have; the last one's button runs the action. An editor names them: they are listed
+  // beside the form, and each can be opened from there.
+  steps?: number | readonly DialogSection[];
+  // The action runs from every step: what is changed is there already, and nobody has to walk through all of it.
+  free?: boolean;
   // Rendered above the form, outside it: the tabs of a modal, or a GET step (pick a programme) that reloads the options
   // the form needs.
   preface?: ReactNode;
@@ -148,6 +156,8 @@ export function FormDialog({
   const pathname = usePathname();
   const params = useSearchParams();
   const say = useSaid();
+  const sections = typeof steps === 'number' ? null : steps;
+  const count = sections?.length ?? Number(steps);
   const wanted = openParam !== undefined && params.get('new') === openParam;
   const [open, setOpen] = useState(wanted);
   const [pending, setPending] = useState(false);
@@ -185,10 +195,22 @@ export function FormDialog({
   // Next keeps a visited page mounted but hidden and restores its state. A fresh navigation back to it (a `?new=`
   // link from Home, again) gets a new bfcacheId, and the dialog starts over from the URL.
   const [visit, setVisit] = useState(router.bfcacheId);
+  // One that the address names opens a frame after its page is there. A panel under it that opens in the same moment
+  // hides from screen readers whatever is in the page by then, this dialog too. One that is open stays so when its page
+  // is read again: closed for that frame it would lose what was typed.
+  const [early, setEarly] = useState(wanted);
   if (visit !== router.bfcacheId) {
     setVisit(router.bfcacheId);
     setOpen(wanted);
+    setEarly(wanted && !open);
   }
+  useEffect(() => {
+    if (!early) return;
+    // The link that was pressed, where one was: that panel takes the cursor before this dialog does.
+    opener.current = document.activeElement;
+    const frame = requestAnimationFrame(() => setEarly(false));
+    return () => cancelAnimationFrame(frame);
+  }, [early]);
 
   const isTyped = () => unsaved || (before.current !== null && filledIn(body.current) !== before.current);
   // The page's address without this dialog; null where the address does not name it. As the browser has it: an address
@@ -259,7 +281,7 @@ export function FormDialog({
 
   return (
     <Dialog
-      open={open}
+      open={open && !early}
       onOpenChange={(next) => {
         if (pending) return;
         if (!next) {
@@ -275,13 +297,15 @@ export function FormDialog({
         showCloseButton={!pending}
         {...(description ? {} : { 'aria-describedby': undefined })}
         onOpenAutoFocus={() => {
-          opener.current = document.activeElement;
+          opener.current ??= document.activeElement;
         }}
         // With a trigger, the dialog itself goes back to it.
         onCloseAutoFocus={(event) => {
+          const from = opener.current;
+          opener.current = null;
           if (trigger) return;
           event.preventDefault();
-          returnFocus(opener.current, `new=${openParam}`);
+          returnFocus(from, `new=${openParam}`);
         }}
         className={cn(FRAME, SIZE[size])}
       >
@@ -290,94 +314,178 @@ export function FormDialog({
           <div className="grid min-w-0 gap-1">
             <DialogTitle className="text-lg leading-snug">{title}</DialogTitle>
             {description && <DialogDescription className="leading-relaxed">{description}</DialogDescription>}
-            {steps > 1 && (
+            {count > 1 && !free && (
               <p className="text-muted-foreground text-xs">
-                Step {step} of {steps}
+                Step {step} of {count}
               </p>
             )}
           </div>
         </DialogHeader>
-        <div
-          ref={keepBody}
-          onPointerDownCapture={noteBefore}
-          onKeyDownCapture={noteBefore}
-          onDropCapture={noteBefore}
-          onFocusCapture={(event) => {
-            last.current = event.target;
-          }}
-          className={BODY}
-        >
-          {preface && <div className="border-b px-6 py-4">{preface}</div>}
-          {!action && (
-            <div className="grid gap-5 px-6 pt-5 [&>*]:min-w-0">
-              {children}
-              <div data-slot="form-footer" className="flex">
-                <DialogClose asChild>
-                  <Button type="button">Done</Button>
-                </DialogClose>
-              </div>
-            </div>
-          )}
-          {action && (
-            <ActionForm
-              action={action}
-              submitLabel={step < steps ? 'Next' : submitLabel}
-              onNext={step < steps ? () => setStep(step + 1) : undefined}
-              keepValues
-              submitVariant={submitVariant}
-              newWindow={newWindow}
-              onPendingChange={setPending}
-              onStep={setStep}
-              onSuccess={(data) => {
-                saved.current = { data };
-              }}
-              secondary={
-                step > 1 ? (
-                  <Button type="button" variant="outline" disabled={pending} onClick={() => setStep(step - 1)}>
-                    Back
-                  </Button>
-                ) : (
-                  <DialogClose asChild>
-                    <Button type="button" variant="outline" disabled={pending}>
-                      Cancel
-                    </Button>
-                  </DialogClose>
-                )
-              }
-            >
-              <Step value={step}>{children}</Step>
-            </ActionForm>
-          )}
-        </div>
-        <AlertDialog open={asking} onOpenChange={setAsking}>
-          <AlertDialogContent
-            size="sm"
-            // No button of the window opened it. After "Discard" the window itself says where the cursor goes.
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              if (open) returnFocus(last.current);
+        <div className={cn('flex min-h-0 flex-1 flex-col', sections && 'min-h-[min(38rem,72dvh)] lg:flex-row')}>
+          {sections && <Sections sections={sections} step={step} onStep={setStep} />}
+          <div
+            ref={keepBody}
+            onPointerDownCapture={noteBefore}
+            onKeyDownCapture={noteBefore}
+            onDropCapture={noteBefore}
+            onFocusCapture={(event) => {
+              last.current = event.target;
             }}
+            // The sections are of different lengths; the window keeps its height, and its buttons their place.
+            className={cn(
+              BODY,
+              sections &&
+                'flex flex-col [&_[data-slot=form-footer]]:mt-auto [&>form]:flex [&>form]:shrink-0 [&>form]:grow [&>form]:flex-col',
+            )}
           >
-            <AlertDialogHeader>
-              <AlertDialogTitle>Discard your changes?</AlertDialogTitle>
-              <AlertDialogDescription>What you changed here is not saved.</AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Keep editing</AlertDialogCancel>
-              <Button
-                variant="destructive"
-                onClick={() => {
-                  setAsking(false);
-                  onDiscard?.();
-                  close();
+            {preface && <div className="border-b px-6 py-4">{preface}</div>}
+            {!action && (
+              <div className="grid gap-5 px-6 pt-5 [&>*]:min-w-0">
+                {children}
+                <div data-slot="form-footer" className="flex">
+                  <DialogClose asChild>
+                    <Button type="button">Done</Button>
+                  </DialogClose>
+                </div>
+              </div>
+            )}
+            {action && (
+              <ActionForm
+                action={action}
+                submitLabel={step < count && !free ? 'Next' : submitLabel}
+                onNext={step < count && !free ? () => setStep(step + 1) : undefined}
+                keepValues
+                submitVariant={submitVariant}
+                newWindow={newWindow}
+                onPendingChange={setPending}
+                onStep={setStep}
+                onSuccess={(data) => {
+                  saved.current = { data };
                 }}
+                secondary={
+                  step > 1 && !free ? (
+                    <Button type="button" variant="outline" disabled={pending} onClick={() => setStep(step - 1)}>
+                      Back
+                    </Button>
+                  ) : (
+                    <DialogClose asChild>
+                      <Button type="button" variant="outline" disabled={pending}>
+                        Cancel
+                      </Button>
+                    </DialogClose>
+                  )
+                }
               >
-                Discard
-              </Button>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+                <Step value={step}>{children}</Step>
+              </ActionForm>
+            )}
+          </div>
+        </div>
+        <DiscardQuestion
+          open={asking}
+          onKeep={() => setAsking(false)}
+          onDiscard={() => {
+            setAsking(false);
+            onDiscard?.();
+            close();
+          }}
+          // After "Discard" the window itself says where the cursor goes.
+          onClosed={() => open && returnFocus(last.current)}
+        />
       </DialogContent>
     </Dialog>
+  );
+}
+
+// Asked before what was typed in a window, or on a page of marks, is gone. No button opens it, so `onClosed` says where
+// the cursor goes then.
+export function DiscardQuestion({
+  open,
+  onKeep,
+  onDiscard,
+  onClosed,
+}: {
+  open: boolean;
+  onKeep: () => void;
+  onDiscard: () => void;
+  onClosed: () => void;
+}) {
+  return (
+    <AlertDialog open={open} onOpenChange={(next) => !next && onKeep()}>
+      <AlertDialogContent
+        size="sm"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          onClosed();
+        }}
+      >
+        <AlertDialogHeader>
+          <AlertDialogTitle>Discard your changes?</AlertDialogTitle>
+          <AlertDialogDescription>What you changed here is not saved.</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep editing</AlertDialogCancel>
+          <Button variant="destructive" onClick={onDiscard}>
+            Discard
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+// Around a window whose page has what it shows only while the address names it: a batch's New class, a policy's editor.
+// `at` are the parameters its page was read with, and without a window there it holds nothing. Back takes them away, and
+// the page without them comes, before the window can ask about what was filled in and put the address back. So this shows
+// what it showed until the page of its address is here again. One that is not in the address is null: an undefined one
+// would be left out on its way from the server, and any value would do.
+export function KeepForm({ at, children }: { at: Record<string, string | null>; children: ReactNode }) {
+  const params = useSearchParams();
+  const [shown, setShown] = useState(children);
+  const here = Boolean(children) && Object.entries(at).every(([key, value]) => params.get(key) === value);
+  if (here && shown !== children) setShown(children);
+  return here ? children : shown;
+}
+
+// The sections of a full-screen editor, beside its form; below a laptop's width a dropdown above it, as in Settings.
+function Sections({
+  sections,
+  step,
+  onStep,
+}: {
+  sections: readonly DialogSection[];
+  step: number;
+  onStep: (step: number) => void;
+}) {
+  return (
+    <>
+      <ol
+        aria-label="Sections"
+        className="grid w-60 shrink-0 content-start gap-0.5 overflow-y-auto border-r p-3 max-lg:hidden"
+      >
+        {sections.map(({ title, note }, i) => (
+          <li key={title}>
+            <button
+              type="button"
+              aria-current={step === i + 1 ? 'step' : undefined}
+              onClick={() => onStep(i + 1)}
+              className="hover:bg-foreground/[0.04] aria-[current=step]:bg-brand-soft focus-visible:ring-ring/50 grid w-full gap-0.5 rounded-xl px-3 py-2.5 text-left outline-none focus-visible:ring-[3px]"
+            >
+              <span className="text-[0.9375rem] leading-tight font-medium">{title}</span>
+              {note && <span className="text-muted-foreground text-xs tabular-nums">{note}</span>}
+            </button>
+          </li>
+        ))}
+      </ol>
+      <div className="border-b px-6 py-3 lg:hidden [&_[data-slot=native-select-wrapper]]:w-full">
+        <NativeSelect aria-label="Section" value={step} onChange={(event) => onStep(Number(event.target.value))}>
+          {sections.map(({ title }, i) => (
+            <NativeSelectOption key={title} value={i + 1}>
+              {title}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      </div>
+    </>
   );
 }

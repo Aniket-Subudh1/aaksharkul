@@ -18,6 +18,7 @@ import {
   repeatsOf,
   valuesOf,
   type Row,
+  type Values,
 } from '@/lib/domain/rows';
 import { MOST_ROWS } from '@/lib/schemas/common';
 
@@ -28,7 +29,9 @@ export type RowBox = {
   // Its share of the row on a laptop, as a grid track, and on a phone the sixths of a line it takes (all of them).
   width: string;
   span?: keyof typeof SPAN;
-  kind?: 'text' | 'code' | 'email' | 'date' | 'number';
+  // `hidden`: what a row that is here already carries along and nobody types (the key its marks are kept under); a row
+  // emptied again lets go of it.
+  kind?: 'text' | 'code' | 'email' | 'date' | 'number' | 'hidden';
   // Chosen from these, not typed; `none` is what choosing nothing is called, where that is allowed.
   options?: readonly Option[];
   none?: string;
@@ -54,9 +57,13 @@ export type RowBox = {
   follows?: 'same' | 'next';
   letters?: string;
   from?: { box: string; as: (value: string) => string };
+  // There only while another box of the row has this value (how many tests count, where the marks come from tests).
+  when?: { box: string; is: string };
 };
 
 const SPAN = { 2: 'max-sm:col-span-2', 4: 'max-sm:col-span-4', 6: 'max-sm:col-span-6' };
+
+const isThere = ({ when }: RowBox, values: Values) => !when || values[when.box] === when.is;
 
 // The boxes one can type or choose in: a search box keeps its value in a hidden one beside it.
 const BOXES = 'input:not([type=hidden]), select';
@@ -71,7 +78,12 @@ export function RowsInput({
   boxes,
   hint,
   least = 3,
+  most = MOST_ROWS,
   low = false,
+  short = false,
+  count = 'rows',
+  initial = [],
+  onRows,
 }: {
   label: string;
   // One record, for the count and the buttons: "department".
@@ -79,21 +91,37 @@ export function RowsInput({
   nouns?: string;
   boxes: readonly RowBox[];
   hint?: string;
-  // How many rows are in view from the start.
+  // How many rows are in view from the start, and how many there can be.
   least?: number;
+  most?: number;
   // Other fields stand above it, so it scrolls sooner, and its window does not.
   low?: boolean;
+  // A handful of rows at most (the parts of a mark): all of them are in view, and nothing is said of pasting.
+  short?: boolean;
+  // What the number of rows is posted as, in a form with several lists.
+  count?: string;
+  // The rows that are here already, for a list that is changed.
+  initial?: readonly Values[];
+  // For what stands beside the list and follows it: the rows filled in, as they are now.
+  onRows?: (rows: Values[]) => void;
 }) {
   const id = useId();
+  const hidden = boxes.filter((box) => box.kind === 'hidden');
+  const typedIn = boxes.filter((box) => box.kind !== 'hidden');
   const { errors, righted } = useFormWords();
   const [note, setNote] = useState('');
-  const [rows, setRows] = useState<Row[]>(() => withRoom([]));
+  const [rows, setRows] = useState<Row[]>(() => withRoom(initial.map(asRow)));
+
+  function asRow(values: Values, key: number): Row {
+    const own = (some: readonly RowBox[]) => Object.fromEntries(some.map((box) => [box.key, values[box.key] ?? '']));
+    return { key, typed: own(typedIn), taken: own(hidden) };
+  }
 
   // There is always an empty row to go on with.
   function withRoom(list: Row[]): Row[] {
     const out = [...list];
     let key = Math.max(-1, ...list.map((row) => row.key)) + 1;
-    for (let last = out.at(-1); out.length < least || (last && !isBlank(last) && out.length < MOST_ROWS);) {
+    for (let last = out.at(-1); out.length < least || (last && !isBlank(last) && out.length < most);) {
       last = { key: key++, typed: {}, taken: {} };
       out.push(last);
     }
@@ -111,12 +139,13 @@ export function RowsInput({
     const still = repeatsOf(next, valuesOf(next, boxes), boxes);
     for (const place of twice) if (!still.has(place)) righted(place);
     setRows(next);
+    onRows?.(valuesOf(next, boxes).filter((_, i) => !isBlank(next[i])));
   }
 
   // A box has another value, so what was said of the boxes it decides about no longer holds.
   function rightedBy(row: Row, key: string) {
     for (const box of boxes) {
-      if ([box.letters, box.from?.box, box.unless, box.after].includes(key)) righted(placeOf(box, row));
+      if ([box.letters, box.from?.box, box.unless, box.after, box.when?.box].includes(key)) righted(placeOf(box, row));
     }
   }
 
@@ -133,10 +162,10 @@ export function RowsInput({
     // One word is pasted as anywhere else.
     if (full.length === 0 || (full.length === 1 && full[0].length === 1 && full[0][0] === text.trim())) return;
     event.preventDefault();
-    const into = boxes.slice(from);
+    const into = typedIn.slice(from);
     // The names of the columns, copied along with them.
     if (lines[0][0].toLowerCase() === into[0].label.toLowerCase()) lines.shift();
-    const room = MOST_ROWS - at;
+    const room = most - at;
     const list = [...rows];
     const unread = new Set<string>();
     for (const [n, values] of lines.slice(0, room).entries()) {
@@ -184,7 +213,7 @@ export function RowsInput({
     (below ?? row.nextElementSibling?.querySelector<HTMLElement>(BOXES))?.focus();
   }
 
-  const tracks = { gridTemplateColumns: `1.25rem ${boxes.map((box) => box.width).join(' ')} var(--remove)` };
+  const tracks = { gridTemplateColumns: `1.25rem ${typedIn.map((box) => box.width).join(' ')} var(--remove)` };
   const Noun = noun[0].toUpperCase() + noun.slice(1);
   return (
     <fieldset className="grid min-w-0 gap-2.5 [--remove:1.75rem] pointer-coarse:[--remove:2.25rem]">
@@ -194,25 +223,29 @@ export function RowsInput({
           {filled.toLocaleString('en-IN')} {filled === 1 ? noun : nouns}
         </span>
       </legend>
-      <input type="hidden" name="rows" value={rows[rows.length - 1].key + 1} />
+      <input type="hidden" name={count} value={rows[rows.length - 1].key + 1} />
       <div
         data-ux="rows"
-        data-scroll-box
+        data-scroll-box={short ? undefined : ''}
         className={cn(
+          '-m-1 grid gap-3 p-1 sm:gap-1.5',
           // The head stays above the rows as they scroll, and a box one goes back to must not stop under it.
-          '-m-1 grid gap-3 p-1 sm:scroll-pt-8 sm:gap-1.5 sm:overflow-y-auto sm:overscroll-contain',
-          low ? 'sm:max-h-[min(22rem,30dvh)]' : 'sm:max-h-[min(22rem,44dvh)]',
+          !short && 'sm:scroll-pt-8 sm:overflow-y-auto sm:overscroll-contain',
+          !short && (low ? 'sm:max-h-[min(22rem,30dvh)]' : 'sm:max-h-[min(22rem,44dvh)]'),
         )}
       >
         <div
           aria-hidden="true"
           style={tracks}
-          className="text-muted-foreground bg-card sticky -top-1 z-10 hidden items-end gap-x-2 pb-0.5 text-xs font-medium sm:grid"
+          className={cn(
+            'text-muted-foreground hidden items-end gap-x-2 pb-0.5 text-xs font-medium sm:grid',
+            !short && 'bg-card sticky -top-1 z-10',
+          )}
         >
           <span />
-          {boxes.map((box) => (
+          {typedIn.map((box) => (
             <span key={box.key} className={cn('min-w-0 leading-tight', !box.options && 'pl-0.5')}>
-              {box.label}
+              {shown.some((values) => isThere(box, values)) && box.label}
               {box.optional === true && <span className="font-normal"> (optional)</span>}
             </span>
           ))}
@@ -248,7 +281,15 @@ export function RowsInput({
                 <span className="sm:hidden">{Noun} </span>
                 {at + 1}
               </span>
-              {boxes.map((box, i) => {
+              {!blank &&
+                hidden.map((box) => (
+                  <input key={box.key} type="hidden" name={placeOf(box, row)} value={values[box.key]} />
+                ))}
+              {typedIn.map((box, i) => {
+                // Its place stays empty, so that the boxes of the rows stand under one another.
+                if (!isThere(box, values)) {
+                  return <span key={box.key} aria-hidden="true" className="max-sm:hidden" />;
+                }
                 const { key, kind = 'text', options, none, max, after, also = '' } = box;
                 const place = placeOf(box, row);
                 const common = {
@@ -337,9 +378,13 @@ export function RowsInput({
           );
         })}
       </div>
-      <p className="text-muted-foreground text-xs leading-relaxed">
-        {hint ? `${hint} ` : ''}A new row comes as you type. A list you have copied can be pasted here too.
-      </p>
+      {(hint || !short) && (
+        <p className="text-muted-foreground text-xs leading-relaxed">
+          {[hint, !short && 'A new row comes as you type. A list you have copied can be pasted here too.']
+            .filter(Boolean)
+            .join(' ')}
+        </p>
+      )}
       <p role="status" className="text-sm font-medium empty:-mt-2.5">
         {note}
       </p>

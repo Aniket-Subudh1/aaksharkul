@@ -2,24 +2,25 @@
 
 import { refresh } from 'next/cache';
 import { isDeepStrictEqual } from 'node:util';
-import mongoose, { Types } from 'mongoose';
+import mongoose, { Types, type ClientSession } from 'mongoose';
 import { action } from '@/lib/action';
 import { writeAudit, writeAudits } from '@/lib/audit';
 import { canAtRun, intakeInScope } from '@/lib/auth/access';
 import type { Viewer } from '@/lib/auth/session';
-import { STALE_RUN_MS } from '@/lib/data/exams';
+import { getExamIntake, STALE_RUN_MS } from '@/lib/data/exams';
 import { lockOffering as lock, NO_POLICY } from '@/lib/data/locks';
 import { notify } from '@/lib/data/notify';
 import { db } from '@/lib/db';
 import { checkEndSemRow, formatCsvErrors, parseEndSemCsv } from '@/lib/domain/csv';
-import { barred, paperMaxima, type External } from '@/lib/domain/grades';
+import { barred, paperMaxima, papersOf, typedExams, type External } from '@/lib/domain/grades';
 import { markingOf } from '@/lib/domain/marking';
 import { eitherWay, holderOf } from '@/lib/domain/student-id';
 import { AppError, csvRejected } from '@/lib/errors';
 import { Course } from '@/lib/models/course';
-import { EndSemMark } from '@/lib/models/end-sem-mark';
+import { EndSemMark, type EndSemMarkDoc } from '@/lib/models/end-sem-mark';
 import { Enrollment } from '@/lib/models/enrollment';
 import { GradeSheet } from '@/lib/models/grade-sheet';
+import { Intake } from '@/lib/models/intake';
 import { InternalMark } from '@/lib/models/internal-mark';
 import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
@@ -28,14 +29,15 @@ import { Term } from '@/lib/models/term';
 import { queueAttainment, queueGradeSheets, queueInternalMarks, queueLockOffering } from '@/lib/queue';
 import {
   IntakeTerm,
-  EXAM_LIMITS,
   ImportEndSem,
   LockOffering,
   UnlockOffering,
   UnpublishGradeSheets,
+  type Component,
 } from '@/lib/schemas/exams';
+import { SaveExamMarks } from '@/lib/schemas/marks';
 
-// M08: the exam section's batch page, /admin/exams/<intakeId> (decision 1, mock-ups E1 B–E4). M24: for whoever keeps the
+// M08: the exam section's batch page, /exams/<intakeId> (decision 1, mock-ups E1 B–E4). M24: for whoever keeps the
 // marks of that part of the university; a batch or a class of another part is not there for them.
 
 async function intakeTerm(viewer: Viewer, termId: string, intakeId: string) {
@@ -56,6 +58,8 @@ async function theirClass(viewer: Viewer, offeringId: string) {
     termId: 1,
     intakeId: 1,
     departmentId: 1,
+    credits: 1,
+    policy: 1,
   }).lean();
   if (!offering || !(await canAtRun(viewer, 'evaluation.manage', offering))) {
     throw new AppError('NOT_FOUND', 'Course not found.');
@@ -63,24 +67,39 @@ async function theirClass(viewer: Viewer, offeringId: string) {
   return offering;
 }
 
+type Id = Types.ObjectId | string | null | undefined;
+
 // A run of `kind` for the batch and term that is still going (one that has not moved for 2 hours has stopped).
-const running = (kind: 'marks_lock' | 'grade_sheets', termId: string, intakeId: string) =>
+const running = (kind: 'marks_lock' | 'grade_sheets', termId: Id, intakeId: Id, session: ClientSession | null = null) =>
   SyncRun.exists({
     kind,
     termId,
     intakeId,
     status: 'running',
     updatedAt: { $gt: new Date(Date.now() - STALE_RUN_MS) },
-  });
+  }).session(session);
 
-async function assertSheetsAtRest(termId: string, intakeId: string) {
-  if (await running('grade_sheets', termId, intakeId)) {
+// The grade sheets of a batch are worked out from marks that stay as they are meanwhile. Whoever changes one of these marks
+// and whoever starts the run writes the batch first, so that of two at the same moment one waits, and then sees what the
+// other did.
+async function sheetsBusy(termId: Id, intakeId: Id, session: ClientSession) {
+  await Intake.updateOne({ _id: intakeId }, { $set: { updatedAt: new Date() } }, { session });
+  return running('grade_sheets', termId, intakeId, session);
+}
+
+async function assertSheetsAtRest(termId: Id, intakeId: Id, session: ClientSession) {
+  if (await sheetsBusy(termId, intakeId, session)) {
     throw new AppError('CONFLICT', 'The grade sheets are being worked out. Try again when that has finished.');
   }
 }
 
 // A draft that no longer matches its marks goes back to incomplete until the sheets are worked out again.
 const stale = (why: string) => ({ status: 'incomplete', rows: [], credits: 0, sgpa: null, missing: [why] });
+const EXAMS_CHANGED = 'End-semester marks changed after these were worked out.';
+
+// A student's exam marks as they are stored, to set beside new ones.
+const examsOf = (row: Pick<EndSemMarkDoc, 'externals'>): External[] =>
+  row.externals.map((e) => ({ component: e.component, marks: e.marks ?? null, max: e.max, absent: e.absent }));
 
 // T3: one course, with a reason when some students' marks are incomplete (M08 decision 2).
 export const lockOffering = action(
@@ -99,8 +118,8 @@ export const lockOffering = action(
   },
 );
 
-// T3: every unlocked credit course of the batch this term (at most 50), one job each; a course whose students' marks
-// are incomplete stays unlocked and the run says so.
+// T3: every class of the batch this term that the page calls ready, one job each. One whose marks are incomplete by then
+// stays unlocked.
 export const lockCompleteCourses = action(
   { input: IntakeTerm, can: 'evaluation.manage' },
   async ({ termId, intakeId }, viewer) => {
@@ -108,14 +127,9 @@ export const lockCompleteCourses = action(
     if (await running('marks_lock', termId, intakeId)) {
       throw new AppError('CONFLICT', 'This batch’s courses are being locked. Wait for that to finish.');
     }
-    const offerings = await Offering.find(
-      { intakeId, termId, category: 'ugc', status: { $ne: 'draft' }, lockedAt: null },
-      { _id: 1 },
-    )
-      .sort({ title: 1 })
-      .limit(EXAM_LIMITS.lockMany)
-      .lean();
-    if (offerings.length === 0) throw new AppError('CONFLICT', 'Every credit course of this batch is already locked.');
+    const { courses } = await getExamIntake(intakeId, { termId, page: 1 });
+    const ready = courses.filter((one) => one.ready);
+    if (ready.length === 0) throw new AppError('CONFLICT', 'No class of this batch is ready to lock.');
     const run = await SyncRun.create({
       kind: 'marks_lock',
       termId,
@@ -123,13 +137,13 @@ export const lockCompleteCourses = action(
       status: 'running',
       actorId: viewer.id,
       startedAt: new Date(),
-      stats: { rows: offerings.length },
+      stats: { rows: ready.length },
     });
-    for (const offering of offerings) {
-      await queueLockOffering({ offeringId: String(offering._id), syncRunId: String(run._id), actorId: viewer.id });
+    for (const { id } of ready) {
+      await queueLockOffering({ offeringId: id, syncRunId: String(run._id), actorId: viewer.id });
     }
     refresh();
-    return { queued: offerings.length };
+    return { queued: ready.length };
   },
 );
 
@@ -139,9 +153,9 @@ export const unlockOffering = action(
   async ({ offeringId, reason }, viewer) => {
     const offering = await theirClass(viewer, offeringId);
     if (!offering.lockedAt) throw new AppError('CONFLICT', 'This course is not locked.');
-    await assertSheetsAtRest(String(offering.termId), String(offering.intakeId));
     const code = (await Course.findById(offering.courseId, { code: 1 }).lean())?.code ?? 'A course';
     const unlocked = await mongoose.connection.transaction(async (session) => {
+      await assertSheetsAtRest(offering.termId, offering.intakeId, session);
       if (await GradeSheet.exists({ 'rows.offeringId': offering._id, status: 'published' }).session(session)) {
         throw new AppError('CONFLICT', 'Published grade sheets include this course. Unpublish them first.');
       }
@@ -187,7 +201,6 @@ export const importEndSem = action(
   async ({ termId, intakeId, file }, viewer) => {
     const startedAt = new Date();
     const { term, intake } = await intakeTerm(viewer, termId, intakeId);
-    await assertSheetsAtRest(termId, intakeId);
     const rejected = async (failures: Failure[], rows: number | null) => {
       await SyncRun.create({
         kind: 'exam_pull_csv',
@@ -315,6 +328,7 @@ export const importEndSem = action(
     if (failures.length > 0) throw await rejected(failures, rows.length);
 
     await mongoose.connection.transaction(async (session) => {
+      await assertSheetsAtRest(termId, intakeId, session);
       if (await GradeSheet.exists({ termId, studentId: { $in: [...touched] }, status: 'published' }).session(session)) {
         throw new AppError(
           'CONFLICT',
@@ -331,12 +345,7 @@ export const importEndSem = action(
       // A mark that takes another's place is told apart; the first ones are in the file's own entry.
       const replaced = before.flatMap(({ offeringId, studentId, externals }) => {
         const after = given.get(`${String(offeringId)}:${String(studentId)}`);
-        const was = externals.map((e) => ({
-          component: e.component,
-          marks: e.marks ?? null,
-          max: e.max,
-          absent: e.absent,
-        }));
+        const was = examsOf({ externals });
         return !after || isDeepStrictEqual(was, after) ? [] : [{ offeringId, studentId, was, after }];
       });
       await writeAudits(
@@ -371,7 +380,7 @@ export const importEndSem = action(
         marks.map(({ offeringId, studentId, externals }) => ({
           updateOne: {
             filter: { offeringId, studentId },
-            update: { $set: { externals, source: 'csv', syncRunId, importedAt: startedAt } },
+            update: { $set: { externals, whole: true, source: 'csv', syncRunId, importedAt: startedAt } },
             upsert: true,
           },
         })),
@@ -379,7 +388,7 @@ export const importEndSem = action(
       );
       await GradeSheet.updateMany(
         { termId, studentId: { $in: [...touched] }, status: 'draft' },
-        { $set: stale('End-semester marks changed after these were worked out.') },
+        { $set: stale(EXAMS_CHANGED) },
         { session },
       );
       await writeAudit(
@@ -399,24 +408,113 @@ export const importEndSem = action(
   },
 );
 
+// M24 (J3): one page of a class's exam marks, typed from the exam section's list. Only the students whose marks changed are
+// audited, each with what they had, since there is no file to look it up in.
+export const saveExamMarks = action({ input: SaveExamMarks, can: 'evaluation.manage' }, async (input, viewer) => {
+  const { offeringId, 'student[]': students } = input;
+  const offering = await theirClass(viewer, offeringId);
+  const { termId, intakeId, credits, lockedAt } = offering;
+  const rules = markingOf(offering);
+  if (!lockedAt || !rules) throw new AppError('CONFLICT', 'Lock this class’s internal marks first.');
+  const [enrolled, internals] = await Promise.all([
+    Enrollment.countDocuments({ offeringId, status: 'active', studentId: { $in: students } }),
+    InternalMark.find({ offeringId, studentId: { $in: students } }, { studentId: 1, components: 1 }).lean(),
+  ]);
+  if (enrolled !== students.length) {
+    throw new AppError('CONFLICT', 'The class list has changed since you opened it. Reload the page and try again.');
+  }
+  const papers = papersOf(credits, rules);
+  const kept = new Set(
+    internals.filter((row) => barred(credits, rules, row.components)).map((row) => String(row.studentId)),
+  );
+
+  const written = await mongoose.connection.transaction(async (session) => {
+    await assertSheetsAtRest(termId, intakeId, session);
+    const stored = await EndSemMark.find(
+      { offeringId, studentId: { $in: students } },
+      { studentId: 1, externals: 1, whole: 1 },
+    )
+      .session(session)
+      .lean();
+    const before = new Map(
+      stored.map((row) => [String(row.studentId), { externals: examsOf(row), whole: row.whole ?? true }]),
+    );
+    const had = (studentId: string) => before.get(studentId) ?? { externals: [], whole: false };
+    const saved = typedExams(
+      input,
+      papers,
+      (studentId) => had(studentId).externals,
+      (studentId) => kept.has(studentId),
+    );
+    if ('refused' in saved) throw new AppError('VALIDATION', saved.refused, saved.wrong);
+    const rows = saved.rows.filter(({ studentId, ...now }) => !isDeepStrictEqual(had(studentId), now));
+    if (rows.length === 0) return 0;
+    // Each student with another mark than before, and the first box that says so.
+    const changed = rows.flatMap(({ studentId, externals }) => {
+      const was = had(studentId).externals;
+      const markIn = (marks: readonly External[], component: Component) => marks.find((e) => e.component === component);
+      const paper = papers.find(
+        ({ component }) => !isDeepStrictEqual(markIn(was, component), markIn(externals, component)),
+      );
+      return paper ? [{ studentId, was, externals, box: `mark-${studentId}-${paper.component}` }] : [];
+    });
+    const theirs = { termId, studentId: { $in: changed.map((one) => one.studentId) } };
+    const published = (await GradeSheet.distinct('studentId', { ...theirs, status: 'published' }).session(session)).map(
+      String,
+    );
+    if (published.length > 0) {
+      const why = ['This grade sheet is published. Unpublish the batch’s grade sheets first.'];
+      throw new AppError(
+        'CONFLICT',
+        'Nothing was saved, as some of these grade sheets are published.',
+        Object.fromEntries(changed.filter((one) => published.includes(one.studentId)).map((one) => [one.box, why])),
+      );
+    }
+    await EndSemMark.bulkWrite(
+      rows.map(({ studentId, externals, whole }) => {
+        const filter = { offeringId, studentId };
+        // Nothing of theirs is left.
+        if (externals.length === 0 && !whole) return { deleteOne: { filter } };
+        const $set = { externals, whole, source: 'typed' as const, syncRunId: null, importedAt: new Date() };
+        return { updateOne: { filter, update: { $set }, upsert: true } };
+      }),
+      { session },
+    );
+    await GradeSheet.updateMany({ ...theirs, status: 'draft' }, { $set: stale(EXAMS_CHANGED) }, { session });
+    await writeAudits(
+      changed.map(({ studentId, was, externals }) => ({
+        actorId: viewer.id,
+        action: 'endsem.changed',
+        entity: 'student',
+        entityId: studentId,
+        offeringId,
+        before: { externals: was },
+        after: { externals },
+      })),
+      session,
+    );
+    return rows.length;
+  });
+  if (written > 0) await queueAttainment(offeringId);
+  refresh();
+});
+
 // T6: the batch's sheets worked out in the worker. Asking again while a run is going does nothing.
 export const computeGradeSheets = action(
   { input: IntakeTerm, can: 'evaluation.manage' },
   async ({ termId, intakeId }, viewer) => {
     await intakeTerm(viewer, termId, intakeId);
-    if (await running('grade_sheets', termId, intakeId)) return { started: false };
     if (!(await Offering.exists({ intakeId, termId, category: 'ugc', status: { $ne: 'draft' } }))) {
       throw new AppError('VALIDATION', 'This batch has no credit course this term.');
     }
-    const run = await SyncRun.create({
-      kind: 'grade_sheets',
-      termId,
-      intakeId,
-      status: 'running',
-      actorId: viewer.id,
-      startedAt: new Date(),
+    const started = await mongoose.connection.transaction(async (session) => {
+      if (await sheetsBusy(termId, intakeId, session)) return null;
+      const at = { status: 'running' as const, actorId: viewer.id, startedAt: new Date() };
+      const [run] = await SyncRun.create([{ kind: 'grade_sheets', termId, intakeId, ...at }], { session });
+      return String(run._id);
     });
-    await queueGradeSheets({ termId, intakeId, syncRunId: String(run._id), actorId: viewer.id });
+    if (!started) return { started: false };
+    await queueGradeSheets({ termId, intakeId, syncRunId: started, actorId: viewer.id });
     refresh();
     return { started: true };
   },
@@ -427,13 +525,17 @@ export const publishGradeSheets = action(
   { input: IntakeTerm, can: 'evaluation.manage' },
   async ({ termId, intakeId }, viewer) => {
     const { term } = await intakeTerm(viewer, termId, intakeId);
-    await assertSheetsAtRest(termId, intakeId);
-    const drafts = await GradeSheet.find({ termId, intakeId, status: 'draft' }, { studentId: 1 }).lean();
-    if (drafts.length === 0) throw new AppError('CONFLICT', 'No grade sheet is ready to publish. Work them out first.');
     const now = new Date();
-    const published = await mongoose.connection.transaction(async (session) => {
-      const written = await GradeSheet.updateMany(
-        { _id: { $in: drafts.map((d) => d._id) }, status: 'draft' },
+    const drafts = await mongoose.connection.transaction(async (session) => {
+      await assertSheetsAtRest(termId, intakeId, session);
+      const ready = await GradeSheet.find({ termId, intakeId, status: 'draft' }, { studentId: 1 })
+        .session(session)
+        .lean();
+      if (ready.length === 0) {
+        throw new AppError('CONFLICT', 'No grade sheet is ready to publish. Work them out first.');
+      }
+      await GradeSheet.updateMany(
+        { _id: { $in: ready.map((d) => d._id) } },
         { $set: { status: 'published', publishedAt: now, publishedBy: new Types.ObjectId(viewer.id) } },
         { session },
       );
@@ -443,11 +545,11 @@ export const publishGradeSheets = action(
           action: 'gradesheet.published',
           entity: 'batch',
           entityId: intakeId,
-          after: { termId, sheets: written.modifiedCount },
+          after: { termId, sheets: ready.length },
         },
         session,
       );
-      return written.modifiedCount;
+      return ready;
     });
     await notify(
       drafts.map((d) => String(d.studentId)),
@@ -460,7 +562,7 @@ export const publishGradeSheets = action(
     ).lean();
     for (const offering of credit) await queueAttainment(String(offering._id));
     refresh();
-    return { published };
+    return { published: drafts.length };
   },
 );
 

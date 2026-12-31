@@ -16,7 +16,13 @@ import { AppError } from '@/lib/errors';
 import { Course } from '@/lib/models/course';
 import { MarkingPolicy } from '@/lib/models/marking-policy';
 import { Program } from '@/lib/models/program';
-import { GiveMarkingPolicy, MARKING_LIMITS, MarkingPolicyRef, SaveMarkingPolicy } from '@/lib/schemas/marking';
+import {
+  GiveMarkingPolicy,
+  KeptRules,
+  MARKING_LIMITS,
+  MarkingPolicyRef,
+  SaveMarkingPolicy,
+} from '@/lib/schemas/marking';
 
 // M24 (UNI-09): the university's marking policies. A change reaches no class that exists until someone gives it to them:
 // each keeps the copy it has.
@@ -27,7 +33,7 @@ const GONE = 'This policy is no longer there.';
 
 export const saveMarkingPolicy = action(
   { input: SaveMarkingPolicy, can: 'evaluation.manage', module: 'evaluation' },
-  async ({ policyId, version, rules, sourceBoxes, ...head }, viewer) => {
+  async ({ policyId, updatedAt, rules, sourceBoxes, ...head }, viewer) => {
     requireWhole(viewer, 'change how it marks');
     await db();
     const { name, programIds, courseIds } = head;
@@ -38,7 +44,7 @@ export const saveMarkingPolicy = action(
     ]);
     const before = policies.find((one) => String(one._id) === policyId);
     if (policyId && !before) throw new AppError('NOT_FOUND', GONE);
-    if (before && before.version !== version) throw new AppError('CONFLICT', CHANGED);
+    if (before && before.updatedAt.toISOString() !== updatedAt) throw new AppError('CONFLICT', CHANGED);
     const others = policies.filter((one) => one !== before);
     if (!before && others.length >= MARKING_LIMITS.policies) {
       throw new AppError('CONFLICT', `There are ${MARKING_LIMITS.policies} policies already. Take one away first.`);
@@ -58,7 +64,12 @@ export const saveMarkingPolicy = action(
     if (same) {
       throw invalid('fromYear', `“${same.name}” is for the same batches already. Choose another year or programme.`);
     }
-    const wrong = partsOf(rules).filter((part) => !viewerHas(viewer, SOURCES[part.source].module));
+    // One that has marks from a module that is off by now can still be changed otherwise.
+    const had = before ? partsOf(KeptRules.parse(before.rules)) : [];
+    const wrong = partsOf(rules).filter(
+      ({ key, source }) =>
+        !viewerHas(viewer, SOURCES[source].module) && !had.some((one) => one.key === key && one.source === source),
+    );
     if (wrong.length > 0) {
       throw new AppError(
         'VALIDATION',
@@ -80,12 +91,13 @@ export const saveMarkingPolicy = action(
     );
     if (changed.length === 0) return { message: 'Nothing has changed.' };
     const only = (from: typeof after) => Object.fromEntries(changed.map((field) => [field, from[field]]));
+    let saved: string;
     try {
-      await mongoose.connection.transaction(async (session) => {
+      saved = await mongoose.connection.transaction(async (session) => {
         const now = { ...after, updatedBy: viewer.id };
         if (before) {
           const { matchedCount } = await MarkingPolicy.updateOne(
-            { _id: before._id, version: before.version, updatedAt: before.updatedAt },
+            { _id: before._id, updatedAt: before.updatedAt },
             { $set: now, ...(changed.includes('rules') && { $inc: { version: 1 } }) },
             { session },
           );
@@ -103,13 +115,16 @@ export const saveMarkingPolicy = action(
           },
           session,
         );
+        return String(id);
       });
     } catch (error) {
       if (isDuplicateKey(error)) throw invalid('name', 'Another policy has this name already.');
       throw error;
     }
     refresh();
-    return { message: 'Saved. Classes made from now on are marked by it.' };
+    const message = 'Saved. Classes made from now on are marked by it.';
+    // A new one is there to be looked at.
+    return before ? { message } : { message, next: `/settings/marking-policy?policy=${saved}` };
   },
 );
 

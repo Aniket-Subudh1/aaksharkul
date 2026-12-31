@@ -139,6 +139,26 @@ export async function policiesNow() {
 type PoliciesNow = Awaited<ReturnType<typeof policiesNow>>;
 type Policy = PoliciesNow['policies'][number];
 
+// Those of these classes, before they are made, that would have no marks: their course has credits, and no marking policy
+// counts for their batch. None of them where marks are not kept here.
+export async function unmarkedOf<
+  One extends { courseId: string; intake: { startYear: number; programId: Types.ObjectId } },
+>(classes: readonly One[]): Promise<One[]> {
+  const { marked, policies } = await policiesNow();
+  if (!marked) return [];
+  const bare = classes.filter(
+    ({ courseId, intake: { startYear, programId } }) =>
+      !policyFor(policies, { startYear, programId: String(programId), courseId }),
+  );
+  if (bare.length === 0) return [];
+  const courses = await Course.find(
+    { _id: { $in: [...new Set(bare.map((one) => one.courseId))] } },
+    { credits: 1 },
+  ).lean();
+  const graded = new Set(courses.flatMap((one) => (courseMode(one.credits) === 'credit' ? [String(one._id)] : [])));
+  return bare.filter((one) => graded.has(one.courseId));
+}
+
 // What a class keeps of a policy.
 const copyOf = ({ _id, name, version, rules }: Policy) => ({ policyId: _id, name, version, rules });
 
@@ -350,11 +370,9 @@ export async function givePolicy(offeringId: string, policy: Policy, by: string)
   );
   const why = [
     ...(way.gone.length > 0 ? [`Its tests or marks for ${someOf(way.gone)} have no place in this policy.`] : []),
-    ...(way.over.length > 0
-      ? [
-          `Someone has more than this policy gives for ${someOf(way.over.map(({ name, max }) => `${name} (out of ${max})`))}.`,
-        ]
-      : []),
+    ...way.outOf.map(
+      ({ name, was, now }) => `Its marks for ${name} are out of ${was}; in this policy they are out of ${now}.`,
+    ),
     ...way.exams.map(
       ({ component, max, paper }) =>
         `Its ${COMPONENT_WORD[component]} exam was marked out of ${max}; in this policy ${paper > 0 ? `it is out of ${paper}` : 'there is none'}.`,

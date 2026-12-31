@@ -4,9 +4,8 @@ import Link from 'next/link';
 import { ArrowLeftIcon, LockSimpleIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
 import { saveReviewMarks } from '../../../actions';
-import { ActionForm, FieldErrors } from '@/components/action-form';
 import { DataTable } from '@/components/data-table';
-import { NumberInput } from '@/components/number-input';
+import { MarkBox, MarksForm } from '@/components/marks-form';
 import { PageIcon } from '@/components/page-icon';
 import { Section } from '@/components/section';
 import { Button } from '@/components/ui/button';
@@ -82,29 +81,20 @@ async function Review({
           </p>
         )}
         {editing ? (
-          <ActionForm
-            stickyFooter
+          <MarksForm
             action={saveReviewMarks}
             submitLabel="Save changes"
             successMessage="Saved. The project internals follow within a minute."
-            secondary={
-              <Button asChild variant="outline">
-                <Link href={here} scroll={false}>
-                  Done
-                </Link>
-              </Button>
-            }
+            parts={sheet.parts.map((part) => part.key)}
+            back={{ href: here, label: 'Done' }}
           >
             <input type="hidden" name="reviewId" value={sheet.review.id} />
             <p className="text-muted-foreground -mb-2 text-xs">
               A blank box leaves that part unmarked. Marks take up to two decimals. The figure under each name is from
               the team’s {sheet.project.mode === 'github' ? 'commits' : 'board'}, to help you weigh it.
             </p>
-            {sheet.parts.map((part) => (
-              <input key={part.key} type="hidden" name="part[]" value={part.key} />
-            ))}
             {table}
-          </ActionForm>
+          </MarksForm>
         ) : (
           table
         )}
@@ -132,24 +122,13 @@ function Grid({ sheet, editing }: { sheet: ReviewSheet; editing: boolean }) {
           ),
         },
         ...sheet.parts.map((part) => ({
+          key: part.key,
           header: `${part.name} · ${formatMarks(part.max)}`,
           className: 'min-w-24 whitespace-normal',
           cell: (row: ReviewSheet['rows'][number]) => {
             const value = row.marks[part.key];
-            const box = `mark-${row.id}-${part.key}`;
             return editing ? (
-              <span data-field={box} className="grid gap-1">
-                <NumberInput
-                  name="mark[]"
-                  min={0}
-                  max={part.max}
-                  step={0.01}
-                  defaultValue={value ?? ''}
-                  aria-label={`${row.name}, ${part.name}, out of ${formatMarks(part.max)}`}
-                  className="w-18 text-right"
-                />
-                <FieldErrors name={box} />
-              </span>
+              <MarkBox student={{ id: row.id, name: row.name }} part={part} mark={value} />
             ) : (
               <span className="tabular-nums">
                 {value === undefined ? <span className="text-muted-foreground">—</span> : formatMarks(value)}

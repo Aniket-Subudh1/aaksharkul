@@ -51,7 +51,7 @@ import { Role, type RoleDoc } from '@/lib/models/role';
 import { School } from '@/lib/models/school';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
-import { queueSeats, queueTakenOut } from '@/lib/queue';
+import { queueInternalMarks, queueSeats, queueTakenOut } from '@/lib/queue';
 import { limit, tally } from '@/lib/rate-limit';
 import type { WorkspaceKind } from '@/lib/schemas/modules';
 import { PRESETS, type PresetKey } from '@/lib/schemas/permissions';
@@ -808,7 +808,11 @@ export const removeMember = action({ input: RemoveMemberInput, can: 'members.man
     );
   });
   await queueTakenOut({ userIds: [memberId] });
-  for (const offeringId of left) updateTag(cacheTags.classroom(String(offeringId)));
+  for (const offeringId of left.map(String)) {
+    // M06: a class's internal marks follow who is in it.
+    await queueInternalMarks(offeringId);
+    updateTag(cacheTags.classroom(offeringId));
+  }
   refresh();
 });
 

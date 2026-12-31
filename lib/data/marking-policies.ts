@@ -39,7 +39,6 @@ export type PolicyView = {
   programmes: { id: string; label: string }[];
   courses: { id: string; label: string }[];
   rules: MarkingRules;
-  version: number;
   updated: { at: Date; by: string };
 };
 
@@ -72,7 +71,6 @@ export async function getMarkingPolicies(): Promise<PolicyView[]> {
     programmes: among(programmes, one.programIds),
     courses: among(named, one.courseIds),
     rules: KeptRules.parse(one.rules),
-    version: one.version,
     updated: {
       at: one.updatedAt,
       by: people.find((person) => person._id.equals(one.updatedBy))?.name ?? 'an administrator',
@@ -99,10 +97,12 @@ export async function getPolicyChoices(): Promise<PolicyChoices | null> {
     Intake.findOne({}, { startYear: 1 }).sort({ startYear: 1 }).lean(),
     MarkingPolicy.distinct('fromYear', { fromYear: { $ne: null } }),
   ]);
-  const next = Number(istDayKey(new Date()).slice(0, 4)) + 1;
-  const known = [...named.map(Number), first?.startYear ?? next - 5, next - 1, next];
-  const last = Math.max(...known);
-  const years = Array.from({ length: last - Math.min(...known) + 1 }, (_, i) => String(last - i));
+  const thisYear = Number(istDayKey(new Date()).slice(0, 4));
+  const known = [...named.map(Number), thisYear];
+  // The latest is the year after the last policy's own, where the next one starts.
+  const last = Math.max(...known) + 1;
+  const earliest = Math.min(...known, first?.startYear ?? thisYear - 4);
+  const years = Array.from({ length: last - earliest + 1 }, (_, i) => String(last - i));
   return {
     years: years.map((year) => ({ value: year, label: `${year} or later` })),
     programmes: programs.map(({ _id, code, name }) => ({ value: String(_id), label: code, detail: name })),

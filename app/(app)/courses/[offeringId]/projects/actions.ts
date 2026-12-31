@@ -10,7 +10,7 @@ import type { Viewer } from '@/lib/auth/session';
 import { notify } from '@/lib/data/notify';
 import { assertUnlocked } from '@/lib/data/offerings';
 import { db, isDuplicateKey } from '@/lib/db';
-import { savedGrid } from '@/lib/domain/evaluation';
+import { savedGrid, typedMark } from '@/lib/domain/evaluation';
 import { markingOf, reviewParts } from '@/lib/domain/marking';
 import { istDateToDate, parseIstLocal } from '@/lib/domain/time';
 import { canMoveTask } from '@/lib/domain/tracker';
@@ -350,7 +350,7 @@ export const saveReviewMarks = action(
   { input: SaveReviewMarks, can: 'member', module: 'projects' },
   async (input, viewer) => {
     await db();
-    const review = await ProjectReview.findById(input.reviewId, { projectId: 1, offeringId: 1, marks: 1 }).lean();
+    const review = await ProjectReview.findById(input.reviewId, { projectId: 1, offeringId: 1 }).lean();
     if (!review) throw new AppError('NOT_FOUND', 'Review not found.');
     const { project } = await readProject(viewer, String(review.projectId), 'lead');
     await assertUnlocked(review.offeringId);
@@ -359,16 +359,16 @@ export const saveReviewMarks = action(
       throw new AppError('VALIDATION', 'The team has changed since you opened the page. Reload it and try again.');
     }
     const offering = await Offering.findById(review.offeringId, { policy: 1 }).lean();
-    const before = new Map(review.marks.map((m) => [String(m.studentId), m.criteria ?? {}]));
-    const saved = savedGrid(input, reviewParts(offering && markingOf(offering)), before);
-    if ('refused' in saved) {
-      throw new AppError('VALIDATION', saved.refused, saved.box ? { [saved.box]: [saved.refused] } : undefined);
-    }
-    const posted = saved.rows;
-    const changed = posted.filter((p) => !isDeepStrictEqual(before.get(p.studentId) ?? {}, p.criteria));
-    if (changed.length === 0) return refresh();
-    const kept = review.marks.filter((m) => !students.includes(String(m.studentId)));
-    await mongoose.connection.transaction(async (session) => {
+    const written = await mongoose.connection.transaction(async (session) => {
+      const stored = await ProjectReview.findById(review._id, { marks: 1 }).session(session).lean();
+      if (!stored) throw new AppError('NOT_FOUND', 'Review not found.');
+      const before = new Map(stored.marks.map((m) => [String(m.studentId), m.criteria ?? {}]));
+      const saved = savedGrid(input, reviewParts(offering && markingOf(offering)), before, typedMark);
+      if ('refused' in saved) throw new AppError('VALIDATION', saved.refused, saved.wrong);
+      const posted = saved.rows.map(({ studentId, marks }) => ({ studentId, criteria: marks }));
+      const changed = posted.filter((p) => !isDeepStrictEqual(before.get(p.studentId) ?? {}, p.criteria));
+      if (changed.length === 0) return 0;
+      const kept = stored.marks.filter((m) => !students.includes(String(m.studentId)));
       await ProjectReview.updateOne(
         { _id: review._id },
         { $set: { marks: [...kept, ...posted], updatedBy: viewer.id } },
@@ -386,8 +386,9 @@ export const saveReviewMarks = action(
         })),
         session,
       );
+      return changed.length;
     });
-    await queueInternalMarks(String(review.offeringId));
+    if (written > 0) await queueInternalMarks(String(review.offeringId));
     refresh();
   },
 );

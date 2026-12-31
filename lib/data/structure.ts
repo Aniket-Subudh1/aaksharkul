@@ -3,6 +3,7 @@ import { cacheLife, cacheTag } from 'next/cache';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, type Model, type Types } from 'mongoose';
 import { can, scopeDepartments } from '@/lib/auth/access';
+import { hasModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
 import { presetRoles, rolesGranting } from '@/lib/data/members';
@@ -10,12 +11,13 @@ import { termChoices } from '@/lib/data/terms';
 import { db } from '@/lib/db';
 import { creditTotal, type Credits } from '@/lib/domain/catalog';
 import { activeOn } from '@/lib/domain/membership';
-import { semesterAt, setupDone, termStatus, type SetupStep, type TermStatus } from '@/lib/domain/setup';
+import { semesterAt, setupDone, termStatus, type SetupDone, type TermStatus } from '@/lib/domain/setup';
 import { istDayKey } from '@/lib/domain/time';
 import { Intake } from '@/lib/models/intake';
 import { Course } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Department } from '@/lib/models/department';
+import { MarkingPolicy } from '@/lib/models/marking-policy';
 import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
@@ -86,16 +88,20 @@ const students = async () => ({
   roleIds: { $in: await presetRoles('student') },
 });
 
+// How many marking policies there are, or null where no marks are kept.
+const countPolicies = async () => ((await hasModule('evaluation')) ? MarkingPolicy.countDocuments() : null);
+
 // M24 (UNI-01): which steps of a university's checklist are done, for the pages that say how far it is. For whoever
 // keeps the whole workspace; null for someone who keeps a part.
-export async function getSetupDone(): Promise<Record<SetupStep, boolean> | null> {
+export async function getSetupDone(): Promise<SetupDone | null> {
   if (await keeper()) return null;
-  const [counts, placed, made] = await Promise.all([
+  const [counts, placed, policies, made] = await Promise.all([
     readStructureCounts(await workspaceInScope()),
     Membership.exists({ ...(await students()), intakeId: { $ne: null } }),
+    countPolicies(),
     Offering.exists({}),
   ]);
-  return setupDone({ ...counts, students: placed ? 1 : 0, unplaced: 0, classes: made ? 1 : 0 });
+  return setupDone({ ...counts, students: placed ? 1 : 0, unplaced: 0, policies, classes: made ? 1 : 0 });
 }
 
 export type SetupState = StructureCounts & {
@@ -103,6 +109,8 @@ export type SetupState = StructureCounts & {
   unplaced: number;
   // Whether anybody was added to teach; whoever runs the workspace is not asked about.
   teachers: boolean;
+  // Null where no marks are kept.
+  policies: number | null;
   classes: number;
   // The first day of the latest term, after which the next one is named.
   lastTerm: string | null;
@@ -119,16 +127,17 @@ export async function getSetupState(): Promise<SetupState | null> {
   ]);
   const runs = new Set(running.map(String));
   const roleIds = { $in: teaching.filter((id) => !runs.has(String(id))) };
-  const [counts, term, all, unplaced, teacher, classes] = await Promise.all([
+  const [counts, term, all, unplaced, teacher, policies, classes] = await Promise.all([
     readStructureCounts(await workspaceInScope()),
     Term.findOne({}, { startsOn: 1 }).sort({ startsOn: -1 }).lean(),
     Membership.countDocuments(learners),
     Membership.countDocuments({ ...learners, intakeId: null }),
     Membership.exists({ ...activeOn(new Date()), roleIds }),
+    countPolicies(),
     Offering.countDocuments(),
   ]);
   const lastTerm = term ? istDayKey(term.startsOn) : null;
-  return { ...counts, students: all, unplaced, teachers: teacher !== null, classes, lastTerm };
+  return { ...counts, students: all, unplaced, teachers: teacher !== null, policies, classes, lastTerm };
 }
 
 // How many records hang from each of these: a department's programmes, a programme's batches, a term's classes.

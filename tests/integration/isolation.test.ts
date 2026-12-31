@@ -94,6 +94,7 @@ import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Department } from '@/lib/models/department';
 import { Earning } from '@/lib/models/earning';
 import { EngagementDaily } from '@/lib/models/engagement-daily';
+import { EndSemMark } from '@/lib/models/end-sem-mark';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Lesson } from '@/lib/models/lesson';
 import { Listing } from '@/lib/models/listing';
@@ -235,6 +236,23 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       title: 'CS101 · Programming · B',
       facultyIds: [],
       status: 'draft',
+    });
+    // M24: a class whose marks are locked, and the student's mark in its exam.
+    const locked = await makeOffering({
+      ...place,
+      courseId: course._id,
+      termId: term._id,
+      section: 'C',
+      title: 'CS101 · Programming · C',
+      lockedAt: new Date(),
+    });
+    await enroll(locked._id, student._id);
+    await EndSemMark.create({
+      offeringId: locked._id,
+      studentId: student._id,
+      externals: [{ component: 'theory', marks: 41, max: 60, absent: false }],
+      source: 'typed',
+      importedAt: new Date(),
     });
     const partly = { status: 'partial', startedAt: new Date() } as const;
     await SyncRun.create({
@@ -479,6 +497,7 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       offering,
       policy,
       draft,
+      locked,
       seatRun,
       enrolment,
       lesson,
@@ -749,6 +768,10 @@ const TABLE: Record<string, Entry> = {
     a: (c) => exams.getExamIntake(id(c.A.intake), { page: 1 }),
     b: (c) => exams.getExamIntake(id(c.B.intake), { page: 1 }),
   },
+  'exams.getExamGrid': {
+    a: (c) => exams.getExamGrid(id(c.A.locked), 1),
+    b: (c) => exams.getExamGrid(id(c.B.locked), 1),
+  },
   'exams.getIntakeSheet': {
     a: (c) => exams.getIntakeSheet(id(c.A.intake), id(c.A.student), id(c.A.term)),
     b: (c) => exams.getIntakeSheet(id(c.B.intake), id(c.B.student), id(c.B.term)),
@@ -984,6 +1007,9 @@ const TABLE: Record<string, Entry> = {
     b: (c) => classes.studentsOf(c.B.intake._id, null),
   },
   'classes.policiesNow': { a: () => classes.policiesNow() },
+  'classes.unmarkedOf': {
+    skip: 'says which of the classes its caller has read have no policy (marking-policies.test.ts)',
+  },
   'classes.noPolicy': { skip: pure },
   'classes.makeClass': { skip: 'writes a class of records its caller has read in scope (classes.test.ts)' },
   'classes.removeClass': { b: (c) => classes.removeClass(id(c.B.draft), id(c.shared)) },

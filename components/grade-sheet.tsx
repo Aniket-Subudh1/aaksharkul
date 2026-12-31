@@ -3,7 +3,6 @@ import { Progress } from '@/components/ui/progress';
 import type { SheetView } from '@/lib/data/exams';
 import { cn } from '@/lib/cn';
 import { COMPONENT_LABEL, formatDate, formatMarks } from '@/lib/format';
-import { BRAND } from '@/lib/schemas/common';
 import { COMPONENT_WORD } from '@/lib/schemas/exams';
 
 type Row = SheetView['rows'][number];
@@ -23,8 +22,8 @@ export function GradeSheetCard({ sheet }: { sheet: SheetView }) {
         ? 'Not published yet'
         : 'Incomplete';
   return (
-    <section className="surface grid gap-4 p-4 [print-color-adjust:exact] sm:p-5 print:ring-0 [&>*]:min-w-0">
-      <p className="hidden text-sm font-semibold print:block">{BRAND.product} · Grade sheet</p>
+    <section className="surface grid gap-4 p-4 sm:p-5 print:ring-0 [&>*]:min-w-0">
+      <p className="hidden text-sm font-semibold print:block">{sheet.university} · Grade sheet</p>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="grid min-w-0">
           <h2 className="text-[0.9375rem] font-semibold tracking-tight">
@@ -47,62 +46,8 @@ export function GradeSheetCard({ sheet }: { sheet: SheetView }) {
           ))}
         </ul>
       ) : (
-        <div className="grid gap-3 lg:grid-cols-2 print:grid-cols-2">
-          {sheet.rows.map((row) => (
-            <article
-              key={row.code}
-              className="ring-border/70 grid break-inside-avoid content-start gap-3 rounded-md p-3.5 ring-1"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="grid min-w-0">
-                  <span className="font-semibold">
-                    {row.code} · {row.title}
-                  </span>
-                  <span className="text-muted-foreground text-xs">
-                    {row.creditTotal} credits ({row.credits})
-                  </span>
-                </div>
-                <div className="flex shrink-0 items-center gap-3">
-                  <span className="text-muted-foreground text-[0.6875rem] tabular-nums">
-                    {row.pct}% · {row.gradePoint} points
-                  </span>
-                  <span
-                    className={cn(
-                      'grid h-9 min-w-9 place-items-center rounded-md px-2 text-base font-semibold',
-                      row.gradePoint === 0 ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary',
-                    )}
-                  >
-                    {row.grade}
-                  </span>
-                </div>
-              </div>
-              <dl className="grid gap-1.5 text-[0.8125rem]">
-                {row.components.map((c) => (
-                  <div key={c.component} className="grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-3">
-                    <dt className="text-muted-foreground">{COMPONENT_LABEL[c.component]}</dt>
-                    <dd className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-                      <Progress value={c.marks} className="w-20 shrink-0" aria-hidden />
-                      <span className="text-muted-foreground text-xs whitespace-nowrap tabular-nums">
-                        {formatMarks(c.internal)}/{formatMarks(c.internalMax)}
-                        {c.externalMax > 0 &&
-                          ` + ${c.absent ? 'AB' : c.external === null ? '—' : formatMarks(c.external)}/${formatMarks(c.externalMax)}`}
-                      </span>
-                    </dd>
-                    <dd className="font-medium tabular-nums">{formatMarks(c.marks)}</dd>
-                  </div>
-                ))}
-              </dl>
-              {row.below.length > 0 && (
-                <p className="text-destructive text-xs">Needed at least {row.below.map(needed).join(', and ')}.</p>
-              )}
-            </article>
-          ))}
-        </div>
+        <GradeSheetCourses sheet={sheet} />
       )}
-      <p className="text-muted-foreground text-xs">
-        Each part is its internal marks and those of its exam, out of 100. The course % weighs the parts by their
-        credits. AB means absent.
-      </p>
     </section>
   );
 }
@@ -113,5 +58,72 @@ function Figure({ label, value }: { label: string; value: string }) {
       <span className="text-muted-foreground text-xs">{label}</span>
       <span className="text-lg leading-tight font-semibold tabular-nums">{value}</span>
     </span>
+  );
+}
+
+// Its courses, a card each, side by side where there is room: on the student's Results, and in the exam section's side
+// panel (M24).
+export function GradeSheetCourses({ sheet }: { sheet: SheetView }) {
+  return (
+    <div className="@container grid gap-3 [print-color-adjust:exact]">
+      <div className="grid gap-3 @2xl:grid-cols-2 print:grid-cols-2">
+        {sheet.rows.map((row) => (
+          <article
+            key={row.code}
+            className="ring-border/70 grid break-inside-avoid content-start gap-3 rounded-md p-3.5 ring-1"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="grid min-w-0">
+                <span className="font-semibold">
+                  {row.code} · {row.title}
+                </span>
+                <span className="text-muted-foreground text-xs">
+                  {row.creditTotal} credits ({row.credits})
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-3">
+                <span className="text-muted-foreground text-[0.6875rem] tabular-nums">
+                  {row.pct}% · {row.gradePoint} points
+                </span>
+                <span
+                  className={cn(
+                    'grid h-9 min-w-9 place-items-center rounded-md px-2 text-base font-semibold',
+                    row.gradePoint === 0 ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary',
+                  )}
+                >
+                  {row.grade}
+                </span>
+              </div>
+            </div>
+            <dl className="grid gap-1.5 text-[0.8125rem]">
+              {row.components.map((c) => (
+                <div
+                  key={c.component}
+                  className="grid grid-cols-[4rem_minmax(0,1fr)_auto] items-center gap-2 @sm:grid-cols-[5.5rem_minmax(0,1fr)_auto] @sm:gap-3"
+                >
+                  <dt className="text-muted-foreground">{COMPONENT_LABEL[c.component]}</dt>
+                  <dd className="flex min-w-0 items-center gap-2">
+                    <Progress value={c.marks} className="max-w-20 min-w-6 flex-1" aria-hidden />
+                    <span className="text-muted-foreground text-xs whitespace-nowrap tabular-nums">
+                      {formatMarks(c.internal)}/{formatMarks(c.internalMax)}
+                      {c.externalMax > 0 &&
+                        ` + ${c.absent ? 'AB' : c.external === null ? '—' : formatMarks(c.external)}/${formatMarks(c.externalMax)}`}
+                    </span>
+                  </dd>
+                  <dd className="font-medium tabular-nums">{formatMarks(c.marks)}</dd>
+                </div>
+              ))}
+            </dl>
+            {row.below.length > 0 && (
+              <p className="text-destructive text-xs">Needed at least {row.below.map(needed).join(', and ')}.</p>
+            )}
+          </article>
+        ))}
+      </div>
+      <p className="text-muted-foreground text-xs">
+        Each part is its internal marks and those of its exam, out of 100. The course % weighs the parts by their
+        credits. AB means absent.
+      </p>
+    </div>
   );
 }

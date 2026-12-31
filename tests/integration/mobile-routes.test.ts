@@ -449,8 +449,8 @@ describe('marks and grade sheets (M16e, M24)', () => {
     await Offering.updateOne({ _id: w.offeringId }, { $set: { policy } });
   });
 
-  it('gives an exam that is not held as 0 of 0, where nothing would say absent', async () => {
-    const component = (name: 'theory' | 'practice', external: number | null, externalMax: number, absent = false) => ({
+  it('says of nobody that they were absent who were not: an exam not held, or one they may not sit, gives 0', async () => {
+    const component = (name: string, external: number | null, externalMax: number, absent = false) => ({
       ...{ component: name, internal: 40, internalMax: 100 - externalMax, external, externalMax, absent },
       marks: 40 + (external ?? 0),
     });
@@ -467,20 +467,27 @@ describe('marks and grade sheets (M16e, M24)', () => {
             offeringId: newId(),
             courseCode: 'CS101',
             courseTitle: 'C',
-            credits: { theory: 3, practice: 1, project: 0 },
+            credits: { theory: 3, practice: 1, project: 1 },
           },
           ...{ pct: 40, grade: 'P', gradePoint: 4 },
-          components: [component('theory', null, 60, true), component('practice', null, 0)],
+          components: [
+            component('theory', null, 60, true),
+            component('practice', null, 0),
+            component('project', null, 50),
+          ],
           below: [{ component: 'theory', on: 'exam', least: 21 }],
         },
       ],
     });
     const [sheet] = await (await gradeSheets(call(token, ''))).json();
     expect(sheet.rows).toHaveLength(1);
+    // Its contract has no word for these two.
+    expect(Object.keys(sheet)).not.toContain('university');
     expect(Object.keys(sheet.rows[0])).not.toContain('below');
     expect(sheet.rows[0].components).toMatchObject([
       { component: 'theory', external: null, externalMax: 60, absent: true },
       { component: 'practice', external: 0, externalMax: 0, absent: false },
+      { component: 'project', external: 0, externalMax: 50, absent: false },
     ]);
   });
 });

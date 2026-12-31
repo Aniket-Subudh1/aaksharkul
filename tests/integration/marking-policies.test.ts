@@ -4,6 +4,7 @@ import { createOfferings, makeTermClasses } from '@/app/(app)/classes/actions';
 import { deleteMarkingPolicy, giveMarkingPolicy, saveMarkingPolicy } from '@/app/(app)/settings/marking-policy/actions';
 import { recomputeInternalMarks } from '@/lib/data/internal-marks';
 import { getMarkingPolicies, getPolicyChoices, getPolicyClasses } from '@/lib/data/marking-policies';
+import { getTermPlan } from '@/lib/data/offerings';
 import { db } from '@/lib/db';
 import { istDateToDate, istDayKey } from '@/lib/domain/time';
 import { AuditLog } from '@/lib/models/audit-log';
@@ -110,6 +111,11 @@ const saved = async (name = 'Rules of 2026') => {
   if (!policy) throw new Error(`no policy ${name}`);
   return policy;
 };
+// What the editor posts of a policy that is opened now.
+const opened = async (name?: string) => {
+  const { id: policyId, updated } = await saved(name);
+  return { policyId, updatedAt: updated.at.toISOString() };
+};
 const wrong = (fieldErrors: Record<string, string>) => ({
   ok: false,
   code: 'VALIDATION',
@@ -131,18 +137,22 @@ describe('marking policies', () => {
       programmes: [{ id: id(program), label: 'BTMARK1' }],
       courses: [],
       rules: FIRST_RULES,
-      version: 1,
       updated: { by: 'Meera Nair' },
     });
 
     // Another name is no other way of marking; another least mark is.
-    const open = { policyId: first.id, version: '1', fromYear: '2026', 'programIds[]': [id(program)] };
-    expect(await save({ ...open, name: 'Rules for B.Tech' })).toMatchObject({ ok: true });
-    expect((await saved('Rules for B.Tech')).version).toBe(1);
+    const [name, version] = [
+      'Rules for B.Tech',
+      async () => (await MarkingPolicy.findById(first.id, { version: 1 }).lean())?.version,
+    ];
+    const theirs = { name, fromYear: '2026', 'programIds[]': [id(program)] };
+    expect(await save({ ...theirs, ...(await opened()) })).toMatchObject({ ok: true });
+    expect(await version()).toBe(1);
     const stricter = withRules((rules) => (rules.theory.pass.internal = 40));
-    expect(await save({ ...open, name: 'Rules for B.Tech' }, stricter)).toMatchObject({ ok: true });
-    expect(await saved('Rules for B.Tech')).toMatchObject({ id: first.id, version: 2, rules: stricter });
-    expect(await save({ ...open, name: 'Rules for B.Tech', version: '2' }, stricter)).toEqual({
+    expect(await save({ ...theirs, ...(await opened(name)) }, stricter)).toMatchObject({ ok: true });
+    expect(await saved(name)).toMatchObject({ id: first.id, rules: stricter });
+    expect(await version()).toBe(2);
+    expect(await save({ ...theirs, ...(await opened(name)) }, stricter)).toEqual({
       ok: true,
       data: { message: 'Nothing has changed.' },
     });
@@ -164,14 +174,37 @@ describe('marking policies', () => {
       { action: 'policy.changed', before: { rules: FIRST_RULES }, after: { rules: stricter } },
     ]);
 
-    // Whoever still has the first version open does not save over the second.
-    expect(await save({ ...open, name: 'Mine' })).toMatchObject({ ok: false, code: 'CONFLICT' });
     expect(await deleteMarkingPolicy(form({ policyId: first.id }))).toMatchObject({ ok: true });
     expect(await getMarkingPolicies()).toEqual([]);
     expect(await deleteMarkingPolicy(form({ policyId: first.id }))).toMatchObject({ ok: false, code: 'NOT_FOUND' });
     expect(await AuditLog.findOne({ action: 'policy.removed', entityId: first.id }).lean()).toMatchObject({
       before: { name: 'Rules for B.Tech', rules: stricter },
     });
+  });
+
+  it('are not saved over what somebody else has changed since they were opened, be it whom they are for', async () => {
+    const program = await makeProgram();
+    await save({ fromYear: '2026' });
+    const page = await opened();
+    // The way of marking stays the same: another name, a later year, one programme.
+    const [name, theirs] = ['MBA from 2027', { fromYear: '2027', 'programIds[]': [id(program)] }];
+    expect(await save({ ...page, ...theirs, name })).toMatchObject({ ok: true });
+    const stricter = withRules((rules) => (rules.theory.pass.internal = 40));
+    const refused = {
+      ok: false,
+      code: 'CONFLICT',
+      message: 'Someone else changed this policy just now. Reload the page to see it.',
+    };
+    expect(await save({ ...page, fromYear: '2026' }, stricter)).toMatchObject(refused);
+    // Nor in the moment before it is written.
+    const now = await opened(name);
+    const inOne = mongoose.connection.transaction.bind(mongoose.connection);
+    vi.spyOn(mongoose.connection, 'transaction').mockImplementationOnce(async (...args) => {
+      await MarkingPolicy.updateOne({ _id: now.policyId }, { $set: { fromYear: 2028 } });
+      return inOne(...args);
+    });
+    expect(await save({ ...now, ...theirs, name }, stricter)).toMatchObject(refused);
+    expect(await saved(name)).toMatchObject({ fromYear: 2028, programmes: [{ id: id(program) }], rules: FIRST_RULES });
   });
 
   it('are refused at the box that is wrong: a name twice, the same batches twice, someone else’s programme', async () => {
@@ -213,17 +246,29 @@ describe('marking policies', () => {
         { ...internal, key: 'attendance', name: 'Attendance', max: 5, source: 'attendance', bands },
       ];
     });
-    await modulesAre(modules.filter((key) => key !== 'projects' && key !== 'live'));
-    expect((await getPolicyChoices())?.sources).toEqual(['assessments', 'entered']);
-    expect(await save({}, reviewed)).toMatchObject(
+    const [without, noReviews] = [
+      modules.filter((key) => key !== 'projects' && key !== 'live'),
       wrong({ projectSource_0: 'This workspace keeps no projects, so there are no reviews.' }),
-    );
+    ];
+    await modulesAre(without);
+    expect((await getPolicyChoices())?.sources).toEqual(['assessments', 'entered']);
+    expect(await save({}, reviewed)).toMatchObject(noReviews);
     expect(await save({}, attended)).toMatchObject(
       wrong({ theorySource_1: 'Attendance comes from live classes, which this workspace does not have.' }),
     );
     await modulesAre(modules);
     expect(await save({}, attended)).toMatchObject({ ok: true });
     expect((await saved()).rules).toEqual(attended);
+    // Once live classes are off, a part that has its marks from them keeps them, and no other begins to.
+    await modulesAre(without);
+    expect(await save({ ...(await opened()), name: 'Renamed' }, attended)).toMatchObject({ ok: true });
+    const page = { ...(await opened('Renamed')), name: 'Renamed' };
+    expect(await save(page, { ...attended, project: reviewed.project })).toMatchObject(noReviews);
+    const twice = structuredClone(attended);
+    twice.practice.parts = [{ ...twice.theory.parts[1], key: 'present', name: 'Present', max: 50 }];
+    expect(await save(page, twice)).toMatchObject(
+      wrong({ practiceSource_0: 'Attendance comes from live classes, which this workspace does not have.' }),
+    );
   });
 
   it('offer the years there are batches of, the programmes and the courses with credits', async () => {
@@ -245,6 +290,9 @@ describe('marking policies', () => {
     // A policy from another year keeps it to choose.
     await save({ fromYear: '2005' });
     expect((await getPolicyChoices())?.years.at(-1)?.value).toBe('2005');
+    // Where there is one for next year, the one after it is offered.
+    await save({ name: 'Ahead', fromYear: String(next) });
+    expect((await getPolicyChoices())?.years.at(0)?.value).toBe(String(next + 1));
   });
 
   it('are seen by whoever sees marks, changed by whoever keeps them for the whole university', async () => {
@@ -252,11 +300,17 @@ describe('marking policies', () => {
     const { id: policyId } = await saved();
     const department = await Department.create({ code: 'DPM', name: 'Department of marks' });
     const head = await makeUser({ presets: ['hod'], departmentId: department._id });
-    await signInAs(head);
-    expect(await getMarkingPolicies()).toHaveLength(1);
-    expect(await getPolicyChoices()).toBeNull();
-    expect(await save({ name: 'Mine' })).toMatchObject({ ok: false, code: 'FORBIDDEN' });
-    expect(await deleteMarkingPolicy(form({ policyId }))).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+    // Keeps the marks of one department.
+    const limited = await makeUser({ presets: ['admin'] });
+    await Membership.updateOne({ userId: limited._id }, { $set: { 'scope.departmentIds': [department._id] } });
+    for (const person of [head, limited]) {
+      await signInAs(person);
+      expect(await getMarkingPolicies()).toHaveLength(1);
+      expect(await getPolicyChoices()).toBeNull();
+      expect(await save({ name: 'Mine' })).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+      expect(await deleteMarkingPolicy(form({ policyId }))).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+    }
+    expect(await MarkingPolicy.countDocuments({})).toBe(1);
     await signInAs(await makeUser({ presets: ['teacher'] }));
     await expect(getMarkingPolicies()).rejects.toThrow('NEXT_REDIRECT');
     await modulesAre(modules.filter((key) => key !== 'evaluation'));
@@ -297,7 +351,13 @@ async function term() {
     await withWorkspace(TEST_WORKSPACE_ID, () => termClasses(TermClassesJob.parse(job.data), false));
   };
   const policyOf = async (course: Doc) => (await Offering.findOne({ courseId: course._id }).lean())?.policy;
-  return { program, older, newer, odd, teaches, make, work, policyOf };
+  // What the page says would be made for each batch, the newer one first.
+  const plan = async () =>
+    (await getTermPlan(id(odd)))?.batches.flatMap(({ id: batch, semester, classes, noPolicy }) => {
+      const now = (semester ?? 0) - 1;
+      return [older, newer].map(id).includes(batch) ? [{ classes: classes[now], noPolicy: noPolicy[now] }] : [];
+    });
+  return { program, older, newer, odd, teaches, make, work, policyOf, plan };
 }
 
 describe('a class made now', () => {
@@ -323,7 +383,7 @@ describe('a class made now', () => {
     expect(String((await t.policyOf(internship))?.policyId)).toBe(forCourse.id);
 
     // It keeps its copy whatever becomes of the policy.
-    await save({ name: 'Every batch', policyId: everyBatch.id, version: '1' }, best);
+    await save({ name: 'Every batch', ...(await opened('Every batch')) }, best);
     await deleteMarkingPolicy(form({ policyId: from2026.id }));
     expect(await t.policyOf(algebra)).toMatchObject({ version: 1, rules: FIRST_RULES });
     expect(await t.policyOf(circuits)).toMatchObject({ name: 'From 2026', rules: best });
@@ -334,6 +394,11 @@ describe('a class made now', () => {
     const course = await t.teaches(7);
     await t.teaches(1);
     await save({ fromYear: '2026' });
+    // The page says so first: none of that batch's classes is among those to make.
+    expect(await t.plan()).toEqual([
+      { classes: 1, noPolicy: false },
+      { classes: 0, noPolicy: true },
+    ]);
     const refused = {
       ok: false,
       code: 'CONFLICT',
@@ -352,12 +417,25 @@ describe('a class made now', () => {
     const skill = await t.teaches(7, { theory: 0, practice: 0, project: 0 });
     expect(await byHand(skill)).toMatchObject({ ok: true });
     await modulesAre(modules.filter((key) => key !== 'evaluation'));
+    expect(await t.plan()).toMatchObject([{ classes: 1 }, { classes: 1, noPolicy: false }]);
     expect(await byHand(course)).toMatchObject({ ok: true });
     expect(await t.make()).toMatchObject({ ok: true });
     await t.work();
     const classes = await Offering.find({ termId: t.odd._id }, { policy: 1, intakeId: 1, courseId: 1 }).lean();
     expect(classes).toHaveLength(3);
     for (const { policy, intakeId } of classes) expect(Boolean(policy)).toBe(t.newer._id.equals(intakeId));
+  });
+});
+
+describe('a term whose courses have no credits', () => {
+  it('is made without a policy', async () => {
+    const t = await term();
+    await t.teaches(7, { theory: 0, practice: 0, project: 0 });
+    expect(await t.plan()).toEqual([
+      { classes: 0, noPolicy: false },
+      { classes: 1, noPolicy: false },
+    ]);
+    expect(await t.make()).toMatchObject({ ok: true });
   });
 });
 
@@ -395,7 +473,7 @@ describe('a policy given to classes that are there', () => {
     };
     expect(await theirs()).toBeCloseTo(22, 10);
     const best = withRules((rules) => (rules.theory.parts[0].best = 1));
-    await save({ name: 'Every batch', policyId, version: '1' }, best);
+    await save({ name: 'Every batch', ...(await opened('Every batch')) }, best);
     expect(await theirs()).toBeCloseTo(22, 10);
 
     const reach = { id: id(t.odd), name: t.odd.name, classes: 2, locked: 0 };
@@ -518,7 +596,7 @@ describe('a policy given to classes that are there', () => {
       stats: { rows: 7, applied: 2, failed: 5 },
       failures: [
         { key: 'A quizzes', message: 'Its tests or marks for Quizzes have no place in this policy.' },
-        { key: 'B lab', message: 'Someone has more than this policy gives for Lab work (out of 40).' },
+        { key: 'B lab', message: 'Its marks for Lab work are out of 50; in this policy they are out of 40.' },
         {
           key: 'C exam',
           message: 'Its theory exam was marked out of 60; in this policy it is out of 100.',
@@ -533,7 +611,7 @@ describe('a policy given to classes that are there', () => {
       title: `2 classes of ${w.t.odd.name} have the marking policy now. 5 kept their own: open to see why.`,
     });
     // Once nothing is in the way, the next time gives it.
-    await RubricMark.updateOne({ offeringId: w.lab._id }, { $set: { criteria: { lab: 40 } } });
+    await RubricMark.updateOne({ offeringId: w.lab._id }, { $set: { criteria: {} } });
     await give(w.policyId, w.t.odd);
     await w.t.work();
     expect(await w.policyIn(w.lab)).toMatchObject({ rules: NEW });
@@ -611,7 +689,7 @@ describe('a policy given to classes that are there', () => {
     expect(await runOf(w.t.odd)).toMatchObject({ status: 'partial', stats: { rows: 7, applied: 2, failed: 5 } });
     expect(await AuditLog.countDocuments({ action: 'offering.policy_given', offeringId: w.free._id })).toBe(1);
 
-    await save({ name: 'Every batch', policyId: w.policyId, version: '1', rounding: 'up' }, NEW);
+    await save({ name: 'Every batch', ...(await opened('Every batch')), rounding: 'up' }, NEW);
     await give(w.policyId, w.t.odd);
     await deleteMarkingPolicy(form({ policyId: w.policyId }));
     await w.t.work();

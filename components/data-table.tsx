@@ -9,7 +9,15 @@ import { cn } from '@/lib/cn';
 import { LAST_PAGE } from '@/lib/schemas/common';
 
 // `cards`: under 640 px each row is a card, a grid of two columns that its cells place themselves in by `className`.
-type Column<T> = { header: string; cell: (row: T) => ReactNode; className?: string };
+type Column<T> = {
+  // Where two may have the same heading.
+  key?: string;
+  header: string;
+  // A second line under it: "out of 20".
+  note?: string;
+  cell: (row: T) => ReactNode;
+  className?: string;
+};
 
 // `param` names the page parameter when a page has two paged lists (M03c T4: Meetings' upcoming list is `up`).
 type Paging = {
@@ -46,10 +54,11 @@ export function DataTable<T>(
           <TableRow className="hover:bg-transparent">
             {columns.map((c) => (
               <TableHead
-                key={c.header}
+                key={c.key ?? c.header}
                 className={cn('text-muted-foreground h-8 border-b text-[0.8125rem] font-medium', c.className)}
               >
                 {c.header}
+                {c.note && <span className="block pb-1 text-xs font-normal">{c.note}</span>}
               </TableHead>
             ))}
           </TableRow>
@@ -66,7 +75,7 @@ export function DataTable<T>(
               )}
             >
               {columns.map((c) => (
-                <TableCell key={c.header} className={c.className}>
+                <TableCell key={c.key ?? c.header} className={c.className}>
                   {c.cell(row)}
                 </TableCell>
               ))}

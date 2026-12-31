@@ -2,7 +2,7 @@ import { attendancePct } from '@/lib/domain/attendance';
 import { componentsOf, type Credits } from '@/lib/domain/catalog';
 import { paperOf, partsOf, reviewParts, type ClassPart } from '@/lib/domain/marking';
 import { ceilTo, roundHalfUp } from '@/lib/domain/round';
-import type { Component } from '@/lib/schemas/exams';
+import { examMark, type Component } from '@/lib/schemas/exams';
 import type { MarkingRules, Rounding } from '@/lib/schemas/marking';
 
 // M24 (UNI-02): a student's internal marks by the marking rules of their class. Every value is kept unrounded and shown
@@ -122,47 +122,80 @@ export function computeInternalMarks(input: InternalMarksInput): InternalMarks {
       : null,
     components,
     complete,
-    internalPct: complete ? roundHalfUp((100 * total) / max, 2) : null,
+    // Where every mark is given in the exams, there is nothing to have a share of.
+    internalPct: complete && max > 0 ? roundHalfUp((100 * total) / max, 2) : null,
   };
 }
 
-// One page of a grid of marks as it is posted: its parts, its students, and each student's marks part by part, null for a
-// blank box.
-type Grid = { 'part[]': readonly string[]; 'student[]': readonly string[]; 'mark[]': readonly (number | null)[] };
+// A mark typed by a teacher: a number with at most two decimals, or blank (null). Undefined: neither.
+export function typedMark(raw: string): number | null | undefined {
+  const mark = examMark(raw);
+  return mark === 'AB' ? undefined : mark;
+}
 
-// What each student of the page has once it is saved: the marks they had, with that of each box in its place, or taken
-// away where the box is blank. Refused: a page that shows other parts than the class has now, and a mark above what its
-// part is out of, which is said at its `box`.
-export function savedGrid(
-  { 'part[]': keys, 'student[]': students, 'mark[]': marks }: Grid,
+// One page of a grid of marks as it is posted (`marksGrid`).
+export type Grid = Record<'part[]' | 'student[]' | 'mark[]' | 'was[]', readonly string[]> & {
+  'of[]': readonly number[];
+};
+type Mark = number | 'AB';
+type Refused = { refused: string; wrong?: Record<string, string[]> };
+
+// What is wrong with a box somebody typed in: `there` is the mark that is stored by now, `was` the one it was opened with.
+function wrongWith(
+  part: { name: string; max: number },
+  box: { mark: Mark | null | undefined; was: Mark | null | undefined; there: Mark | null; of: number },
+  read: (raw: string) => Mark | null | undefined,
+): string | null {
+  const { mark, was, there, of } = box;
+  if (mark === undefined) {
+    return `Type a mark with at most two decimals${read('AB') === undefined ? '' : ', or AB'}.`;
+  }
+  if (was !== there) {
+    return there === null
+      ? 'Taken away meanwhile. Empty this box to go on, or reload the page.'
+      : `Changed to ${there} meanwhile. Type ${there} to go on, or reload the page.`;
+  }
+  if (typeof mark !== 'number') return null;
+  if (of !== part.max) return `${part.name} is out of ${part.max} now, not ${of}. Reload the page.`;
+  return mark > part.max ? `${part.name} is out of ${part.max}.` : null;
+}
+
+// What each student of the page has once it is saved: the marks they have by now, with what was typed in their place, or
+// taken away where a box was emptied. Only a box that says something else than when the page was opened counts as typed
+// in, so a page left open brings back none of what has changed since, and a mark that somebody else has changed meanwhile
+// is refused. What is wrong with a box is said under its name. `read` says what a mark is.
+export function savedGrid<M extends Mark>(
+  { 'part[]': keys, 'student[]': students, 'mark[]': marks, 'was[]': opened, 'of[]': outOf }: Grid,
   parts: readonly Pick<ClassPart, 'key' | 'name' | 'max'>[],
-  before: ReadonlyMap<string, PartValues>,
-): { rows: { studentId: string; criteria: PartValues }[] } | { refused: string; box?: string } {
+  before: ReadonlyMap<string, Partial<Record<string, M>>>,
+  read: (raw: string) => M | null | undefined,
+): { rows: { studentId: string; marks: Partial<Record<string, M>> }[] } | Refused {
   const columns = keys.flatMap((key) => parts.find((part) => part.key === key) ?? []);
+  const boxes = students.length * keys.length;
   if (
     columns.length === 0 ||
     columns.length !== keys.length ||
     new Set(keys).size !== keys.length ||
     new Set(students).size !== students.length ||
-    marks.length !== students.length * keys.length
+    [marks, opened, outOf].some((one) => one.length !== boxes)
   ) {
     return { refused: 'This class’s marks have changed since you opened the page. Reload it and try again.' };
   }
-  const rows = students.map((studentId, i) => ({
-    studentId,
-    typed: columns.map((part, n) => ({ ...part, mark: marks[i * columns.length + n] })),
-  }));
-  for (const { studentId, typed } of rows) {
-    const over = typed.find(({ mark, max }) => mark !== null && mark > max);
-    if (over) return { refused: `${over.name} is out of ${over.max}.`, box: `mark-${studentId}-${over.key}` };
-  }
-  return {
-    rows: rows.map(({ studentId, typed }) => {
-      const kept = Object.entries(before.get(studentId) ?? {}).filter(([key]) => !keys.includes(key));
-      const given = typed.flatMap(({ key, mark }) => (mark === null ? [] : [[key, mark] as const]));
-      return { studentId, criteria: Object.fromEntries([...kept, ...given]) };
-    }),
-  };
+  const wrong: Record<string, string[]> = {};
+  const rows = students.map((studentId, i) => {
+    const theirs = new Map(Object.entries(before.get(studentId) ?? {}));
+    columns.forEach((part, n) => {
+      const at = i * columns.length + n;
+      const [mark, was, there] = [read(marks[at]), read(opened[at]), theirs.get(part.key) ?? null];
+      if (mark === was || mark === there) return;
+      const problem = wrongWith(part, { mark, was, there, of: outOf[at] }, read);
+      if (problem) wrong[`mark-${studentId}-${part.key}`] = [problem];
+      else if (mark === null) theirs.delete(part.key);
+      else theirs.set(part.key, mark);
+    });
+    return { studentId, marks: Object.fromEntries(theirs) };
+  });
+  return Object.keys(wrong).length > 0 ? { refused: 'Please correct the highlighted fields.', wrong } : { rows };
 }
 
 // A student's project marks from its reviews: for each part, the mean of the reviews that marked it. One that no review
@@ -185,9 +218,11 @@ export type HeldMarks = {
 };
 
 // What keeps a class from being marked by other rules than its own (`was`, null: it has none yet), as it would lose its
-// place in them. `gone`: the parts with tests or marks that are not in them. `over`: those in which someone has more than
-// they give. `exams`: marked out of another number than they say, 0 where they have no exam. `renamed`: its own are
-// earlier ones of the same policy, so a part may be called something else by now, unless another part has its name.
+// place in them or stand for something else. `gone`: the parts with tests or marks that are not in them. `outOf`: those
+// with marks a person gave, which stay the number they are, out of another number than they were given out of; what tests
+// and attendance give is worked out anew. `exams`: marked out of another number than they say, 0 where they have no exam.
+// `renamed`: its own are earlier ones of the same policy, so a part may be called something else by now, unless another
+// part has its name.
 export function inTheWay(
   held: HeldMarks,
   was: MarkingRules | null,
@@ -196,7 +231,7 @@ export function inTheWay(
   renamed: boolean,
 ): {
   gone: string[];
-  over: { name: string; max: number }[];
+  outOf: { name: string; was: number; now: number }[];
   exams: (HeldMarks['exams'][number] & { paper: number })[];
 } {
   const own = was
@@ -205,18 +240,22 @@ export function inTheWay(
   const named = (one: { name: string }, other: { name: string }) => one.name.toLowerCase() === other.name.toLowerCase();
   const used = own.flatMap((part) => {
     const { component, key, source } = part;
-    const marks = held.given
+    const given = held.given
       .flatMap(({ entered, reviews }) => (source === 'reviews' ? reviews : [entered[component] ?? {}]))
-      .flatMap((one) => one[key] ?? []);
-    if (source === 'assessments' ? !held.tests.includes(key) : marks.length === 0) return [];
+      .some((one) => one[key] !== undefined);
+    if (source === 'assessments' ? !held.tests.includes(key) : !given) return [];
     const beside = partsOf(now, credits).filter((one) => one.component === component);
     const same = (one: ClassPart) => named(one, part) || (renamed && !beside.some((other) => named(other, part)));
     const place = beside.find((one) => one.key === key && one.source === source && same(one));
-    return [{ name: part.name, place, most: Math.max(0, ...marks) }];
+    return [{ part, place }];
   });
   return {
-    gone: used.flatMap(({ name, place }) => (place ? [] : [name])),
-    over: used.flatMap(({ place, most }) => (place && most > place.max ? [{ name: place.name, max: place.max }] : [])),
+    gone: used.flatMap(({ part, place }) => (place ? [] : [part.name])),
+    outOf: used.flatMap(({ part, place }) =>
+      place && part.source !== 'assessments' && place.max !== part.max
+        ? [{ name: part.name, was: part.max, now: place.max }]
+        : [],
+    ),
     exams: componentsOf(credits).flatMap((component) => {
       const paper = paperOf(now[component]);
       const other = held.exams.find((exam) => exam.component === component && exam.max !== paper);

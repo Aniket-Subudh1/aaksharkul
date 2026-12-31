@@ -1,4 +1,5 @@
 import { expect, test, type CDPSession, type Locator, type Page } from '@playwright/test';
+import { choose } from './choose';
 import { SCHOOL, idOf, signInWithCode, signInWithId, signInWithPassword, typePassword } from './sign-in';
 
 // The rules of docs/04-UX.md that a machine can measure, on every page each role reaches from Home by its links, menus
@@ -13,6 +14,8 @@ const MAX_MODALS = 8;
 // explanation that was asked for.
 const ALLOWED: { rule: string; at: RegExp; what?: RegExp }[] = [
   { rule: 'UX-22', at: /\/people\/:id\?explain/ },
+  // Marks typed on a phone: three boxes a student or more are a card a student, ten of them a page.
+  { rule: 'UX-22', at: /^\/courses\/:id\/marks\?enter \(phone\)$/ },
   // What a workspace is for: choosing courses again has to name them.
   { rule: 'AC-M20b-01', at: /^\/settings(\?section=workspace)? → Change( |$)/ },
   // Questions under a lesson (M20 §7.8b): on a laptop a student writes in place, as in a chat box, and asks under the
@@ -35,7 +38,7 @@ const COURSE = /\bcourses?\b/i;
 type Finding = { at: string; rule: string; what: string };
 
 // One address for every page of a kind: ids and page numbers do not make a new one, another part or modal of it does.
-const PARTS = ['section', 'tab', 'new'];
+const PARTS = ['section', 'tab', 'step', 'new'];
 const kindOf = (text: string) => text.replace(/[0-9a-f]{24}/g, ':id');
 const shape = (href: string) => {
   const url = new URL(href);
@@ -121,8 +124,9 @@ const look = (phone: boolean): [string, string][] => {
     if (dialog.matches('[role=alertdialog]') && main.length !== 1)
       out.push(['UX-25', `the question has ${main.length} main buttons`]);
   } else {
-    // Search and filter forms, and a marks grid opened with Edit, are the boxes a page may show.
-    const editing = new URL(location.href).searchParams.has('edit');
+    // Search and filter forms, and a marks grid opened with its button, are the boxes a page may show.
+    const { searchParams } = new URL(location.href);
+    const editing = ['edit', 'enter', 'type'].some((key) => searchParams.has(key));
     for (const el of fields)
       if (
         !editing &&
@@ -580,8 +584,9 @@ const byPassword = (email: string, home: RegExp, start: string) => async (page: 
   await page.waitForURL(home);
   return start;
 };
-// M24: a University workspace of its own, which the superadmin has just made for someone with an account here.
-async function newUniversity(page: Page): Promise<string> {
+// M24: a University workspace of its own, which the superadmin has just made for someone with an account here. `marks`:
+// one that keeps its marks here too.
+async function newUniversity(page: Page, marks = false): Promise<string> {
   const name = `New University ${Date.now()}`;
   await byPassword('platform@seed.example.test', /platform/, '')(page);
   await page.goto('/platform/workspaces?new=workspace');
@@ -591,6 +596,14 @@ async function newUniversity(page: Page): Promise<string> {
   await made.getByLabel('Owner’s e-mail').fill('faculty2@seed.example.test');
   await made.getByRole('button', { name: 'Create workspace' }).click();
   await expect(made).toBeHidden();
+  if (marks) {
+    await page.getByRole('row').filter({ hasText: name }).getByRole('link').first().click();
+    const has = page.getByRole('dialog', { name });
+    await has.getByRole('link', { name: 'Change', exact: true }).click();
+    await has.getByRole('checkbox', { name: /^Internal marks/ }).check();
+    await has.getByRole('button', { name: 'Save' }).click();
+    await expect(has.getByRole('listitem').filter({ hasText: 'Internal marks' })).toBeVisible();
+  }
   await page.context().clearCookies();
   await byPassword('faculty2@seed.example.test', /home/, '')(page);
   await page.goto(`/switch?w=${name.toLowerCase().replaceAll(' ', '-')}&next=/home`);
@@ -613,13 +626,16 @@ async function addRows(page: Page, list: string) {
   await expect(dialog).toBeHidden();
 }
 
-// The same university with all but its classes: its set-up list has one step left, above lists that have begun.
+// A day in India, as a date box takes it, and the year those in their first semester began: it turns in June.
+const day = (ahead = 0) => new Date(Date.now() + 5.5 * 3_600_000 + ahead * 86_400_000).toISOString().slice(0, 10);
+const [year, month] = day().split('-').map(Number);
+const began = month >= 6 ? year : year - 1;
+
+// The same university with all but its marking policy and its classes: its set-up list has two steps left, above lists
+// that have begun.
 async function universityHalfSetUp(page: Page): Promise<string> {
-  const day = (ahead = 0) => new Date(Date.now() + 5.5 * 3_600_000 + ahead * 86_400_000).toISOString().slice(0, 10);
-  const [year, month] = day().split('-').map(Number);
-  const began = month >= 6 ? year : year - 1;
   const courses = ['Algebra', 'Calculus', 'Geometry', 'Statistics', 'Mechanics', 'Logic', 'Number Theory', 'Topology'];
-  await newUniversity(page);
+  await newUniversity(page, true);
   for (const [what, list] of [
     ['departments', 'Mathematics\tMAT'],
     ['programmes', 'B.Sc. Mathematics\tBSCMAT'],
@@ -641,9 +657,16 @@ async function universityHalfSetUp(page: Page): Promise<string> {
   return '/structure';
 }
 
-// And with its classes, but for a course that came later: none has a teacher, and the student no PIN.
+// And with its classes, but for a course that came later, and for a batch its marking policy does not count for: none has
+// a teacher, and the student no PIN.
 async function universityWithClasses(page: Page): Promise<string> {
   await universityHalfSetUp(page);
+  await page.goto('/settings/marking-policy?new=policy');
+  const policy = page.getByRole('dialog', { name: 'New marking policy' });
+  await choose(policy, 'For batches that began in', `${began} or later`);
+  for (let left = 4; left > 0; left -= 1) await policy.getByRole('button', { name: 'Next' }).click();
+  await policy.getByRole('button', { name: 'Save marking policy' }).click();
+  await expect(policy).toBeHidden();
   await page.goto('/classes?new=make');
   await page.getByRole('button', { name: 'Make 16 classes' }).click();
   await expect(page.getByRole('listitem').filter({ hasText: 'Classes made' })).toContainText('16 of 16', {
@@ -652,8 +675,13 @@ async function universityWithClasses(page: Page): Promise<string> {
   await page.goto('/structure/programmes');
   await page.getByRole('link', { name: 'B.Sc. Mathematics' }).click();
   await page.waitForURL(/\/programmes\/\w+$/);
-  await page.goto(`${page.url()}?tab=courses&semester=1&new=courses`);
+  const programme = page.url();
+  await page.goto(`${programme}?tab=courses&semester=1&new=courses`);
   await addRows(page, 'MAT1109\tGraph Theory\t3');
+  await page.goto(`${programme}?tab=courses&semester=3&new=courses`);
+  await addRows(page, 'MAT2101\tReal Analysis\t3');
+  await page.goto('/classes?new=make');
+  await expect(page.getByRole('dialog').getByText(/^No marking policy counts for BSCMAT/)).toBeVisible();
   return '/classes';
 }
 
@@ -691,7 +719,7 @@ const ROLES: [string, (page: Page) => Promise<string>, RegExp | null, string?, R
     universityHalfSetUp,
     null,
     '/switch?w=demo-university&next=/home',
-    /^\/structure/,
+    /^\/(structure|settings\/marking-policy)/,
   ],
   [
     'the owner of a university with classes to make',

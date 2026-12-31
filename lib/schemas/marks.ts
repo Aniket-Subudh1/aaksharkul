@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isPartKey, objectId } from '@/lib/schemas/common';
+import { isPartKey, list, objectId } from '@/lib/schemas/common';
 import { COMPONENTS } from '@/lib/schemas/exams';
 import { MARKING_LIMITS } from '@/lib/schemas/marking';
 
@@ -9,25 +9,19 @@ export type Trend = (typeof TRENDS)[number];
 
 export const OfferingRef = z.object({ offeringId: objectId });
 
-const list = <T extends z.ZodType>(item: T, max: number) =>
-  z.preprocess((value) => (value === undefined ? [] : Array.isArray(value) ? value : [value]), z.array(item).max(max));
-
-// A grid of marks: its parts in order, its students, and each student's marks part by part (blank: not marked yet). What
-// each part is out of comes from the class's own rules, so the action checks it.
-export const marksGrid = (students: number) => ({
-  'part[]': list(z.string().refine(isPartKey), MARKING_LIMITS.parts),
-  'student[]': list(objectId, students),
-  'mark[]': list(
-    z.union([
-      z.literal('').transform(() => null),
-      z.coerce
-        .number({ error: 'Enter a number.' })
-        .min(0, 'Marks cannot be negative.')
-        .multipleOf(0.01, 'Use at most two decimals.'),
-    ]),
-    students * MARKING_LIMITS.parts,
-  ),
-});
+// A page of a grid of marks: its parts in order, its students, and for each student, part by part, what is in the box now
+// (blank: not marked yet), what was in it when the page was opened, and what the part was out of then. `savedGrid` holds
+// them against the class's own rules and the marks it has by now.
+export const marksGrid = (students: number) => {
+  const boxes = students * MARKING_LIMITS.parts;
+  return {
+    'part[]': list(z.string().refine(isPartKey), MARKING_LIMITS.parts),
+    'student[]': list(objectId, students),
+    'mark[]': list(z.string(), boxes),
+    'was[]': list(z.string(), boxes),
+    'of[]': list(z.coerce.number(), boxes),
+  };
+};
 
 // One page of the marks a teacher types for a component.
 export const SaveEnteredMarks = z.object({
@@ -35,3 +29,6 @@ export const SaveEnteredMarks = z.object({
   component: z.enum(COMPONENTS),
   ...marksGrid(100),
 });
+
+// M24: one page of a class's exam marks, its parts the exams it has.
+export const SaveExamMarks = z.object({ offeringId: objectId, ...marksGrid(100) });

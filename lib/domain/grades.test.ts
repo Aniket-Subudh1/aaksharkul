@@ -6,8 +6,11 @@ import {
   gradeSheetRow,
   internalMaxima,
   paperMaxima,
+  papersOf,
   sgpa,
+  typedExams,
   type CourseMarks,
+  type External,
 } from './grades';
 import type { Component } from '@/lib/schemas/exams';
 import { FIRST_RULES, type MarkingRules } from '@/lib/schemas/marking';
@@ -291,6 +294,133 @@ describe('a paper marked out of more than it counts', () => {
       ok: false,
       missing: ['C1: the theory exam was marked out of 60, and its marking policy says 100'],
     });
+  });
+});
+
+describe('exam marks typed on the page', () => {
+  const [A, B, C] = ['a', 'b', 'c'];
+  const papers = papersOf(c(3, 1, 0), RULES);
+  // One line a student: what is in the boxes of the theory and the practical exam, and what they were opened with.
+  type Line = [marks: [string, string], was?: [string, string]];
+  const page = (lines: Record<string, Line>, keys = ['theory', 'practice'], of = [60, 50]) => ({
+    'part[]': keys,
+    'student[]': Object.keys(lines),
+    'mark[]': Object.values(lines).flatMap(([marks]) => marks),
+    'was[]': Object.values(lines).flatMap(([, was]) => was ?? ['', '']),
+    'of[]': Object.values(lines).flatMap(() => of),
+  });
+  const typed = (
+    posted: ReturnType<typeof page>,
+    had: Partial<Record<string, External[]>> = {},
+    kept: readonly string[] = [],
+  ) =>
+    typedExams(
+      posted,
+      papers,
+      (one) => had[one] ?? [],
+      (one) => kept.includes(one),
+    );
+  const wrong = (words: Record<string, string>) => ({
+    refused: 'Please correct the highlighted fields.',
+    wrong: Object.fromEntries(Object.entries(words).map(([box, why]) => [`mark-${box}`, [why]])),
+  });
+
+  it('have the papers of the course, each out of its own maximum', () => {
+    expect(papers).toEqual([
+      { component: 'theory', max: 60 },
+      { component: 'practice', max: 50 },
+    ]);
+    const noLab = { ...RULES, practice: { ...RULES.practice, externalMax: 0 } };
+    const hundred = { ...noLab, theory: { ...RULES.theory, paperMax: 100 } };
+    expect(papersOf(c(3, 1, 0), hundred)).toEqual([{ component: 'theory', max: 100 }]);
+  });
+
+  it('are a number, AB or nothing yet, and a student is whole once each paper has one', () => {
+    expect(typed(page({ a: [['41.5', '50']], b: [[' ab ', '']], c: [['', ' ']] }))).toEqual({
+      rows: [
+        { studentId: A, externals: [ext('theory', 41.5), ext('practice', 50)], whole: true },
+        { studentId: B, externals: [ext('theory', 'AB')], whole: false },
+        { studentId: C, externals: [], whole: false },
+      ],
+    });
+  });
+
+  it('are not waited for of whoever may not sit the exam', () => {
+    expect(typed(page({ a: [['', '']], b: [['', '']], c: [['0', '']] }), {}, [A, C])).toEqual({
+      rows: [
+        { studentId: A, externals: [], whole: true },
+        { studentId: B, externals: [], whole: false },
+        { studentId: C, externals: [ext('theory', 0)], whole: true },
+      ],
+    });
+  });
+
+  it('keep what a file brought meanwhile, also beside a mark that is typed', () => {
+    const had = { a: [ext('theory', 45), ext('practice', 30)], b: [ext('theory', 'AB')] };
+    // The page was opened when there were none: only the practical mark of the second student was typed.
+    expect(typed(page({ a: [['', '']], b: [['', '25']] }), had)).toEqual({
+      rows: [
+        { studentId: A, externals: [ext('theory', 45), ext('practice', 30)], whole: true },
+        { studentId: B, externals: [ext('theory', 'AB'), ext('practice', 25)], whole: true },
+      ],
+    });
+    expect(
+      typed(
+        page({
+          a: [
+            ['44', '30'],
+            ['', '30'],
+          ],
+          b: [['', '']],
+        }),
+        had,
+      ),
+    ).toEqual(wrong({ 'a-theory': 'Changed to 45 meanwhile. Type 45 to go on, or reload the page.' }));
+    expect(typed(page({ b: [['31', '']] }), had)).toEqual(
+      wrong({ 'b-theory': 'Changed to AB meanwhile. Type AB to go on, or reload the page.' }),
+    );
+    expect(
+      typed(
+        page({
+          b: [
+            ['', ''],
+            ['AB', ''],
+          ],
+        }),
+        had,
+      ),
+    ).toEqual({
+      rows: [{ studentId: B, externals: [], whole: false }],
+    });
+  });
+
+  it('stay out of what they were marked out of until they are typed again', () => {
+    const [old, now] = [{ ...ext('theory', 60), max: 100 }, ext('theory', 60)];
+    const again = (mark: string) =>
+      typed(
+        page({
+          a: [
+            [mark, ''],
+            ['60', ''],
+          ],
+        }),
+        { a: [old] },
+      );
+    expect(again('60')).toEqual({ rows: [{ studentId: A, externals: [old], whole: false }] });
+    expect(again('59')).toEqual({ rows: [{ studentId: A, externals: [{ ...now, marks: 59 }], whole: false }] });
+  });
+
+  it('are refused at their own box, every one that is wrong', () => {
+    const two = 'Type a mark with at most two decimals, or AB.';
+    expect(typed(page({ a: [['60', '-1']], b: [['60.5', '50']], c: [['41.555', 'A']] }))).toEqual(
+      wrong({ 'b-theory': 'This paper is out of 60.', 'c-theory': two, 'a-practice': two, 'c-practice': two }),
+    );
+  });
+
+  it('are not taken from a page that shows other papers than the class has', () => {
+    const other = { refused: 'This class’s marks have changed since you opened the page. Reload it and try again.' };
+    expect(typed(page({ a: [['1', '2']] }, ['theory', 'project']))).toEqual(other);
+    expect(typed(page({ a: [['1', '2']] }, ['theory']))).toEqual(other);
   });
 });
 

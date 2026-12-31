@@ -108,13 +108,15 @@ export const marksOf = (marks: MyMarks | null) => ({
   points: marks?.points ?? [],
 });
 
-// The app takes an exam without marks for an absence, so a component that has no exam gives it 0 of 0. Its contract has no
-// word for the least marks not reached, and what is undefined is not sent.
+// The app takes an exam without marks for an absence. One that is not held, and one a student may not sit, give it the 0
+// they count instead. Its contract has no word for the university's name on a printed sheet nor for the least marks not
+// reached, and what is undefined is not sent.
 export const sheetOf = (sheet: SheetView) => ({
   ...sheet,
+  university: undefined,
   rows: sheet.rows.map((row) => ({
     ...row,
     below: undefined,
-    components: row.components.map((c) => ({ ...c, external: c.externalMax === 0 ? 0 : c.external })),
+    components: row.components.map((c) => ({ ...c, external: c.absent ? null : (c.external ?? 0) })),
   })),
 });

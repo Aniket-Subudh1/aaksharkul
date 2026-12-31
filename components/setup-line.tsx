@@ -2,11 +2,11 @@ import Link from 'next/link';
 import { PageIcon } from '@/components/page-icon';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
-import type { SetupStep } from '@/lib/domain/setup';
+import type { SetupDone } from '@/lib/domain/setup';
 
-// M24 (J1): the way back to a university's checklist until its last step is done: on Home, and on People, where the step
-// that adds them leaves off.
-export function SetupLine({ done }: { done: Record<SetupStep, boolean> }) {
+// M24 (J1): the way back to a university's checklist until its last step is done: on Home, and on People and Marking
+// policies, where the steps that go there leave off.
+export function SetupLine({ done }: { done: SetupDone }) {
   const steps = Object.values(done);
   const count = steps.filter(Boolean).length;
   if (count === steps.length) return null;

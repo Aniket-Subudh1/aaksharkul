@@ -98,7 +98,7 @@ import {
 import { getSetupDone } from '@/lib/data/structure';
 import { calendarGrid, heatOf, heatScaled, niceTicks } from '@/lib/domain/activity';
 import { hrefOn } from '@/lib/domain/modules';
-import type { SetupStep } from '@/lib/domain/setup';
+import type { SetupDone } from '@/lib/domain/setup';
 import { plainText } from '@/lib/domain/rich-text';
 import { wordsFor } from '@/lib/domain/words';
 import { istDayKey } from '@/lib/domain/time';
@@ -1261,7 +1261,7 @@ function quickActions(
   does: { teaches: boolean; learns: boolean; oversees: boolean },
   teaching: EngagementCourse[],
   labels: Record<string, ClassLabel>,
-  setup: Record<SetupStep, boolean> | null,
+  setup: SetupDone | null,
 ): QuickAction[] {
   const actions: QuickAction[] = [];
   const has = (permission: Permission) => viewer.permissions.has(permission);

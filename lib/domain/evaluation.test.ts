@@ -8,6 +8,7 @@ import {
   partMarks,
   reviewAverages,
   savedGrid,
+  typedMark,
   type HeldMarks,
   type InternalMarksInput,
 } from './evaluation';
@@ -221,9 +222,40 @@ describe('computeInternalMarks', () => {
     expect(work({ project: { viva: 7 } })).toBeNull();
   });
 
+  it('has no share of internal marks where every mark is given in the exam', () => {
+    const rules: MarkingRules = { ...FIRST_RULES, theory: { ...FIRST_RULES.theory, parts: [], externalMax: 100 } };
+    expect(computeInternalMarks({ ...none, credits: c(3, 0, 0), rules })).toEqual({
+      parts: [],
+      attendancePct: null,
+      components: { theory: 0 },
+      complete: true,
+      internalPct: null,
+    });
+  });
+
   it('leaves attendance alone where no marks are given for it', () => {
     const attendance = { attended: 30, held: 40 };
     expect(computeInternalMarks({ ...none, credits: c(0, 1, 0), rules: RULES, attendance }).attendancePct).toBeNull();
+  });
+});
+
+describe('typedMark', () => {
+  it.each([
+    ['', null],
+    ['  ', null],
+    ['0', 0],
+    [' 7.5 ', 7.5],
+    ['7.50', 7.5],
+    ['5.', 5],
+    ['.25', 0.25],
+    ['7.125', undefined],
+    ['-1', undefined],
+    ['1e1', undefined],
+    ['7,5', undefined],
+    // Absent is a mark of an exam alone.
+    ['AB', undefined],
+  ])('reads "%s" as %s', (raw, mark) => {
+    expect(typedMark(raw)).toBe(mark);
   });
 });
 
@@ -232,41 +264,97 @@ describe('savedGrid', () => {
     { key: 'record', name: 'Record', max: 10 },
     { key: 'viva', name: 'Viva', max: 5 },
   ];
-  const grid = (keys: string[], students: string[], marks: (number | null)[]) => ({
+  const BOTH = ['record', 'viva'];
+  // A page as it is posted: what is in its boxes, and what was in them and what they were out of when it was opened.
+  const page = (keys: string[], students: string[], marks: string[], was: string[], of?: number[]) => ({
     'part[]': keys,
     'student[]': students,
     'mark[]': marks,
+    'was[]': was,
+    'of[]': of ?? students.flatMap(() => keys.map((key) => (key === 'record' ? 10 : 5))),
   });
-  const before = new Map([['a', { record: 9, viva: 4 }]]);
+  const saved = (posted: ReturnType<typeof page>, before: Record<string, Record<string, number>>) =>
+    savedGrid(posted, PARTS, new Map(Object.entries(before)), typedMark);
+  const wrong = (words: Record<string, string>) => ({
+    refused: 'Please correct the highlighted fields.',
+    wrong: Object.fromEntries(Object.entries(words).map(([box, why]) => [`mark-${box}`, [why]])),
+  });
 
-  it('puts each box in its place, takes away what is blank, and keeps what the page does not show', () => {
-    expect(savedGrid(grid(['record', 'viva'], ['a', 'b'], [8.5, null, null, 5]), PARTS, before)).toEqual({
+  it('puts what was typed in its place, takes away what was emptied, and keeps what the page does not show', () => {
+    const typed = page(BOTH, ['a', 'b'], ['8.5', '', '', '5'], ['9', '4', '', '']);
+    expect(saved(typed, { a: { record: 9, viva: 4 } })).toEqual({
       rows: [
-        { studentId: 'a', criteria: { record: 8.5 } },
-        { studentId: 'b', criteria: { viva: 5 } },
+        { studentId: 'a', marks: { record: 8.5 } },
+        { studentId: 'b', marks: { viva: 5 } },
       ],
     });
     // 0 is a mark, and one under a key the class no longer has is not lost.
-    expect(savedGrid(grid(['viva'], ['a'], [0]), PARTS, new Map([['a', { old: 3, record: 9, viva: 4 }]]))).toEqual({
-      rows: [{ studentId: 'a', criteria: { old: 3, record: 9, viva: 0 } }],
+    expect(saved(page(['viva'], ['a'], ['0'], ['4']), { a: { old: 3, record: 9, viva: 4 } })).toEqual({
+      rows: [{ studentId: 'a', marks: { old: 3, record: 9, viva: 0 } }],
     });
   });
 
-  it('says at its box which mark is more than its part is out of', () => {
-    expect(savedGrid(grid(['record', 'viva'], ['a', 'b'], [10, 5, 10, 5.5]), PARTS, before)).toEqual({
-      refused: 'Viva is out of 5.',
-      box: 'mark-b-viva',
+  it('brings back nothing that somebody else has changed since the page was opened', () => {
+    // The page says 9, 4 and nothing; by now they are 7, none and 3. Only the last box was typed in.
+    const opened = page(BOTH, ['a', 'b'], ['9', '4', '', '5'], ['9', '4', '', '']);
+    expect(saved(opened, { a: { record: 7 }, b: { record: 3 } })).toEqual({
+      rows: [
+        { studentId: 'a', marks: { record: 7 } },
+        { studentId: 'b', marks: { record: 3, viva: 5 } },
+      ],
     });
+    // The same mark written another way is not a mark typed.
+    expect(saved(page(['record'], ['a'], ['9.0'], ['9']), { a: { record: 7 } })).toEqual({
+      rows: [{ studentId: 'a', marks: { record: 7 } }],
+    });
+  });
+
+  it('refuses a mark that somebody else has changed meanwhile, until its box says what is there', () => {
+    const over = (mark: string, was: string) => page(['record'], ['a'], [mark], [was]);
+    const changed = wrong({ 'a-record': 'Changed to 7 meanwhile. Type 7 to go on, or reload the page.' });
+    expect(saved(over('8', '9'), { a: { record: 7 } })).toEqual(changed);
+    expect(saved(over('8', ''), { a: { record: 7 } })).toEqual(changed);
+    expect(saved(over('', '9'), { a: { record: 7 } })).toEqual(changed);
+    expect(saved(over('7', '9'), { a: { record: 7 } })).toEqual({ rows: [{ studentId: 'a', marks: { record: 7 } }] });
+    expect(saved(over('8', '9'), {})).toEqual(
+      wrong({ 'a-record': 'Taken away meanwhile. Empty this box to go on, or reload the page.' }),
+    );
+    expect(saved(over('', '9'), {})).toEqual({ rows: [{ studentId: 'a', marks: {} }] });
+  });
+
+  it('says at each box what is wrong with it, and then saves none', () => {
+    const typed = page(BOTH, ['a', 'b'], ['10', '5', '10.01', '7.125'], ['', '', '', '']);
+    expect(saved(typed, {})).toEqual(
+      wrong({ 'b-record': 'Record is out of 10.', 'b-viva': 'Type a mark with at most two decimals.' }),
+    );
+    // What the page showed already is not found fault with.
+    expect(saved(page(BOTH, ['a'], ['12', '4'], ['12', '']), { a: { record: 12 } })).toEqual({
+      rows: [{ studentId: 'a', marks: { record: 12, viva: 4 } }],
+    });
+  });
+
+  it('takes no mark out of 5 for a part that is out of 10 by now', () => {
+    const before = { a: { record: 4 } };
+    expect(saved(page(BOTH, ['a'], ['4', '5'], ['4', ''], [5, 5]), before)).toEqual({
+      rows: [{ studentId: 'a', marks: { record: 4, viva: 5 } }],
+    });
+    expect(saved(page(['record'], ['a'], ['5'], ['4'], [5]), before)).toEqual(
+      wrong({ 'a-record': 'Record is out of 10 now, not 5. Reload the page.' }),
+    );
+    // Taken away, it is out of nothing.
+    expect(saved(page(['record'], ['a'], [''], ['4'], [5]), before)).toEqual({ rows: [{ studentId: 'a', marks: {} }] });
   });
 
   it.each([
-    ['a part the class no longer has', grid(['record', 'lab'], ['a'], [1, 2])],
-    ['no part at all', grid([], ['a'], [])],
-    ['a part twice', grid(['viva', 'viva'], ['a'], [1, 2])],
-    ['a student twice', grid(['viva'], ['a', 'a'], [1, 2])],
-    ['fewer marks than boxes', grid(['record', 'viva'], ['a', 'b'], [1, 2, 3])],
+    ['a part the class no longer has', page(['record', 'lab'], ['a'], ['1', '2'], ['', ''])],
+    ['no part at all', page([], ['a'], [], [])],
+    ['a part twice', page(['viva', 'viva'], ['a'], ['1', '2'], ['', ''])],
+    ['a student twice', page(['viva'], ['a', 'a'], ['1', '2'], ['', ''])],
+    ['fewer marks than boxes', page(BOTH, ['a', 'b'], ['1', '2', '3'], ['', '', '', ''])],
+    ['fewer marks it was opened with', page(BOTH, ['a'], ['1', '2'], [''])],
+    ['fewer numbers they are out of', page(BOTH, ['a'], ['1', '2'], ['', ''], [10])],
   ])('refuses a page with %s, so that no mark lands in another’s place', (_, posted) => {
-    expect(savedGrid(posted, PARTS, before)).toEqual({
+    expect(saved(posted, { a: { record: 9, viva: 4 } })).toEqual({
       refused: 'This class’s marks have changed since you opened the page. Reload it and try again.',
     });
   });
@@ -289,7 +377,7 @@ describe('reviewAverages', () => {
 });
 
 // A class of theory and practical by its own rules: a mid-term with tests, an assignment nothing counts toward yet, a
-// record of 9 at most and lab work of 31.5 at most.
+// record and lab work a teacher typed.
 describe('inTheWay', () => {
   const credits = c(3, 1, 0);
   const held = (over: Partial<HeldMarks> = {}): HeldMarks => ({
@@ -304,7 +392,7 @@ describe('inTheWay', () => {
     ],
     ...over,
   });
-  const nothing = { gone: [], over: [], exams: [] };
+  const nothing = { gone: [], outOf: [], exams: [] };
   const rulesWith = (change: (rules: MarkingRules) => void) => {
     const rules = structuredClone(RULES);
     change(rules);
@@ -313,14 +401,13 @@ describe('inTheWay', () => {
   const way = (now: MarkingRules, over?: Partial<HeldMarks>, renamed = true) =>
     inTheWay(held(over), RULES, now, credits, renamed);
 
-  it('is nothing where each part in use is still there, whatever it gives or is called now', () => {
+  it('is nothing where each part in use is still there, whatever its tests give now or it is called', () => {
     expect(way(RULES)).toEqual(nothing);
     const now = rulesWith(({ theory, practice }) => {
       theory.parts[0] = { ...theory.parts[0], name: 'First mid-term', max: 10, best: 2 };
       // Nothing counts toward these yet, and attendance is worked out from the classes each time.
       theory.parts = [theory.parts[0], part('quiz', 30, 'assessments')];
-      // The most anyone has, and not a half more.
-      practice.parts = [part('lab', 31.5, 'entered'), part('record', 9, 'entered')];
+      practice.parts = [part('record', 10, 'entered'), { ...part('lab', 40, 'entered'), name: 'Lab work' }];
     });
     expect(way(now)).toEqual(nothing);
   });
@@ -328,13 +415,13 @@ describe('inTheWay', () => {
   it('is a part with tests or marks that is gone, or whose marks come from somewhere else now', () => {
     const typed = rulesWith(({ theory, practice }) => {
       theory.parts[0].source = 'entered';
-      practice.parts = [part('lab', 50, 'entered')];
+      practice.parts = [part('lab', 40, 'entered')];
     });
     expect(way(typed)).toEqual({ ...nothing, gone: ['midTerm1', 'record'] });
     // The same part of another kind of teaching is not the one the marks are kept under.
     const moved = rulesWith(({ theory, practice }) => {
       theory.parts.push(part('record', 10, 'entered'));
-      practice.parts = [part('lab', 50, 'entered')];
+      practice.parts = [part('lab', 40, 'entered')];
     });
     expect(way(moved)).toEqual({ ...nothing, gone: ['record'] });
     expect(way(typed, { tests: [], given: [] })).toEqual(nothing);
@@ -357,17 +444,15 @@ describe('inTheWay', () => {
     expect(way(other)).toEqual(nothing);
   });
 
-  it('is a mark above what its part gives now', () => {
-    const less = rulesWith(({ practice }) => {
-      practice.parts = [part('lab', 31, 'entered'), { ...part('record', 8.5, 'entered'), name: 'Lab record' }];
+  it('is a part whose marks were typed out of another number, be it more or less', () => {
+    const other = rulesWith(({ practice }) => {
+      practice.parts = [part('lab', 32, 'entered'), { ...part('record', 20, 'entered'), name: 'Lab record' }];
     });
-    expect(way(less)).toEqual({
-      ...nothing,
-      over: [
-        { name: 'lab', max: 31 },
-        { name: 'Lab record', max: 8.5 },
-      ],
-    });
+    const record = { name: 'record', was: 10, now: 20 };
+    expect(way(other)).toEqual({ ...nothing, outOf: [{ name: 'lab', was: 40, now: 32 }, record] });
+    // Nobody has a mark for lab work yet.
+    const given = [{ entered: { practice: { record: 9 } }, reviews: [] }];
+    expect(way(other, { given })).toEqual({ ...nothing, outOf: [record] });
   });
 
   it('is an exam marked out of another number than it is now, not one that counts for more or less', () => {
@@ -395,7 +480,10 @@ describe('inTheWay', () => {
     expect(inTheWay(project, now, now, c(0, 0, 2), true)).toEqual(nothing);
     const less = structuredClone(now);
     less.project.parts[0].max = 9;
-    expect(inTheWay(project, now, less, c(0, 0, 2), true)).toEqual({ ...nothing, over: [{ name: 'Panel', max: 9 }] });
+    expect(inTheWay(project, now, less, c(0, 0, 2), true)).toEqual({
+      ...nothing,
+      outOf: [{ name: 'Panel', was: 10, now: 9 }],
+    });
     // The usual six, until it has rules of its own.
     const usual = { ...project, given: [{ entered: {}, reviews: [{ projectReport: 8 }] }] };
     expect(inTheWay(usual, null, reviewed('projectReport', 'Report'), c(0, 0, 2), true)).toEqual(nothing);

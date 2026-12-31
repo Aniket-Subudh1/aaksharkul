@@ -351,7 +351,9 @@ label:has(
   }
 }
 
-/* M08 (DSH-07): a grade sheet prints alone. The shell's sidebar and header stay off paper; on screen nothing changes. */
+/* M08 (DSH-07): a grade sheet prints alone. The shell's sidebar and header stay off paper; on screen nothing changes.
+   Open in a side panel (M24), it lies flat on the paper without the page behind it, which is locked in place there and
+   would cut the paper after one sheet. */
 @media print {
   [data-slot='sidebar-gap'],
   [data-slot='sidebar-container'] {
@@ -363,5 +365,24 @@ label:has(
   [data-slot='sidebar-inset'],
   [data-slot='sidebar-inset'] > div {
     background: white;
+  }
+
+  body[data-scroll-locked]:has(> [data-slot='sheet-content']) {
+    overflow: visible !important;
+    margin-right: 0 !important;
+  }
+
+  body:has(> [data-slot='sheet-content']) > :not([data-slot='sheet-content']),
+  [data-slot='sheet-content'] > button {
+    display: none !important;
+  }
+
+  [data-slot='sheet-content'] {
+    position: static;
+    height: auto;
+    max-width: none;
+    overflow: visible;
+    border: 0;
+    box-shadow: none;
   }
 }

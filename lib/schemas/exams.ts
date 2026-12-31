@@ -14,9 +14,8 @@ export const COMPONENT_WORD: Record<Component, string> = {
 export const BELOW = ['internal', 'exam', 'together'] as const;
 export const GRADE_SHEET_STATUSES = ['incomplete', 'draft', 'published'] as const;
 export type GradeSheetStatus = (typeof GRADE_SHEET_STATUSES)[number];
-// `endSemRows`: a batch's file; `lockMany`: courses one "Lock the complete courses" queues; `missing` and
-// `rows`: the most shown on one page.
-export const EXAM_LIMITS = { endSemRows: 10_000, lockMany: 50, missing: 20, rows: 20 } as const;
+// `endSemRows`: a batch's file; `missing` and `rows`: the most shown on one page.
+export const EXAM_LIMITS = { endSemRows: 10_000, missing: 20, rows: 20 } as const;
 
 // The exam section's file and the export share these columns.
 export const EXAM_CSV_COLUMNS = [
@@ -32,18 +31,25 @@ export const EXAM_CSV_COLUMNS = [
   'projectexternal',
 ] as const;
 
-// An external mark as typed: a number with at most two decimals, AB for absent, or blank (null). The maximum depends
-// on the course, so `checkEndSemRow` checks it.
+// An exam mark as the exam section writes it, in its file or in a box: a number with at most two decimals, AB for
+// absent, or blank (null). Undefined: none of these. What a paper is out of depends on the course, so `checkEndSemRow`
+// and `savedGrid` check that.
+export function examMark(raw: string): number | 'AB' | null | undefined {
+  const value = raw.trim();
+  if (value === '') return null;
+  if (value.toUpperCase() === 'AB') return 'AB';
+  return /^(\d+(\.\d{0,2})?|\.\d{1,2})$/.test(value) ? Number(value) : undefined;
+}
+
 const external = (column: string) =>
-  z.string().transform((raw, ctx): number | 'AB' | null => {
-    const value = raw.trim();
-    if (value === '') return null;
-    if (value.toUpperCase() === 'AB') return 'AB';
-    if (!/^\d+(\.\d{1,2})?$/.test(value)) {
-      ctx.addIssue({ code: 'custom', message: `${column} "${value}" is not a mark with at most two decimals, or AB.` });
-      return z.NEVER;
-    }
-    return Number(value);
+  z.string().transform((raw, ctx) => {
+    const mark = examMark(raw);
+    if (mark !== undefined) return mark;
+    ctx.addIssue({
+      code: 'custom',
+      message: `${column} "${raw.trim()}" is not a mark with at most two decimals, or AB.`,
+    });
+    return z.NEVER;
   });
 
 export const EndSemCsvRow = z.object({

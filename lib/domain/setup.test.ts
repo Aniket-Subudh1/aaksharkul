@@ -177,12 +177,17 @@ describe('setupDone', () => {
     courses: 92,
     students: 0,
     unplaced: 0,
+    policies: 1,
     classes: 0,
   };
   it('counts a step as done once there is one of its kind', () => {
     const done = setupDone(state);
     expect([done.departments, done.programmes, done.intakes, done.terms, done.courses]).toEqual(Array(5).fill(true));
-    expect([done.people, done.classes]).toEqual([false, false]);
+    expect([done.people, done.marking, done.classes]).toEqual([false, true, false]);
+  });
+  it('asks for a marking policy only where marks are kept', () => {
+    expect(setupDone({ ...state, policies: 0 }).marking).toBe(false);
+    expect(setupDone({ ...state, policies: null })).not.toHaveProperty('marking');
   });
   it('counts students only once one of them has a batch', () => {
     expect(setupDone({ ...state, students: 60, unplaced: 60 }).people).toBe(false);

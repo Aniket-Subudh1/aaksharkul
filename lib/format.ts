@@ -2,6 +2,7 @@ import type { AssessmentMode, ItemType, ProctorEvent } from '@/lib/schemas/asses
 import type { EngagementBand, EngagementSignal, EngagementTrend } from '@/lib/schemas/engagement';
 import { roundHalfUp } from '@/lib/domain/round';
 import type { Component } from '@/lib/schemas/exams';
+import type { PartSource } from '@/lib/schemas/marking';
 import type { Trend } from '@/lib/schemas/marks';
 import type { ClassState, OFFERING_STATUSES } from '@/lib/schemas/structure';
 
@@ -262,6 +263,14 @@ export const COMPONENT_LABEL: Record<Component, string> = {
   theory: 'Theory',
   practice: 'Practical',
   project: 'Project',
+};
+
+// Where the marks of a part come from (M24).
+export const SOURCE_LABEL: Record<PartSource, string> = {
+  assessments: 'Tests and assignments',
+  entered: 'Typed by the teacher',
+  attendance: 'Attendance in live classes',
+  reviews: 'Reviews of the project',
 };
 
 // M06: a student's trend.

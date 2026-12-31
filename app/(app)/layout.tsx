@@ -195,7 +195,7 @@ async function menuOf(viewer: Viewer | null): Promise<Menu> {
     ['/reports', has('reports.view')],
     ['/structure', has('structure.manage')],
     ['/classes', has('courses.manage') || has('courses.view')],
-    ['/admin/exams', has('evaluation.manage')],
+    ['/exams', has('evaluation.view') || has('evaluation.manage')],
     // For whoever keeps the settings too, it is the last section of Settings (M20 Q1).
     ['/admin/audit', has('audit.view') && !has('workspace.settings')],
     ['/earnings', has('store.sales') || has('store.manage') || has('store.payouts')],

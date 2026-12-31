@@ -6,14 +6,12 @@ import { action } from '@/lib/action';
 import { canAtRun, scopeDepartments, scopeFilter } from '@/lib/auth/access';
 import type { Viewer } from '@/lib/auth/session';
 import { writeAudit, writeAudits } from '@/lib/audit';
-import { makeClass, noPolicy, policiesNow, removeClass, studentsOf, termBatches } from '@/lib/data/classes';
+import { makeClass, noPolicy, policiesNow, removeClass, studentsOf, termBatches, unmarkedOf } from '@/lib/data/classes';
 import { assertHandRoom } from '@/lib/data/hand-limit';
 import { rolesGranting } from '@/lib/data/members';
 import { notify } from '@/lib/data/notify';
 import { startClassRun } from '@/lib/data/offerings';
 import { db, isDuplicateKey } from '@/lib/db';
-import { courseMode } from '@/lib/domain/catalog';
-import { policyFor } from '@/lib/domain/marking';
 import { activeOn } from '@/lib/domain/membership';
 import { AppError } from '@/lib/errors';
 import { someOf } from '@/lib/format';
@@ -279,16 +277,8 @@ export const makeTermClasses = action(
     if (missing.length === 0) {
       throw new AppError('CONFLICT', 'Nothing to make: these semesters have their classes already, or no courses yet.');
     }
-    const [{ marked, policies }, courses] = await Promise.all([
-      policiesNow(),
-      Course.find({ _id: { $in: missing.map((one) => one.courseId) } }, { credits: 1 }).lean(),
-    ]);
-    const graded = new Set(courses.flatMap((one) => (courseMode(one.credits) === 'credit' ? [String(one._id)] : [])));
-    const unmarked = missing.filter(
-      ({ courseId, intake: { startYear, programId } }) =>
-        graded.has(courseId) && !policyFor(policies, { startYear, programId: String(programId), courseId }),
-    );
-    if (marked && unmarked.length > 0) {
+    const unmarked = await unmarkedOf(missing);
+    if (unmarked.length > 0) {
       const batchesOf = [...new Set(unmarked.map((one) => one.intake.name))];
       throw noPolicy(someOf(batchesOf), batchesOf.length === 1);
     }

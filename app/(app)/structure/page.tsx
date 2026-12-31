@@ -17,7 +17,7 @@ import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
 import { Preload } from '@/components/preload';
 import { SchoolArt } from '@/components/school-art';
-import { FactRow } from '@/components/section';
+import { FactRow, Fold } from '@/components/section';
 import { SidePanel } from '@/components/side-panel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -82,6 +82,82 @@ async function Structure({ searchParams }: Pick<PageProps<'/structure'>, 'search
     return params.size ? `/structure?${params}` : '/structure';
   };
   const open = rows.find((row) => row.id === department);
+  const list = (
+    <div className="grid gap-4">
+      <div className="flex flex-wrap items-center gap-3">
+        {schools.length > 0 && (
+          <FilterForm action="/structure">
+            <FilterChoice
+              name="school"
+              label="School"
+              all="All schools"
+              options={schools.map((one) => ({ value: one.id, label: `${one.code} · ${one.name}` }))}
+              defaultValue={school}
+            />
+          </FilterForm>
+        )}
+        {whole && (
+          <Button asChild variant="link" size="sm" className="px-0">
+            {schools.length > 0 ? (
+              <Link href={at({ schools: '1' })} scroll={false}>
+                Change the schools
+              </Link>
+            ) : (
+              <NewLink href={at({ new: 'schools' })}>Add schools</NewLink>
+            )}
+          </Button>
+        )}
+      </div>
+      <DataTable
+        bare
+        cards
+        current={department}
+        columns={[
+          {
+            header: 'Department',
+            cell: (one) => (
+              <Link
+                href={at({ department: one.id })}
+                scroll={false}
+                className="group grid min-w-0 content-center leading-snug outline-none pointer-coarse:min-h-11"
+              >
+                <span className="text-sm font-semibold group-hover:underline group-focus-visible:underline">
+                  {one.name}
+                </span>
+                <span className="text-muted-foreground text-xs">
+                  {one.code}
+                  {one.schoolCode && <span className="sm:hidden"> · {one.schoolCode}</span>}
+                </span>
+              </Link>
+            ),
+          },
+          {
+            header: 'School',
+            className: 'max-sm:hidden',
+            cell: (one) => one.schoolCode ?? <span className="text-muted-foreground">None</span>,
+          },
+          {
+            header: 'Programmes',
+            className: 'max-sm:hidden',
+            cell: (one) => <span className="tabular-nums">{one.programs}</span>,
+          },
+          {
+            header: 'Status',
+            className: 'max-sm:text-right',
+            cell: (one) => <Badge variant={statusTone(one.status)}>{wordLabel(one.status)}</Badge>,
+          },
+        ]}
+        rows={rows}
+        rowKey={(one) => one.id}
+        total={total}
+        page={page}
+        pageSize={pageSize}
+        query={query}
+        path="/structure"
+        empty={school ? 'No department of this school.' : 'No departments yet. Programmes and teachers belong to one.'}
+      />
+    </div>
+  );
   return (
     <>
       <PageHeader
@@ -104,80 +180,14 @@ async function Structure({ searchParams }: Pick<PageProps<'/structure'>, 'search
         {!none && (
           <>
             <StructureTabs whole={whole} />
-            <div className="flex flex-wrap items-center gap-3">
-              {schools.length > 0 && (
-                <FilterForm action="/structure">
-                  <FilterChoice
-                    name="school"
-                    label="School"
-                    all="All schools"
-                    options={schools.map((one) => ({ value: one.id, label: `${one.code} · ${one.name}` }))}
-                    defaultValue={school}
-                  />
-                </FilterForm>
-              )}
-              {whole && (
-                <Button asChild variant="link" size="sm" className="px-0">
-                  {schools.length > 0 ? (
-                    <Link href={at({ schools: '1' })} scroll={false}>
-                      Change the schools
-                    </Link>
-                  ) : (
-                    <NewLink href={at({ new: 'schools' })}>Add schools</NewLink>
-                  )}
-                </Button>
-              )}
-            </div>
-            <DataTable
-              bare
-              cards
-              current={department}
-              columns={[
-                {
-                  header: 'Department',
-                  cell: (one) => (
-                    <Link
-                      href={at({ department: one.id })}
-                      scroll={false}
-                      className="group grid min-w-0 content-center leading-snug outline-none pointer-coarse:min-h-11"
-                    >
-                      <span className="text-sm font-semibold group-hover:underline group-focus-visible:underline">
-                        {one.name}
-                      </span>
-                      <span className="text-muted-foreground text-xs">
-                        {one.code}
-                        {one.schoolCode && <span className="sm:hidden"> · {one.schoolCode}</span>}
-                      </span>
-                    </Link>
-                  ),
-                },
-                {
-                  header: 'School',
-                  className: 'max-sm:hidden',
-                  cell: (one) => one.schoolCode ?? <span className="text-muted-foreground">None</span>,
-                },
-                {
-                  header: 'Programmes',
-                  className: 'max-sm:hidden',
-                  cell: (one) => <span className="tabular-nums">{one.programs}</span>,
-                },
-                {
-                  header: 'Status',
-                  className: 'max-sm:text-right',
-                  cell: (one) => <Badge variant={statusTone(one.status)}>{wordLabel(one.status)}</Badge>,
-                },
-              ]}
-              rows={rows}
-              rowKey={(one) => one.id}
-              total={total}
-              page={page}
-              pageSize={pageSize}
-              query={query}
-              path="/structure"
-              empty={
-                school ? 'No department of this school.' : 'No departments yet. Programmes and teachers belong to one.'
-              }
-            />
+            {/* On a phone the steps that are left come first, and the list opens on a press or for what is asked of it. */}
+            {left && total > 0 ? (
+              <Fold label={n(total, 'department')} open={page > 1 || school !== undefined}>
+                {list}
+              </Fold>
+            ) : (
+              list
+            )}
           </>
         )}
       </PageHeader>
@@ -328,13 +338,21 @@ const STEPS: Record<SetupStep, Step> = {
     after: { steps: ['intakes'], words: 'After batches' },
     needs: 'members.manage',
   },
+  marking: {
+    title: 'Marking policy',
+    asks: 'How marks add up, what it takes to pass, and the grades.',
+    brought: (s) => n(s.policies ?? 0, 'policy', 'policies'),
+    action: 'Set it up',
+    href: '/settings/marking-policy?new=policy',
+    needs: 'evaluation.manage',
+  },
   classes: {
     title: 'Classes',
     asks: 'Made for you: one for each course and each section.',
     brought: (s) => n(s.classes, 'class', 'classes'),
     action: 'Make the classes',
     href: '/classes?new=make',
-    after: { steps: ['terms', 'courses', 'people'], words: 'After terms, courses and students' },
+    after: { steps: ['terms', 'courses', 'people', 'marking'], words: 'After the steps above' },
     needs: 'courses.manage',
   },
 };
@@ -343,14 +361,14 @@ const STEPS: Record<SetupStep, Step> = {
 // beside it is built as the steps are.
 function Setup({ state, permissions }: { state: SetupState; permissions: ReadonlySet<Permission> }) {
   const done = setupDone(state);
-  const steps = SETUP_STEPS.map((key): ChecklistStep => {
+  const steps = SETUP_STEPS.filter((key) => key in done).map((key): ChecklistStep => {
     const { title, asks, brought, action, href, also, after, needs } = STEPS[key];
-    const waits = !done[key] && after?.steps.some((step) => !done[step]);
+    const waits = !done[key] && after?.steps.some((step) => done[step] === false);
     const others = needs !== undefined && !permissions.has(needs);
     return {
       title,
       detail: done[key] ? brought(state) : asks,
-      done: done[key],
+      done: done[key] ?? false,
       action,
       again: 'Add more',
       href: waits || others ? null : href,
@@ -370,7 +388,7 @@ function Setup({ state, permissions }: { state: SetupState; permissions: Readonl
         steps={steps}
       />
       <SchoolArt
-        scene={count < 2 ? 'plot' : count < 6 ? 'walls' : 'university'}
+        scene={count < 2 ? 'plot' : count < steps.length - 1 ? 'walls' : 'university'}
         sizes="18rem"
         className="w-full max-lg:hidden"
       />

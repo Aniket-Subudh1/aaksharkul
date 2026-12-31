@@ -208,7 +208,7 @@ export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
     jobs: ['termClasses', 'seatStudents'],
   },
   evaluation: {
-    menu: ['/admin/exams', '/results', '/reports'],
+    menu: ['/exams', '/results', '/reports'],
     tabs: ['marks', 'records'],
     settings: ['ceTrend'],
     jobs: ['internalMarks', 'internalMarksNightly', 'lockOffering', 'gradeSheets'],

@@ -2,8 +2,8 @@ import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { COMPONENTS } from '@/lib/schemas/exams';
 
-// M08 (decision 1): one student's external marks in a credit offering, from the exam section's file — one
-// entry per component the offering has. `marks` is null exactly when the student was absent.
+// M08 (decision 1): one student's external marks in a credit offering, from the exam section's file or typed on the page
+// (M24): one entry for each of its exams. `marks` is null exactly when the student was absent.
 const endSemMarkSchema = new Schema(
   {
     workspaceId: workspaceKey,
@@ -21,8 +21,11 @@ const endSemMarkSchema = new Schema(
       ],
       required: true,
     },
-    source: { type: String, enum: ['csv', 'api'], required: true },
-    syncRunId: { type: Schema.Types.ObjectId, required: true },
+    // M24: false while the mark of one of its exams is still to come. A file brings them all at once.
+    whole: { type: Boolean, required: true, default: true },
+    source: { type: String, enum: ['csv', 'api', 'typed'], required: true },
+    // The run of the file it came in; null where it was typed.
+    syncRunId: { type: Schema.Types.ObjectId, default: null },
     importedAt: { type: Date, required: true },
   },
   { versionKey: false },

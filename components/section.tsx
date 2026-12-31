@@ -63,6 +63,37 @@ export function Section({
   );
 }
 
+// A part of a card that starts closed on a phone, and is open from 640 px on; `always`: it starts closed there too.
+export function Fold({
+  label,
+  always = false,
+  open,
+  children,
+}: {
+  label: ReactNode;
+  always?: boolean;
+  open?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <details data-slot={always ? undefined : 'fold'} open={open} className="group/fold">
+      <summary
+        className={cn(
+          'flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium [&::-webkit-details-marker]:hidden',
+          !always && 'sm:hidden',
+        )}
+      >
+        <span>{label}</span>
+        <CaretDownIcon
+          aria-hidden="true"
+          className="text-muted-foreground size-4 shrink-0 transition-transform group-open/fold:rotate-180"
+        />
+      </summary>
+      {children}
+    </details>
+  );
+}
+
 // One label/value line of a side panel's `<dl>`.
 export function FactRow({ label, children }: { label: string; children: ReactNode }) {
   return (

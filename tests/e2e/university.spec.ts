@@ -23,6 +23,8 @@ const YEARS = `${BEGAN}–${String((BEGAN + 4) % 100).padStart(2, '0')}`;
 const CSE = `BTCSE ${YEARS}`;
 const ECE = `BTECE ${YEARS}`;
 const MCA = `MCA ${BEGAN}–${String((BEGAN + 2) % 100).padStart(2, '0')}`;
+// What the first marking policy is called until someone calls it otherwise.
+const RULES = `Regulations ${YEAR}`;
 const TEACH = [
   { course: 'Programming in C', teacher: 'Asha Rao' },
   { course: 'Calculus', teacher: 'Vikram Sen' },
@@ -67,7 +69,7 @@ const setup = (page: Page) =>
 
 // The set-up list says how far it is, and one button of it is filled: the next thing to do.
 async function next(page: Page, done: number, action: string): Promise<Locator> {
-  await expect(setup(page).getByText(`${done} of 7 steps done`)).toBeVisible();
+  await expect(setup(page).getByText(`${done} of 8 steps done`)).toBeVisible();
   const filled = setup(page).locator('[data-slot=button][data-variant=default]');
   await expect(filled).toHaveText([action]);
   return filled;
@@ -117,7 +119,13 @@ test('an owner sets a university up by hand, one next thing at a time, up to its
   await make.getByLabel('Owner’s e-mail').fill(emailOf('Meera Nair'));
   await make.getByRole('button', { name: 'Create workspace' }).click();
   await said(make, `${NAME} is ready. ${emailOf('Meera Nair')} was invited as its owner.`);
-  await expect(page.getByRole('row').filter({ hasText: NAME })).toBeVisible();
+  await page.getByRole('row').filter({ hasText: NAME }).getByRole('link').first().click();
+  // It wants its marks kept here too, which the superadmin turns on.
+  const has = page.getByRole('dialog', { name: NAME });
+  await has.getByRole('link', { name: 'Change', exact: true }).click();
+  await has.getByRole('checkbox', { name: /^Internal marks/ }).check();
+  await has.getByRole('button', { name: 'Save' }).click();
+  await expect(has.getByRole('listitem').filter({ hasText: 'Internal marks' })).toBeVisible();
 
   // Home and the list itself say the same after every step. Home is looked at in a tab of its own, so that the owner
   // goes from step to step by the list alone.
@@ -208,9 +216,38 @@ test('an owner sets a university up by hand, one next thing at a time, up to its
   await expect(owner.getByRole('row').filter({ hasText: 'Asha Rao' })).toBeVisible();
   await onHome(6);
 
-  // People leads back to the list. The worker makes the classes, and the page says so by itself.
+  // People leads back to the list. The marking policy starts with what most rule books say, and is gone through a section
+  // at a time. One that does not add up is refused at its box, and then put right.
   await (await next(owner, 6, 'Continue setup')).click();
-  const classes = await step(owner, 6, 'Make the classes');
+  await (await next(owner, 6, 'Set it up')).click();
+  const policy = owner.getByRole('dialog', { name: 'New marking policy' });
+  const on = policy.getByRole('button', { name: 'Next' });
+  await expect(policy.getByLabel('Name', { exact: true })).toHaveValue(RULES);
+  await on.click();
+  const sum = policy.getByRole('status').first();
+  await expect(sum).toHaveText('It adds up');
+  await row(policy, 'Part 1').getByLabel('Marks', { exact: true }).fill('30');
+  await expect(sum).toHaveText('10 still to share out');
+  await on.click();
+  await expect(policy.getByRole('group', { name: 'Examiner at the end' })).toBeVisible();
+  await on.click();
+  await on.click();
+  await policy.getByRole('button', { name: 'Save marking policy' }).click();
+  await expect(sum).toHaveText('10 still to share out');
+  await policy.locator('[name=theoryExam]').fill('70');
+  await expect(sum).toHaveText('It adds up');
+  for (let left = 3; left > 0; left -= 1) await on.click();
+  await save(policy, 'Save marking policy', 'Saved. Classes made from now on are marked by it.');
+  // What was saved is open to be read, and the page leads back to the list.
+  const saved = owner.getByRole('dialog', { name: RULES });
+  await expect(saved.getByRole('heading', { name: /^Theory/ })).toContainText('30 + 70');
+  await owner.keyboard.press('Escape');
+  await expect(saved).toBeHidden();
+  await onHome(7);
+
+  // The worker makes the classes, and the page says so by itself.
+  await (await next(owner, 7, 'Continue setup')).click();
+  const classes = await step(owner, 7, 'Make the classes');
   await save(classes, 'Make 6 classes', 'Making 6 classes. You can leave this page: it goes on by itself.');
   await expect(owner.getByText('Every batch has its classes')).toBeVisible({ timeout: 40_000 });
 
@@ -384,4 +421,76 @@ test('a later term opens the window for the courses it lacks, and one that stude
   await make.getByRole('button', { name: 'Make the class' }).click();
   await said(make, '1 class made.');
   await expect(owner.getByRole('row').filter({ hasText: 'Cloud Computing' })).toHaveCount(1);
+});
+
+test('a policy is changed over its own panel and given to a term’s classes, and an older batch gets one of its own', async () => {
+  await owner.goto('/settings/marking-policy');
+  await owner.getByRole('link', { name: new RegExp(`^${RULES}`) }).click();
+  const panel = owner.getByRole('dialog', { name: RULES });
+  await panel.getByRole('link', { name: 'Edit', exact: true }).click();
+  const editor = panel.filter({ has: owner.getByRole('list', { name: 'Sections' }) });
+  const sections = editor.getByRole('list', { name: 'Sections' });
+  await choose(editor, 'For batches that began in', `${BEGAN} or later`);
+  // Every section is a press away, and the list says what stands in each.
+  await sections.getByRole('button', { name: /^Theory/ }).click();
+  await editor.locator('[name=theoryExam]').fill('65');
+  await expect(sections.getByRole('button', { name: /^Theory/ })).toContainText('30 + 65 = 95');
+  await editor.locator('[name=theoryExam]').fill('70');
+  await editor.locator('[name=theoryLeastExam]').fill('40');
+
+  // Back asks first, and what was typed is still there.
+  await owner.goBack();
+  await owner
+    .getByRole('alertdialog', { name: 'Discard your changes?' })
+    .getByRole('button', { name: 'Keep editing' })
+    .click();
+  await expect(editor.locator('[name=theoryLeastExam]')).toHaveValue('40');
+  await save(editor, 'Save marking policy', 'Saved. Classes made from now on are marked by it.');
+  await expect(sections).toBeHidden();
+  await expect(panel.getByText(`Batches from ${BEGAN} · every programme`)).toBeVisible();
+
+  // Opened by its address, the window lies over the panel, and closed it leaves the panel to be read.
+  const url = new URL(owner.url());
+  url.searchParams.set('new', 'edit');
+  await owner.goto(url.href);
+  await expect(sections).toBeVisible();
+  await owner.keyboard.press('Escape');
+  await expect(sections).toBeHidden();
+  await expect(panel.getByRole('link', { name: 'Edit', exact: true })).toBeFocused();
+  await expect(panel.getByRole('heading', { name: 'Its classes' })).toBeVisible();
+
+  // The term's classes keep the rules they were made with until they are given the new ones.
+  const term = panel.getByRole('listitem').filter({ hasText: TERM });
+  await expect(term).toContainText('0 of 7 classes marked by it');
+  await term.getByRole('button', { name: 'Give it to 7' }).click();
+  await owner.getByRole('alertdialog').getByRole('button', { name: 'Give it to 7' }).click();
+  await expect(term).toContainText('7 classes, all marked by it', { timeout: 40_000 });
+
+  // A batch that began the year before has no policy now, which Classes says, with the button that adds it one.
+  const older = `BTCSE ${BEGAN - 1}–${String((BEGAN + 3) % 100).padStart(2, '0')}`;
+  await owner.goto('/structure/programmes?new=batches');
+  const batches = owner.getByRole('dialog', { name: 'Add batches' });
+  await batches.getByLabel(`Sections of BTCSE ${BEGAN - 1}`).fill('1');
+  await save(batches, 'Add batches', '1 batch added.');
+  await owner.getByRole('link', { name: 'B.Tech. Computer Science and Engineering' }).click();
+  await owner.waitForURL(/\/programmes\/\w+$/);
+  await owner.goto(`${owner.url()}?tab=courses&semester=3&new=courses`);
+  const courses = owner.getByRole('dialog', { name: 'Add courses' });
+  await row(courses, 'Course 1').getByLabel('Code').fill('CSE2101');
+  await row(courses, 'Course 1').getByLabel('Title').fill('Data Structures');
+  await row(courses, 'Course 1').getByLabel('Theory credits').fill('3');
+  await save(courses, 'Add courses', '1 course added.');
+
+  await owner.goto('/classes');
+  const made = owner.getByRole('listitem').filter({ hasText: 'Classes made' });
+  await expect(made).toContainText(`${older} has no marking policy`);
+  await made.getByRole('link', { name: 'Add a policy' }).click();
+  const policy = owner.getByRole('dialog', { name: 'New marking policy' });
+  await expect(policy.getByLabel('Name', { exact: true })).toHaveValue(`Regulations ${BEGAN - 1}`);
+  await expect(policy.getByLabel('For batches that began in')).toContainText(`${BEGAN - 1} or later`);
+  for (let left = 4; left > 0; left -= 1) await policy.getByRole('button', { name: 'Next' }).click();
+  await save(policy, 'Save marking policy', 'Saved. Classes made from now on are marked by it.');
+  await expect(owner.getByRole('dialog', { name: `Regulations ${BEGAN - 1}` })).toBeVisible();
+  await owner.goto('/classes');
+  await expect(made).toContainText('1 to make');
 });
