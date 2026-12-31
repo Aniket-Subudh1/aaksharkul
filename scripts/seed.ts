@@ -1457,6 +1457,9 @@ if (e2e) {
           }
         : { $pull: { modules: 'site' }, $set: { domain: null }, $unset: { siteRequestedAt: 1, sitePaidUntil: 1 } },
     );
+    // A workspace asks once a day: the day's count goes too, or a second run of the tests could not ask. The key is
+    // the limiter's own (`lib/rate-limit.ts`), which reads a request's headers and so cannot be loaded here.
+    await nearRedis().del(`rl:site-request:${String(place._id)}:${Math.floor(Date.now() / DAY_MS)}`);
     await withWorkspace(String(place._id), async () => {
       await SiteDomain.deleteMany({});
       if (!domain) return;

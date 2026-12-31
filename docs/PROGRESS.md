@@ -6738,3 +6738,28 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 - `npm test` → 2,301 pass. `npx tsc --noEmit` → no error in the repository's own files. `eslint` over the repository's files → 0 errors.
 - `npm run build:e2e` → built. Browser, each on a database of its own: `sites` → 5 pass. Its first run found the sentence said twice, which is put right above; its second stopped at a check of mine that matched two places on a page, put right in the test. The two new UX walks → 2 pass. `platform`, `workspaces`, `door`, for the three new workspaces and the browser's new setting → 11 pass.
 - Not run again after the sentence was put right: the two walks and `platform`, `workspaces`, `door`, none of which reaches that refusal. The whole integration suite runs once more before the push (next entry).
+
+### 2027-01-01 · M25 part 2, a shared link to a workspace's address, and the checks before the push · Claude Code
+
+**Created** — nothing.
+
+**Changed**
+
+- `app/(public)/school/[workspace]/[[...page]]/page.tsx`, `app/(auth)/sign-in/page.tsx`: a workspace with nothing on sale opens on its sign-in, and a link to its address or to that sign-in, shared in a chat app, now says whose it is ("Sign in to <name>."). Until now such a link showed our name and "Courses, live classes and tests on Aaksharkul", on a workspace's own domain too. Found by reading for AC-M25-05, not by a test.
+- `tests/e2e/sites.spec.ts`: the same two pages read as a chat app reads them, at the own domain: the workspace's name, and our name nowhere in the head.
+- `scripts/seed.ts`: the seed also forgets the day's count of requests for the add-on, so the browser tests can be run again on the same database.
+
+**Not done** — as in the entry above: T5, one real domain, and the rest of AC-M25-05.
+
+**Assumptions**
+
+- The description of such a link is the same for every workspace, with the add-on or without: a student's sign-in page is their school's (UX-35).
+
+**Open questions** — none.
+
+**Verification**
+
+- Integration, whole, in six parts, on `c57d9e4` → 1,577 of 1,577 pass.
+- `bash build-clean.sh` (the commit built in a copy without any settings, as the server builds it) on `c57d9e4` → exit 0. `npm run check:bundle` → 461 files, clean.
+- After this entry's changes: `npm run build:e2e` → built; `sites` → 5 pass; `door`, `store` → 19 pass. `sites` once on a new database and once more on the same one after only the seed → 5 and 5.
+- `npm test` → 2,301 pass; no type error in the repository's own files; `eslint` over them → 0 errors. The first run on this change failed one case, `lib/outside-next.test.ts` ("`scripts/seed.ts` never reaches `next/*`"): the seed had loaded the rate limiter, which reads a request's headers. It now forgets the count by the limiter's key through its own Redis connection; the two runs of `sites` above were made again after that, 5 and 5.

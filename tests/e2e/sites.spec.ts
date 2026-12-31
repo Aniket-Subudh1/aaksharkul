@@ -117,6 +117,7 @@ test('the Owner adds a domain, reads the one record to put in, and removes the d
 
 test('a connected domain opens the school under its own name, and its address leads there', async ({
   page,
+  request,
   baseURL,
 }) => {
   const own = ownOf(baseURL);
@@ -128,6 +129,16 @@ test('a connected domain opens the school under its own name, and its address le
   await expect(page).toHaveURL(`${own}/login`);
   await expect(page.getByRole('heading', { name: 'Sign in to Sahyadri Institute' })).toBeVisible();
   await expect(page.getByText('Aaksharkul')).toHaveCount(0);
+
+  // A link to the domain, shared: what a chat app reads of it, without a script, names the school and not us.
+  for (const path of ['/', '/login']) {
+    const read = await request.get(`http://localhost:${portOf(baseURL)}${path}`, {
+      headers: { host: new URL(own).host, 'user-agent': 'WhatsApp/2.23.20.0' },
+    });
+    const head = (await read.text()).split('</head>')[0] ?? '';
+    expect(head).toContain('<meta name="description" content="Sign in to Sahyadri Institute."/>');
+    expect(head).not.toContain('Aaksharkul');
+  }
 
   // J8: the free address leads to the same page on the domain.
   await page.goto(`${address}/login`);

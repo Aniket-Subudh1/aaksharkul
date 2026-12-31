@@ -21,7 +21,15 @@ import { NextPath } from '@/lib/schemas/auth';
 // M19 T7b (§7.10, J9, J10, J14): `/login` at a workspace's address. One thing at a time, each step an address of its
 // own so Back and a reload keep the place: the e-mail (`/login`), the code (`/login?otp=<id>`), or the ID and PIN
 // (`/login?id`). `next` rides along. An address nobody has, or a school that is closed, says so and nothing more.
-export const metadata: Metadata = { title: 'Sign in', robots: { index: false, follow: false } };
+// A link to the page, shared, says whose sign-in it is (UX-35); at an address nobody has it says no more than the page.
+export async function generateMetadata(): Promise<Metadata> {
+  const place = await hostSchool();
+  return {
+    title: 'Sign in',
+    robots: { index: false, follow: false },
+    ...(place && { description: `Sign in to ${place.school.name}.` }),
+  };
+}
 
 const Steps = z.object({
   otp: z.string().max(40).optional().catch(undefined),

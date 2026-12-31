@@ -7,6 +7,7 @@ import { PageNav } from '@/components/data-table';
 import { ListingCard } from '@/components/listing-card';
 import { Welcome } from '@/components/welcome';
 import { workspaceUrl } from '@/lib/auth/address';
+import { schoolOf, slugAt } from '@/lib/auth/host';
 import { getWorkspaceStore, MARKET_PAGE } from '@/lib/data/store-public';
 import { schoolWords, shareTags } from '@/lib/domain/sites';
 
@@ -21,11 +22,15 @@ async function asked(params: Asked) {
 }
 
 // M25 (SIT-05): what a link to this page shows where it is shared, and what a search engine reads of it. An address
-// that sells nothing says nothing of itself.
+// that sells nothing opens on its sign-in: a link to it still says whose it is (UX-35), never our name in its place.
 export async function generateMetadata({ params }: { params: Asked }): Promise<Metadata> {
   const { at, page } = await asked(params);
   const found = page === null ? null : await getWorkspaceStore(at, page);
-  if (!found || page === null || found.rows.length === 0) return {};
+  if (!found || page === null || found.rows.length === 0) {
+    const slug = await slugAt(at);
+    const school = slug ? await schoolOf(slug) : null;
+    return school ? { title: school.name, description: `Sign in to ${school.name}.` } : {};
+  }
   const { name, logo } = found.workspace.brand;
   return shareTags({
     ...schoolWords(name, found.total),
