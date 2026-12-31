@@ -3,6 +3,7 @@ import { computeInternalMarks, type PartValues } from './evaluation';
 import { gradeSheet, paperMaxima, type Below } from './grades';
 import {
   examCredits,
+  lastYearOf,
   markingOf,
   paperOf,
   partChoices,
@@ -68,6 +69,37 @@ describe('sameClasses', () => {
   ])('%o and %o: %s', (a, b, same) => {
     expect(sameClasses(a, b)).toBe(same);
     expect(sameClasses(b, a)).toBe(same);
+  });
+});
+
+describe('lastYearOf', () => {
+  const policies = [
+    covers('first rules', null),
+    covers('rules of 2022', 2022),
+    covers('rules of 2025', 2025),
+    covers('MBA', 2024, ['mba']),
+    covers('management', 2026, ['mba', 'mca']),
+    covers('MCA', 2028, ['mca']),
+    covers('internship', 2025, ['mba'], ['intern']),
+    covers('internships', 2027, ['mba'], ['intern', 'seminar']),
+  ];
+  it.each([
+    ['until the next for every batch begins', 'first rules', 2021],
+    ['the one after it, not the last of them', 'rules of 2022', 2024],
+    ['for good where only policies that name someone begin later', 'rules of 2025', null],
+    ['until one that names its programme among others begins', 'MBA', 2025],
+    ['for good where another takes over a part of what it names', 'management', null],
+    ['until one that names its course among others begins', 'internship', 2026],
+    ['for good as the last of them', 'internships', null],
+  ])('counts %s', (_, name, last) => {
+    const policy = policies.find((other) => other.name === name);
+    expect(policy && lastYearOf(policy, policies)).toBe(last);
+    // And so the choice falls: this one up to that year, another after it.
+    if (!policy || last === null) return;
+    const [programId = 'cse'] = policy.programIds;
+    const [courseId = 'c1'] = policy.courseIds;
+    expect(policyFor(policies, one(last, programId, courseId))?.name).toBe(name);
+    expect(policyFor(policies, one(last + 1, programId, courseId))?.name).not.toBe(name);
   });
 });
 

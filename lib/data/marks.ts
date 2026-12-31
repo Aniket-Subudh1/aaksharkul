@@ -1,6 +1,6 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
-import { Types, type QueryFilter } from 'mongoose';
+import { isValidObjectId, Types, type QueryFilter } from 'mongoose';
 import { departmentScope, leads, offeringAccess, type DepartmentScope } from '@/lib/auth/access';
 import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
@@ -33,7 +33,13 @@ const markedIn = (rules: MarkingRules, credits: Credits): MarkedIn[] =>
   componentsOf(credits).map((key) => ({ ...rules[key], key, max: internalMaxima(rules)[key] }));
 
 async function creditOffering(offeringId: string) {
-  const offering = await Offering.findById(offeringId, { category: 1, credits: 1, policy: 1, lockedAt: 1 }).lean();
+  const offering = await Offering.findById(offeringId, {
+    category: 1,
+    credits: 1,
+    policy: 1,
+    lockedAt: 1,
+    lockedBy: 1,
+  }).lean();
   if (!offering || offering.category !== 'ugc') notFound();
   return { offering, rules: markingOf(offering) };
 }
@@ -100,8 +106,10 @@ export type CountingAssessment = {
 
 export type MarksSheet = {
   canTeach: boolean;
-  locked: boolean;
+  locked: { at: Date; by: string } | null;
   computedAt: Date | null;
+  // The policy the class is marked by, and whether the viewer may open it.
+  policy: { id: string | null; name: string; opens: boolean };
   components: MarkedIn[];
   // What feeds each part made of tests, by its key: those set to count toward it (drafts too, so a teacher sees their
   // choice).
@@ -202,10 +210,17 @@ export async function getMarksSheet(offeringId: string, filter: MarksFilter, pag
     });
   }
   const s = summary[0];
+  const by = offering.lockedAt && (await User.findById(offering.lockedBy, { name: 1 }).lean());
+  const sees = viewer.permissions.has('evaluation.view') || viewer.permissions.has('evaluation.manage');
   return {
     canTeach: leads(access),
-    locked: Boolean(offering.lockedAt),
+    locked: offering.lockedAt ? { at: offering.lockedAt, by: by ? by.name : 'an administrator' } : null,
     computedAt: s?.computedAt ?? null,
+    policy: {
+      id: offering.policy?.policyId ? String(offering.policy.policyId) : null,
+      name: offering.policy?.name ?? '',
+      opens: sees,
+    },
     components: markedIn(rules, offering.credits),
     counting,
     notCounted,
@@ -265,9 +280,30 @@ export async function getMyMarks(offeringId: string): Promise<MyMarks | null> {
   await requireModule('evaluation');
   if ((await offeringAccess(viewer, offeringId)) !== 'learn') notFound();
   await db();
+  return marksWithTheirTests(offeringId, viewer.id);
+}
+
+export type StudentMarks = MyMarks & { name: string; rollNo: string };
+
+// The same of one of its students, for whoever teaches or oversees the class. Null for someone who is not in it.
+export async function getStudentMarks(offeringId: string, studentId: string): Promise<StudentMarks | null> {
+  const viewer = await requireViewer('member');
+  await requireModule('evaluation');
+  if ((await offeringAccess(viewer, offeringId)) === 'learn') notFound();
+  if (!isValidObjectId(studentId)) return null;
+  await db();
+  const [there, student, marks] = await Promise.all([
+    Enrollment.exists({ offeringId, studentId, status: 'active' }),
+    Membership.findOne({ userId: studentId }, { name: 1, rollNo: 1 }).lean(),
+    marksWithTheirTests(offeringId, studentId),
+  ]);
+  return there && student && marks && { ...marks, name: student.name, rollNo: student.rollNo ?? '—' };
+}
+
+async function marksWithTheirTests(offeringId: string, studentId: string): Promise<MyMarks | null> {
   const { offering, rules } = await creditOffering(offeringId);
   if (!rules) return null;
-  const me = new Types.ObjectId(viewer.id);
+  const me = new Types.ObjectId(studentId);
   const [row, published, given, classes] = await Promise.all([
     InternalMark.findOne({ offeringId, studentId: me }).lean(),
     Assessment.find(
@@ -282,9 +318,9 @@ export async function getMyMarks(offeringId: string): Promise<MyMarks | null> {
   ]);
   const attempts = await gradedAttempts(published, [me]);
   const counted = (a: { _id: Types.ObjectId; attemptPolicy: AttemptPolicy }) =>
-    countedAttempt(attempts.get(`${String(a._id)}:${viewer.id}`) ?? [], a.attemptPolicy)?.total ?? null;
-  const mine = classes.get(viewer.id) ?? { attended: 0, held: 0 };
-  const marks = byPart(partsOf(rules, offering.credits), row, given.get(viewer.id));
+    countedAttempt(attempts.get(`${String(a._id)}:${studentId}`) ?? [], a.attemptPolicy)?.total ?? null;
+  const mine = classes.get(studentId) ?? { attended: 0, held: 0 };
+  const marks = byPart(partsOf(rules, offering.credits), row, given.get(studentId));
   return {
     computedAt: row?.computedAt ?? null,
     components: markedIn(rules, offering.credits).map((component) => ({

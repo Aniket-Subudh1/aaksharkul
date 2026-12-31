@@ -36,6 +36,22 @@ export function sameClasses(a: Covers, b: Covers): boolean {
   return a.fromYear === b.fromYear && meet(a.programIds, b.programIds) && meet(a.courseIds, b.courseIds);
 }
 
+// The last year whose batches a policy counts for: a later one, for all the programmes and courses it names, takes over.
+// Null: none does.
+export function lastYearOf(policy: Covers, policies: readonly Covers[]): number | null {
+  const within = (mine: readonly string[], all: readonly string[]) =>
+    mine.length === 0 ? all.length === 0 : mine.every((id) => all.includes(id));
+  const later = policies.flatMap(({ fromYear, programIds, courseIds }) =>
+    fromYear !== null &&
+    fromYear > (policy.fromYear ?? 0) &&
+    within(policy.programIds, programIds) &&
+    within(policy.courseIds, courseIds)
+      ? [fromYear]
+      : [],
+  );
+  return later.length > 0 ? Math.min(...later) - 1 : null;
+}
+
 // The rules a class is marked by, its own copy of them. Null: it has no marking policy yet, so it has no marks.
 export const markingOf = (offering: { policy?: { rules?: unknown } | null }): MarkingRules | null =>
   offering.policy ? KeptRules.parse(offering.policy.rules) : null;

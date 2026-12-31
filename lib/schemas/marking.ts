@@ -11,7 +11,7 @@ export const PART_SOURCES = ['assessments', 'entered', 'attendance', 'reviews'] 
 export type PartSource = (typeof PART_SOURCES)[number];
 export const ROUNDINGS = ['up', 'nearest', 'none'] as const;
 export type Rounding = (typeof ROUNDINGS)[number];
-export const MARKING_LIMITS = { parts: 8, bands: 6, best: 20, grades: 12, policies: 50, named: 200 } as const;
+export const MARKING_LIMITS = { parts: 8, bands: 6, best: 10, grades: 12, policies: 50, named: 200 } as const;
 
 // The key of a new part: "Mid-term I" is `midTermI`, whatever the part is called later.
 export function partKey(name: string, taken: ReadonlySet<string>): string {
@@ -147,10 +147,10 @@ function checkRules(rules: MarkingRules, ctx: z.RefinementCtx): void {
         const above = part.bands[n - 1];
         if (band.marks > part.max) fail([...at, 'bands', n, 'marks'], `At most ${part.max}, the marks of this part.`);
         else if (above && band.marks > above.marks) {
-          fail([...at, 'bands', n, 'marks'], `At most ${above.marks}, the marks of the step above.`);
+          fail([...at, 'bands', n, 'marks'], `At most ${above.marks}, which ${above.minPct} % gives.`);
         }
         if (above && band.minPct >= above.minPct) {
-          fail([...at, 'bands', n, 'minPct'], `Use less than ${above.minPct} %, the step above.`);
+          fail([...at, 'bands', n, 'minPct'], `Another step starts at ${above.minPct} % already.`);
         }
       });
     });
@@ -171,12 +171,11 @@ function checkRules(rules: MarkingRules, ctx: z.RefinementCtx): void {
     const above = scale[i - 1];
     if (scale.findIndex((other) => other.grade === one.grade) < i) fail([...at, 'grade'], 'Use each grade once.');
     if (!above) return;
-    if (one.minPct >= above.minPct)
-      fail([...at, 'minPct'], `Use less than ${above.minPct} %, where ${above.grade} starts.`);
+    if (one.minPct >= above.minPct) fail([...at, 'minPct'], `${above.grade} starts at ${above.minPct} % already.`);
     if (one.points > above.points) fail([...at, 'points'], `At most ${above.points}, the points of ${above.grade}.`);
   });
   const last = ['grades', 'scale', scale.length - 1];
-  if (scale.at(-1)?.minPct !== 0) fail([...last, 'minPct'], 'The last grade starts at 0 %, so every mark gets one.');
+  if (scale.at(-1)?.minPct !== 0) fail([...last, 'minPct'], 'The lowest grade starts at 0 %, so every mark gets one.');
   const asks = COMPONENTS.some((kind) => Object.values(rules[kind].pass).some((least) => least !== null));
   if (asks && scale.at(-1)?.points !== 0) {
     fail([...last, 'points'], 'It is the grade of whoever does not pass, so it earns 0 points.');
@@ -227,14 +226,18 @@ type Raw = Record<string, unknown>;
 // A check box posts `no` from the hidden field before it, and `yes` after it when ticked.
 const typed = (raw: Raw, box: string) => String([raw[box]].flat().at(-1) ?? '').trim();
 
-function rowsWith(raw: Raw, count: string, boxes: readonly string[]): number[] {
+// The rows that hold something, as they were typed, or by the percentage in the box `from`, the highest first: one that
+// belongs above the others may have been added under them.
+function rowsWith(raw: Raw, count: string, boxes: readonly string[], from?: string): number[] {
   const posted = rowCount(10 * MOST_ROWS).safeParse(raw[count]).data ?? 0;
   const filled = Array.from({ length: posted }, (_, i) => i).filter((i) => boxes.some((box) => cell(raw, box, i)));
-  return filled.length > 0 ? filled : [0];
+  if (filled.length === 0) return [0];
+  const starts = (i: number) => (from && Number(cell(raw, from, i))) || 0;
+  return filled.toSorted((a, b) => starts(b) - starts(a));
 }
 
 function kindBoxes(raw: Raw, kind: Component) {
-  const steps = rowsWith(raw, `${kind}Steps`, [`${kind}StepPct`, `${kind}StepMarks`]);
+  const steps = rowsWith(raw, `${kind}Steps`, [`${kind}StepPct`, `${kind}StepMarks`], `${kind}StepPct`);
   return {
     parts: rowsWith(raw, `${kind}Rows`, [`${kind}Name`, `${kind}Max`]).map((i) => {
       const source = cell(raw, `${kind}Source`, i);
@@ -285,7 +288,7 @@ function readRules(
     ...kinds,
     rounding: 'rounding',
     grades: {
-      scale: rowsWith(raw, 'grades', ['grade', 'gradeFrom', 'gradePoints']).map((i) => ({
+      scale: rowsWith(raw, 'grades', ['grade', 'gradeFrom', 'gradePoints'], 'gradeFrom').map((i) => ({
         grade: `grade_${i}`,
         minPct: `gradeFrom_${i}`,
         points: `gradePoints_${i}`,

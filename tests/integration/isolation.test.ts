@@ -836,13 +836,14 @@ const TABLE: Record<string, Entry> = {
     b: (c) => marks.getMarksSheet(id(c.B.offering), {}, 1),
   },
   'marking-policies.getMarkingPolicies': { a: () => markingPolicies.getMarkingPolicies() },
-  'marking-policies.getMarkingPolicy': {
-    a: (c) => markingPolicies.getMarkingPolicy(id(c.A.policy)),
-    b: (c) => markingPolicies.getMarkingPolicy(id(c.B.policy)),
-  },
+  'marking-policies.getPolicyChoices': { a: () => markingPolicies.getPolicyChoices() },
   'marking-policies.getPolicyClasses': {
     a: (c) => markingPolicies.getPolicyClasses(id(c.A.policy)),
     b: (c) => markingPolicies.getPolicyClasses(id(c.B.policy)),
+  },
+  'marks.getStudentMarks': {
+    a: (c) => marks.getStudentMarks(id(c.A.offering), id(c.A.student)),
+    b: (c) => marks.getStudentMarks(id(c.B.offering), id(c.B.student)),
   },
   'marks.getMyMarks': {
     a: (c) => marks.getMyMarks(id(c.A.offering)),

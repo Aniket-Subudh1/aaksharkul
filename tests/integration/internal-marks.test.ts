@@ -5,7 +5,7 @@ import type { Types } from 'mongoose';
 import { updateAssessmentSettings } from '@/app/(app)/courses/[offeringId]/assessments/actions';
 import { requestRecompute, saveEnteredMarks } from '@/app/(app)/courses/[offeringId]/marks/actions';
 import { recomputeInternalMarks } from '@/lib/data/internal-marks';
-import { getCeReport, getMarksSheet, getMyMarks } from '@/lib/data/marks';
+import { getCeReport, getMarksSheet, getMyMarks, getStudentMarks } from '@/lib/data/marks';
 import { releaseResults } from '@/lib/data/results';
 import { db } from '@/lib/db';
 import { roundHalfUp } from '@/lib/domain/round';
@@ -315,11 +315,13 @@ describe('who reads the marks (AC-M06-05)', () => {
       ['theory', 40, 4],
       ['practice', 50, 6],
     ]);
+    // A policy is the university's: a teacher sees its name, and does not open it.
+    expect(sheet).toMatchObject({ locked: null, policy: { id: null, name: 'Rules of the class', opens: false } });
     const open = await getMarksSheet(id, { show: 'incomplete' }, 1);
     expect(open?.rows.map((r) => r.id)).toEqual([String(w.second._id)]);
 
     await signInAs(w.hod);
-    expect((await getMarksSheet(id, {}, 1))?.canTeach).toBe(true);
+    expect(await getMarksSheet(id, {}, 1)).toMatchObject({ canTeach: true, policy: { opens: true } });
     const report = await getCeReport({ termId: String(w.offering.termId) }, 1);
     expect(report.rows.map((r) => r.id)).toEqual([id]);
     expect(report.rows[0]).toMatchObject({ students: 2, completePct: 50, dropping: 1, averagePct: 76.7 });
@@ -339,6 +341,54 @@ describe('who reads the marks (AC-M06-05)', () => {
       { title: 'Assignment 3', counted: null, maxMarks: 10 },
     ]);
     expect(JSON.stringify(mine)).not.toContain(String(w.second._id));
+  });
+
+  it('shows whoever teaches or oversees the class one student’s marks, as that student sees them', async () => {
+    const w = await world();
+    const [id, studentId] = [String(w.offering._id), String(w.student._id)];
+    await recomputeInternalMarks(id, new Date());
+    await signInAs(w.student);
+    const mine = await getMyMarks(id);
+    expect(mine?.internalPct).toBe(76.7);
+    await expect(getStudentMarks(id, studentId)).rejects.toMatchObject({ digest: NOT_FOUND });
+    for (const reader of [w.faculty, w.hod]) {
+      await signInAs(reader);
+      expect(await getStudentMarks(id, studentId)).toEqual({
+        ...mine,
+        name: w.student.name,
+        rollNo: expect.any(String),
+      });
+    }
+    await signInAs(w.otherHod);
+    await expect(getStudentMarks(id, studentId)).rejects.toMatchObject({ digest: NOT_FOUND });
+    // Nobody who is not in the class, or no longer, and no address that names nobody.
+    await signInAs(w.faculty);
+    expect(await getStudentMarks(id, String((await makeUser())._id))).toBeNull();
+    expect(await getStudentMarks(id, 'nobody')).toBeNull();
+    await Enrollment.updateOne(
+      { offeringId: w.offering._id, studentId: w.student._id },
+      { $set: { status: 'dropped' } },
+    );
+    expect(await getStudentMarks(id, studentId)).toBeNull();
+  });
+
+  it('says who locked the marks and when, and opens the policy to whoever may see them all', async () => {
+    const w = await world();
+    const id = String(w.offering._id);
+    const [admin, at] = [await makeUser({ presets: ['admin'], name: 'Latha S' }), new Date('2026-12-03T06:00:00Z')];
+    const policyId = newId();
+    await Offering.updateOne(
+      { _id: w.offering._id },
+      { $set: { lockedAt: at, lockedBy: admin._id, 'policy.policyId': policyId } },
+    );
+    await signInAs(w.faculty);
+    expect(await getMarksSheet(id, {}, 1)).toMatchObject({ locked: { at, by: 'Latha S' }, policy: { opens: false } });
+    await signInAs(admin);
+    expect((await getMarksSheet(id, {}, 1))?.policy).toEqual({
+      id: String(policyId),
+      name: 'Rules of the class',
+      opens: true,
+    });
   });
 
   it('never counts a standalone test', async () => {

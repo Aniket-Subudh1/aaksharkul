@@ -57,8 +57,8 @@ describe('MarkingRules', () => {
     expect(steps()).toEqual([['theory.parts.1.bands', 'Say what attendance gives which marks.']]);
     expect(steps([90, 6])).toEqual([['theory.parts.1.bands.0.marks', 'At most 5, the marks of this part.']]);
     expect(steps([80, 3], [90, 4])).toEqual([
-      ['theory.parts.1.bands.1.marks', 'At most 3, the marks of the step above.'],
-      ['theory.parts.1.bands.1.minPct', 'Use less than 80 %, the step above.'],
+      ['theory.parts.1.bands.1.marks', 'At most 3, which 80 % gives.'],
+      ['theory.parts.1.bands.1.minPct', 'Another step starts at 80 % already.'],
     ]);
   });
 
@@ -90,13 +90,13 @@ describe('MarkingRules', () => {
 
   it('keeps the grades falling, down to one from 0 %', () => {
     expect(changed((rules) => (rules.grades.scale[1].minPct = 95))).toEqual([
-      ['grades.scale.1.minPct', 'Use less than 90 %, where O starts.'],
+      ['grades.scale.1.minPct', 'O starts at 90 % already.'],
     ]);
     expect(changed((rules) => (rules.grades.scale[1].grade = 'O'))).toEqual([
       ['grades.scale.1.grade', 'Use each grade once.'],
     ]);
     expect(changed((rules) => rules.grades.scale.pop())).toEqual([
-      ['grades.scale.6.minPct', 'The last grade starts at 0 %, so every mark gets one.'],
+      ['grades.scale.6.minPct', 'The lowest grade starts at 0 %, so every mark gets one.'],
       ['grades.scale.6.points', 'It is the grade of whoever does not pass, so it earns 0 points.'],
     ]);
   });
@@ -267,6 +267,45 @@ describe('SaveMarkingPolicy', () => {
     expect(wrong({ practicePaper: '100', practiceLeastExam: '35' })).toEqual([
       ['practicePaper', 'There is no exam, so it has no paper.'],
       ['practiceLeastExam', 'There is no exam, so nothing can be asked for in it.'],
+    ]);
+  });
+
+  it('puts grades and steps in the order of their percentage, wherever each was typed', () => {
+    const turned = {
+      theoryStepPct_0: '75',
+      theoryStepMarks_0: '2.25',
+      theoryStepPct_1: '90',
+      theoryStepMarks_1: '5',
+      grades: '5',
+      grade_0: 'F',
+      gradeFrom_0: '0',
+      gradePoints_0: '0',
+      grade_2: '',
+      gradeFrom_2: '',
+      gradePoints_2: '',
+      grade_3: 'A',
+      gradeFrom_3: '70',
+      gradePoints_3: '8',
+      grade_4: 'O',
+      gradeFrom_4: '90',
+      gradePoints_4: '10',
+    };
+    const { rules } = SaveMarkingPolicy.parse({ ...filled, ...turned });
+    expect(rules.grades.scale).toEqual([
+      { grade: 'O', minPct: 90, points: 10 },
+      { grade: 'A', minPct: 70, points: 8 },
+      { grade: 'P', minPct: 40, points: 4 },
+      { grade: 'F', minPct: 0, points: 0 },
+    ]);
+    expect(rules.theory.parts[1].bands).toEqual([
+      { minPct: 90, marks: 5 },
+      { minPct: 75, marks: 2.25 },
+    ]);
+    // What is wrong is still said at the row it was typed in.
+    expect(wrong({ ...turned, theoryStepMarks_1: '2', gradePoints_4: '7', gradeFrom_1: '70' })).toEqual([
+      ['theoryStepMarks_0', 'At most 2, which 90 % gives.'],
+      ['gradeFrom_3', 'P starts at 70 % already.'],
+      ['gradePoints_3', 'At most 4, the points of P.'],
     ]);
   });
 

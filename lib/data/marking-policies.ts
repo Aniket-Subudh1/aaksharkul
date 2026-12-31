@@ -1,26 +1,40 @@
 import 'server-only';
-import { notFound } from 'next/navigation';
 import { isValidObjectId } from 'mongoose';
 import { can } from '@/lib/auth/access';
 import { requireMarks, viewerHas } from '@/lib/auth/modules';
 import { classesUnder } from '@/lib/data/classes';
 import { runView, type ClassRun } from '@/lib/data/offerings';
 import { db } from '@/lib/db';
+import { lastYearOf } from '@/lib/domain/marking';
+import { istDayKey } from '@/lib/domain/time';
 import { Course } from '@/lib/models/course';
+import { Intake } from '@/lib/models/intake';
 import { MarkingPolicy, type MarkingPolicyDoc } from '@/lib/models/marking-policy';
 import { Program } from '@/lib/models/program';
 import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
 import { User } from '@/lib/models/user';
-import { KeptRules, MARKING_LIMITS, type MarkingRules } from '@/lib/schemas/marking';
+import { COMPONENTS } from '@/lib/schemas/exams';
+import { KeptRules, MARKING_LIMITS, PART_SOURCES, type MarkingRules, type PartSource } from '@/lib/schemas/marking';
+import type { ModuleKey } from '@/lib/schemas/modules';
 
 // M24 (UNI-09): how the university marks. The policies are the whole university's: whoever sees marks in a part of it
 // sees them all, and changes none.
 
+// Where a part's marks come from is there only with its module.
+export const SOURCES: Record<PartSource, { module: ModuleKey; missing: string }> = {
+  assessments: { module: 'assessments', missing: 'This workspace has no tests or assignments.' },
+  entered: { module: 'evaluation', missing: 'This workspace keeps no marks.' },
+  attendance: { module: 'live', missing: 'Attendance comes from live classes, which this workspace does not have.' },
+  reviews: { module: 'projects', missing: 'This workspace keeps no projects, so there are no reviews.' },
+};
+
 export type PolicyView = {
   id: string;
   name: string;
+  // The batches it is for, by the year they began in: from this one (null: from the first) to that one (null: no last).
   fromYear: number | null;
+  toYear: number | null;
   // Whom it names; none: every programme, every course.
   programmes: { id: string; label: string }[];
   courses: { id: string; label: string }[];
@@ -29,7 +43,11 @@ export type PolicyView = {
   updated: { at: Date; by: string };
 };
 
-async function viewsOf(policies: readonly (MarkingPolicyDoc & { _id: unknown })[]): Promise<PolicyView[]> {
+// The one that begins last first, those for every batch at the end.
+export async function getMarkingPolicies(): Promise<PolicyView[]> {
+  await requireMarks();
+  await db();
+  const policies = await MarkingPolicy.find({}).sort({ fromYear: -1, name: 1 }).limit(MARKING_LIMITS.policies).lean();
   const [programs, courses, people] = await Promise.all([
     Program.find({ _id: { $in: policies.flatMap((one) => one.programIds) } }, { code: 1 }).lean(),
     Course.find({ _id: { $in: policies.flatMap((one) => one.courseIds) } }, { code: 1, title: 1 }).lean(),
@@ -41,10 +59,16 @@ async function viewsOf(policies: readonly (MarkingPolicyDoc & { _id: unknown })[
     options
       .filter((option) => ids.some((id) => id.equals(option.id)))
       .toSorted((a, b) => a.label.localeCompare(b.label));
-  return policies.map((one) => ({
+  const covers = policies.map((one) => ({
+    fromYear: one.fromYear ?? null,
+    programIds: one.programIds.map(String),
+    courseIds: one.courseIds.map(String),
+  }));
+  return policies.map((one, i) => ({
     id: String(one._id),
     name: one.name,
-    fromYear: one.fromYear ?? null,
+    fromYear: covers[i].fromYear,
+    toYear: lastYearOf(covers[i], covers),
     programmes: among(programmes, one.programIds),
     courses: among(named, one.courseIds),
     rules: KeptRules.parse(one.rules),
@@ -56,21 +80,35 @@ async function viewsOf(policies: readonly (MarkingPolicyDoc & { _id: unknown })[
   }));
 }
 
-// The one that begins last first, those for every batch at the end.
-export async function getMarkingPolicies(): Promise<PolicyView[]> {
-  await requireMarks();
-  await db();
-  const found = await MarkingPolicy.find({}).sort({ fromYear: -1, name: 1 }).limit(MARKING_LIMITS.policies).lean();
-  return viewsOf(found);
-}
+type Choice = { value: string; label: string; detail?: string };
+export type PolicyChoices = { years: Choice[]; programmes: Choice[]; courses: Choice[]; sources: PartSource[] };
+const MOST_COURSES = 5000;
 
-export async function getMarkingPolicy(policyId: string): Promise<PolicyView> {
-  await requireMarks();
+// What the editor offers: the years its batches began in and the next one, the programmes, the courses with credits, and
+// where marks can come from with the modules there are. Null for someone who may not change how the university marks.
+export async function getPolicyChoices(): Promise<PolicyChoices | null> {
+  const { viewer } = await requireMarks();
+  if (!can(viewer, 'evaluation.manage', {})) return null;
   await db();
-  const found = isValidObjectId(policyId) ? await MarkingPolicy.findById(policyId).lean() : null;
-  if (!found) notFound();
-  const [view] = await viewsOf([found]);
-  return view;
+  const [programs, courses, first, named] = await Promise.all([
+    Program.find({}, { code: 1, name: 1 }).sort({ code: 1 }).lean(),
+    Course.find({ $or: COMPONENTS.map((kind) => ({ [`credits.${kind}`]: { $gt: 0 } })) }, { code: 1, title: 1 })
+      .sort({ code: 1 })
+      .limit(MOST_COURSES)
+      .lean(),
+    Intake.findOne({}, { startYear: 1 }).sort({ startYear: 1 }).lean(),
+    MarkingPolicy.distinct('fromYear', { fromYear: { $ne: null } }),
+  ]);
+  const next = Number(istDayKey(new Date()).slice(0, 4)) + 1;
+  const known = [...named.map(Number), first?.startYear ?? next - 5, next - 1, next];
+  const last = Math.max(...known);
+  const years = Array.from({ length: last - Math.min(...known) + 1 }, (_, i) => String(last - i));
+  return {
+    years: years.map((year) => ({ value: year, label: `${year} or later` })),
+    programmes: programs.map(({ _id, code, name }) => ({ value: String(_id), label: code, detail: name })),
+    courses: courses.map(({ _id, code, title }) => ({ value: String(_id), label: title, detail: code ?? undefined })),
+    sources: PART_SOURCES.filter((source) => viewerHas(viewer, SOURCES[source].module)),
+  };
 }
 
 const YEAR_MS = 365 * 86_400_000;

@@ -3,9 +3,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { createOfferings, makeTermClasses } from '@/app/(app)/classes/actions';
 import { deleteMarkingPolicy, giveMarkingPolicy, saveMarkingPolicy } from '@/app/(app)/settings/marking-policy/actions';
 import { recomputeInternalMarks } from '@/lib/data/internal-marks';
-import { getMarkingPolicies, getMarkingPolicy, getPolicyClasses } from '@/lib/data/marking-policies';
+import { getMarkingPolicies, getPolicyChoices, getPolicyClasses } from '@/lib/data/marking-policies';
 import { db } from '@/lib/db';
-import { istDateToDate } from '@/lib/domain/time';
+import { istDateToDate, istDayKey } from '@/lib/domain/time';
 import { AuditLog } from '@/lib/models/audit-log';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Department } from '@/lib/models/department';
@@ -138,10 +138,10 @@ describe('marking policies', () => {
     // Another name is no other way of marking; another least mark is.
     const open = { policyId: first.id, version: '1', fromYear: '2026', 'programIds[]': [id(program)] };
     expect(await save({ ...open, name: 'Rules for B.Tech' })).toMatchObject({ ok: true });
-    expect((await getMarkingPolicy(first.id)).version).toBe(1);
+    expect((await saved('Rules for B.Tech')).version).toBe(1);
     const stricter = withRules((rules) => (rules.theory.pass.internal = 40));
     expect(await save({ ...open, name: 'Rules for B.Tech' }, stricter)).toMatchObject({ ok: true });
-    expect(await getMarkingPolicy(first.id)).toMatchObject({ version: 2, rules: stricter });
+    expect(await saved('Rules for B.Tech')).toMatchObject({ id: first.id, version: 2, rules: stricter });
     expect(await save({ ...open, name: 'Rules for B.Tech', version: '2' }, stricter)).toEqual({
       ok: true,
       data: { message: 'Nothing has changed.' },
@@ -196,7 +196,11 @@ describe('marking policies', () => {
     // For other batches, or for a programme it names, there may be another.
     expect(await save({ name: 'Rules of 2022', fromYear: '2022' })).toMatchObject({ ok: true });
     expect(await save({ name: 'MBA', fromYear: '2026', 'programIds[]': [id(program)] })).toMatchObject({ ok: true });
-    expect((await getMarkingPolicies()).map((one) => one.name)).toEqual(['MBA', 'Rules of 2026', 'Rules of 2022']);
+    expect((await getMarkingPolicies()).map((one) => [one.name, one.fromYear, one.toYear])).toEqual([
+      ['MBA', 2026, null],
+      ['Rules of 2026', 2026, null],
+      ['Rules of 2022', 2022, 2025],
+    ]);
   });
 
   it('take marks only from what the workspace has', async () => {
@@ -210,6 +214,7 @@ describe('marking policies', () => {
       ];
     });
     await modulesAre(modules.filter((key) => key !== 'projects' && key !== 'live'));
+    expect((await getPolicyChoices())?.sources).toEqual(['assessments', 'entered']);
     expect(await save({}, reviewed)).toMatchObject(
       wrong({ projectSource_0: 'This workspace keeps no projects, so there are no reviews.' }),
     );
@@ -221,6 +226,27 @@ describe('marking policies', () => {
     expect((await saved()).rules).toEqual(attended);
   });
 
+  it('offer the years there are batches of, the programmes and the courses with credits', async () => {
+    const [program, course] = await Promise.all([
+      makeProgram({ code: 'CHOICE' }),
+      makeCourse({ title: 'Optics laboratory', credits: { theory: 0, practice: 1, project: 0 } }),
+    ]);
+    const skill = await makeCourse({ title: 'Pottery', credits: { theory: 0, practice: 0, project: 0 } });
+    await Intake.create({ programId: program._id, name: 'CHOICE 2009', startYear: 2009, sections: ['A'] });
+    const choices = await getPolicyChoices();
+    const next = Number(istDayKey(new Date()).slice(0, 4)) + 1;
+    expect(choices?.years.at(0)).toEqual({ value: String(next), label: `${next} or later` });
+    expect(choices?.years).toHaveLength(next - 2009 + 1);
+    expect(choices?.years.at(-1)?.value).toBe('2009');
+    expect(choices?.programmes).toContainEqual({ value: id(program), label: 'CHOICE', detail: program.name });
+    expect(choices?.courses).toContainEqual({ value: id(course), label: course.title, detail: course.code });
+    expect(choices?.courses.map((one) => one.value)).not.toContain(id(skill));
+    expect(choices?.sources).toEqual(['assessments', 'entered', 'attendance', 'reviews']);
+    // A policy from another year keeps it to choose.
+    await save({ fromYear: '2005' });
+    expect((await getPolicyChoices())?.years.at(-1)?.value).toBe('2005');
+  });
+
   it('are seen by whoever sees marks, changed by whoever keeps them for the whole university', async () => {
     await save();
     const { id: policyId } = await saved();
@@ -228,6 +254,7 @@ describe('marking policies', () => {
     const head = await makeUser({ presets: ['hod'], departmentId: department._id });
     await signInAs(head);
     expect(await getMarkingPolicies()).toHaveLength(1);
+    expect(await getPolicyChoices()).toBeNull();
     expect(await save({ name: 'Mine' })).toMatchObject({ ok: false, code: 'FORBIDDEN' });
     expect(await deleteMarkingPolicy(form({ policyId }))).toMatchObject({ ok: false, code: 'FORBIDDEN' });
     await signInAs(await makeUser({ presets: ['teacher'] }));

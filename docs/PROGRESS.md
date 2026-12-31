@@ -6060,3 +6060,27 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 - The whole integration suite, in six parts → 1,479 pass; `marking-policies` has six new tests: classes on an older version, with none and of another policy; a test, a typed mark, a review's and an exam's that have no place; one locked before and one meanwhile; a run stopped halfway and run again; a policy deleted before its run began; who may start one, and one run a term.
 - Thirty things that guard this were taken out or turned round one by one, in a copy: a test fails every time.
 - `npx tsc --noEmit` and lint of what changed: clean.
+
+### 2026-12-31 · M24/T9, first step: what the policy editor and the Marks tab read · Claude Code
+
+**Created** — nothing.
+
+**Changed**
+
+- `lib/schemas/marking.ts`: grades and attendance steps are put in the order of their percentage, wherever each was typed, so that a row added at the end may belong further up. What is wrong is still said at the row it was typed in, in words that hold in any order ("O starts at 90 % already."). The best of a student's tests: at most 10, was 20.
+- `lib/domain/marking.ts` (`lastYearOf`): the last year whose batches a policy counts for. A later one takes over once it is for all the programmes and courses the first names; one that is for some of them does not.
+- `lib/data/marking-policies.ts`: that year on each policy; `getPolicyChoices`, what the editor offers; where marks can come from and what is said without its module, now in one place for the editor and the save. `getMarkingPolicy` is gone: the page reads them all.
+- `lib/data/marks.ts`: `getStudentMarks`, one student's marks as that student sees them, for whoever teaches or oversees the class. `getMarksSheet` also says who locked the marks and when, and which policy the class is marked by.
+- Documents: the milestone (§5.7, §8.3).
+
+**Not done** — The screens: their mock-ups are with the owner.
+
+**Assumptions** — None.
+
+**Open questions** — None new; M24 Q24 and Q25 go to him with the mock-ups.
+
+**Verification**
+
+- `npx vitest run --project unit` → 2,155 pass. `marking-policies` → 13 pass, `internal-marks` → 12, `isolation` → 5. The rest of the integration suite was not run again: nothing else reads what changed.
+- Twenty things that guard this were taken out one by one, in a copy: a test fails every time. Two were not noticed at first (a Head of department opening the policy, a later policy for a part of the programmes); each has its case now.
+- `npx tsc --noEmit`, lint and format of what changed: clean.

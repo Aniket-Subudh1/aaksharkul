@@ -8,6 +8,7 @@ import { writeAudit } from '@/lib/audit';
 import { requireWhole } from '@/lib/auth/access';
 import { viewerHas } from '@/lib/auth/modules';
 import { classesUnder } from '@/lib/data/classes';
+import { SOURCES } from '@/lib/data/marking-policies';
 import { startClassRun } from '@/lib/data/offerings';
 import { db, isDuplicateKey } from '@/lib/db';
 import { partsOf, sameClasses } from '@/lib/domain/marking';
@@ -15,14 +16,7 @@ import { AppError } from '@/lib/errors';
 import { Course } from '@/lib/models/course';
 import { MarkingPolicy } from '@/lib/models/marking-policy';
 import { Program } from '@/lib/models/program';
-import {
-  GiveMarkingPolicy,
-  MARKING_LIMITS,
-  MarkingPolicyRef,
-  SaveMarkingPolicy,
-  type PartSource,
-} from '@/lib/schemas/marking';
-import type { ModuleKey } from '@/lib/schemas/modules';
+import { GiveMarkingPolicy, MARKING_LIMITS, MarkingPolicyRef, SaveMarkingPolicy } from '@/lib/schemas/marking';
 
 // M24 (UNI-09): the university's marking policies. A change reaches no class that exists until someone gives it to them:
 // each keeps the copy it has.
@@ -30,14 +24,6 @@ import type { ModuleKey } from '@/lib/schemas/modules';
 const invalid = (box: string, message: string) => new AppError('VALIDATION', message, { [box]: [message] });
 const CHANGED = 'Someone else changed this policy just now. Reload the page to see it.';
 const GONE = 'This policy is no longer there.';
-
-// Where a part's marks come from is there only with its module.
-const SOURCES: Record<PartSource, { module: ModuleKey; missing: string }> = {
-  assessments: { module: 'assessments', missing: 'This workspace has no tests or assignments.' },
-  entered: { module: 'evaluation', missing: 'This workspace keeps no marks.' },
-  attendance: { module: 'live', missing: 'Attendance comes from live classes, which this workspace does not have.' },
-  reviews: { module: 'projects', missing: 'This workspace keeps no projects, so there are no reviews.' },
-};
 
 export const saveMarkingPolicy = action(
   { input: SaveMarkingPolicy, can: 'evaluation.manage', module: 'evaluation' },
