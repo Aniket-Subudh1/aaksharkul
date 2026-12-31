@@ -184,7 +184,7 @@ export default async function WorkspacesPage({ searchParams }: PageProps<'/platf
 function Aside({ w, at }: { w: WorkspaceDetail; at: ((step: Step) => string) | null }) {
   const suspended = w.status === 'suspended';
   return (
-    <aside className="bg-welcome relative isolate flex shrink-0 flex-col justify-end overflow-hidden p-6 max-md:min-h-[27.5rem] md:w-[22rem]">
+    <aside className="bg-welcome relative isolate flex shrink-0 flex-col justify-end overflow-hidden p-6 max-md:min-h-[32rem] md:w-[22rem]">
       <SchoolArt
         scene={w.kind}
         name={w.name}
@@ -204,6 +204,11 @@ function Aside({ w, at }: { w: WorkspaceDetail; at: ((step: Step) => string) | n
           {KIND_NAME[w.kind]} · since {formatDate(w.createdAt)}
         </p>
         <p className="text-welcome-ink text-sm">{videoLine(w.videoBytes)}</p>
+        <p className="text-welcome-ink text-sm">
+          {w.hand
+            ? `${count.format(w.hand.used)} of ${count.format(w.hand.limit)} free students added by hand`
+            : 'No limit on students added by hand'}
+        </p>
         {w.suspendedReason && <p className="text-welcome-ink text-sm">Why: {w.suspendedReason}</p>}
         {at && (
           <div className="mt-4 grid gap-2 [&_a]:h-10.5 pointer-coarse:[&_a]:h-11">
@@ -218,7 +223,12 @@ function Aside({ w, at }: { w: WorkspaceDetail; at: ((step: Step) => string) | n
                   Change kind
                 </Link>
               </Button>
-              <Button asChild variant="outline" className={cn('bg-card', !suspended && 'text-destructive')}>
+              <Button asChild variant="outline" className="bg-card">
+                <Link href={at('limit')} replace scroll={false}>
+                  Change limit
+                </Link>
+              </Button>
+              <Button asChild variant="outline" className={cn('bg-card col-span-2', !suspended && 'text-destructive')}>
                 <Link href={at(suspended ? 'restore' : 'suspend')} replace scroll={false}>
                   {suspended ? 'Restore' : 'Suspend'}
                 </Link>
@@ -330,21 +340,6 @@ function Details({ w, at, now }: { w: WorkspaceDetail; at: (step: Step) => strin
             );
           })}
         </ul>
-      </section>
-      <section className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-        <p className="grid text-sm">
-          <b className="font-semibold">Students added by hand</b>
-          <span className="text-muted-foreground text-xs">
-            {w.hand
-              ? `${count.format(w.hand.used)} of ${count.format(w.hand.limit)} that are free. Students who buy never count.`
-              : 'No limit.'}
-          </span>
-        </p>
-        <Button asChild variant="outline" size="sm">
-          <Link href={at('limit')} replace scroll={false}>
-            Change limit
-          </Link>
-        </Button>
       </section>
       {w.transfer ? <TransferWaiting w={w} now={now} /> : <Owner w={w} at={at} />}
     </>
