@@ -42,6 +42,11 @@ are in Cloudflare R2 (`aaksharkul-files`), sent and fetched by presigned address
 The server that ran all of these until 20 Dec 2026 no longer answers. Their addresses, SSH users and keys, and what is
 set on each, are in `infra/servers.local.md`.
 
+Both came with Google's monitoring agent (`google-cloud-ops-agent`). It had no permission to send anything, took about
+120 MB of memory and 4 % of a processor, and filled the journal with its failures, so it was taken off both on 31 Dec
+2026. Google's hourly policy would install it again; `/etc/apt/preferences.d/no-ops-agent` refuses that one package. The
+rule may go once the label `goog-ops-agent-policy` is taken off each server in Google's console (Edit, Labels).
+
 ## Deploying
 
 When the owner says "deploy", any agent does this, from the owner's laptop:
@@ -66,9 +71,10 @@ says "deploy" after such a change, do that too, on the server the file belongs t
 
 ## A new server
 
-1. An Ubuntu 24.04 or later, or Debian 13, server (the main one is Debian 13 since 21 Dec 2026); an SSH key for root or
-   a user with `sudo`; the DNS names above pointing at it. A disk made larger after the server started is grown with
-   `growpart /dev/sda 1 && resize2fs /dev/sda1` (`apt-get install cloud-guest-utils`).
+1. An Ubuntu 24.04 or later, or Debian 13, server (the main one is Debian 13 since 21 Dec 2026), on Google Cloud without
+   its Ops Agent; an SSH key for root or a user with `sudo`; the DNS names above pointing at it. A disk made larger
+   after the server started is grown with `growpart /dev/sda 1 && resize2fs /dev/sda1` (`apt-get install
+   cloud-guest-utils`).
 2. As root: `mkdir -p /etc/aaksharkul`, then write `/etc/aaksharkul/app.env` from the repository's `.env.example`, with
    production values. For the live server instead, `mkdir -p /etc/livekit` and write `/etc/livekit/livekit.yaml` from
    `livekit.example.yaml`, its key pair that of `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` in the main server's

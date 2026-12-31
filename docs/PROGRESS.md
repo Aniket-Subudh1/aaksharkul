@@ -111,7 +111,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M21 Q35 | A student moved to another e-mail (WSP-17) who bought something there | @owner | What they learn and their reviews go with them; the receipt and the right to a refund stay with the account that paid. Built so (M21 T4) | — |
 | M21 Q34 | An order of a court or the government has 3 hours (M21 §10.10, `05-CASES.md` G1) and is "entered by the superadmin", but no screen of §7.4 enters one | @owner | **Enter an order** on `/platform/complaints`, a small modal, shown with the mock-ups first | the 3-hour clock of an order (M21 T20c) |
 | M21 Q29–Q33 | The teacher's own payment account later; our standing under the IT Rules (counsel); no refund by request once a paid test was started (counsel); the gateway's window from a sub-domain; the hand limit for a University | @owner, @dev | Later; build as an intermediary; yes; keep `/pay` on the main site; none until its price is set | the refund policy's text; launch gate A |
-| M26 Q18 | Google's monitoring agent came with both servers and has sent nothing since 20 Dec 2026: their account in Google's console lacks the two permissions it needs. It takes about 120 MB of memory and 4 % of a processor on each, and writes about 1,500 failures an hour into the server's log. Take it off, or give it the permissions? | @owner | Take it off both: the monitor outside is the one that rings, and memory is what the main server is short of while it builds | — |
+| M26 Q18 | Google's monitoring agent came with both servers and has sent nothing since 20 Dec 2026: their account in Google's console lacks the two permissions it needs. It takes about 120 MB of memory and 4 % of a processor on each, and writes about 1,500 failures an hour into the server's log. Take it off, or give it the permissions? | @owner | Settled 31 Dec 2026: "yes remove it from both servers". Done the same evening | — |
 | M26 Q15–Q16 | Consent for children a school gives IDs to; the mail service (SES with tenants) | @owner | The school's, recorded; SES | M26 B11, T18 |
 | UX Q1 | A teacher's Home on a phone was 1.9 screens with one thing waiting and about 2.3 with five (UX-22) | @owner | Settled 27 Dec 2026 ("This too complete"): built that day, see the log. On a phone **Waiting for you** shows one and folds the rest, and **Your week** lists the day's next event with the rest one tap further; a wider screen is as it was | — |
 | M21 Q39 | A buyer in the middle of a paid test at the edge could get their money back by their own request, as we learnt that they began only at the hand-in | @dev | Settled 29 Dec 2026: the test's room is asked first, and the request is refused while it does not answer (M21 §10.6). Live since 29 Dec 2026 (`a8a8538`) | — |
@@ -6342,3 +6342,24 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 - `build-clean.sh`, the build of the commit without any settings → passes.
 - `deployed 61e5cdd` on the live-class server two minutes after the push, on the main server after ten and a half. The sign-in page was asked for from the laptop every three seconds, from before the push until after the switch: 193 times answered with 200, the slowest in 1.5 s, and the last time, half a minute after the switch, not within 15 s. The server had no fault in its logs then and took other connections. Asked again at once, it answered 265 times of 265: 170 from the live-class server, within 0.23 s, and 95 from the laptop, one of them after 4.2 s. So the laptop's own connection is the likely cause; it was not proven.
 - From outside: both sign-in pages and every file they name answer 200, `/api/health` is `"ok":true`, `live.` answers `OK`, the test service refuses a stranger; `/reports/attainment`, `/structure/programmes` and `/settings/outcomes` ask one to sign in, and an exported file is not there for one. Web processes, both workers and LiveKit are active, with no restart, no warning and no error since they started.
+
+### 2026-12-31 · M26 Q18, Google's monitoring agent taken off both servers · Claude Code
+
+**Created** — On both servers, `/etc/apt/preferences.d/no-ops-agent`: apt refuses that one package. Google's hourly policy would install it again otherwise, for as long as the server has the label `goog-ops-agent-policy`, which is taken off in Google's console.
+
+**Changed**
+
+- Both servers: the package `google-cloud-ops-agent` purged, and what it left behind deleted: its own log and its buffers, nothing else. Nothing of ours used it.
+- `infra/README.md` (the servers; a new server is made without it), this file (§3).
+
+**Not done** — The label in Google's console is the owner's to take off. Until then the policy tries once an hour and is refused.
+
+**Assumptions** — none.
+
+**Open questions** — none.
+
+**Verification**
+
+- No package, process, service or folder of it is left on either server. `apt-get -s install google-cloud-ops-agent` → "has no installation candidate".
+- The disk of the main server: 8.3 GB free before, 9.2 GB after; of the live-class server 21.0 and 21.9 GB.
+- Web processes, both workers, Caddy and LiveKit active, none of them restarted; `/api/health` is `"ok":true`, the sign-in page answers 200, `live.` answers `OK`.
