@@ -29,6 +29,8 @@ export const GLOBAL_UNIQUE: Readonly<Record<string, readonly string[]>> = {
   LiveSession: ['roomName'],
   Offering: ['joinToken'],
   Order: ['ref', 'gateway.orderId'],
+  // M25: a connected domain is one workspace's alone.
+  SiteDomain: ['host'],
   Submission: ['certificateCode'],
   TestLink: ['token'],
 };

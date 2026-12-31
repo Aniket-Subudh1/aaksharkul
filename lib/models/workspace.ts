@@ -87,6 +87,13 @@ const workspaceSchema = new Schema(
     },
     // M21 (STO-17): while suspended, its students still sign in and learn what they have.
     studentsKeep: { type: Boolean, required: true, default: false },
+    // M25 (SIT-01): when its Owner asked for the own-domain add-on, and the last day it is paid for. The superadmin
+    // sets the day; the `site` module itself is turned on and off as every module is.
+    siteRequestedAt: { type: Date },
+    sitePaidUntil: { type: Date },
+    // M25 (SIT-03): its own domain while that is connected, written by the domain's check alone (`sitedomains` has the
+    // rest). Every link to the workspace is built from it, and its free address leads to it.
+    domain: { type: String, default: null },
   },
   { timestamps: true },
 );

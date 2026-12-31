@@ -6527,3 +6527,32 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 - `npm test` → 2,243 pass. `npm run test:integration -- store-public` → 20 pass. Types clean, lint without an error.
 - Browser, on a build of this: `store`'s first journey and the shared link's, 2 pass; the UX walks of the two visitors, 2 pass.
 - Not run again: the whole integration suite and the other browser suites, which this does not touch.
+
+### 2027-01-01 · M25/T6, a workspace's own domain as data and rules · Claude Code
+
+**Created**
+
+- `lib/models/site-domain.ts` (`sitedomains`): a workspace's own domain, its token, where it stands and why.
+- `lib/schemas/sites.ts`: the states of a domain, its limits, what its forms take.
+- `lib/integrations/dns.ts` with its test: what the public DNS says of a name (`lookupDomain`), and whether our own site answers at it (`domainAnswers`).
+
+**Changed**
+
+- `lib/domain/sites.ts` with its test: `checkOwnDomain`, `connectName`, `recordFound`, `recordProblem`, `nextDomainState`, `nextLookMs`, `addonReminder`. `lib/domain/money.ts` with its test: `addonTotal`.
+- `lib/models/workspace.ts`: `siteRequestedAt`, `sitePaidUntil`, `domain`. `lib/models/tenant.ts`: a connected host is unique on the whole platform. `lib/schemas/workspace.ts`: no address may be `connect`. `scripts/sync-indexes.ts`.
+
+**Not done** — Nothing reads or writes these yet: T7 and T8.
+
+**Assumptions**
+
+- **A domain's record is its workspace's own, not the platform's,** as a test's link and a course's join link are: found across workspaces by its host alone (02 §7.4), unique where connected. The December file had it platform-wide; the test that keeps every record either a workspace's or the platform's refused a platform-wide record that names a workspace.
+- **One record, pointing to `<token>.connect.<site domain>`.** A name two levels under the domain resolves through the wildcard record that is there already: asked of two public resolvers on 1 Jan 2027, both answered with the main server's address. Nothing is added to our own DNS.
+- A domain's main name is told by its record of authority. A name under it that is a zone of its own is taken for one too, and cannot carry the record either.
+- The add-on's price does not hold the GST, as the December file had it; a course's price does.
+
+**Open questions** — none.
+
+**Verification**
+
+- `npm test` → 2,294 pass (with T7 to T9), the vectors of the milestone's §10.1 to §10.4 and §10.7 among them.
+- The three questions the look asks of a resolver, tried by hand on well-known names: a name with a CNAME, a domain's main name, a name nobody has.

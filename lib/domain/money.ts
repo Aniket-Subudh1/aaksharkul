@@ -22,6 +22,12 @@ export function splitSale({ amount, feeBps, gstBps = GST_BPS }: { amount: number
   return { taxable, gst: amount - taxable, fee, share: taxable - fee };
 }
 
+// M25 (SIT-01): a price that does not hold the GST, as the own-domain add-on's is given: the tax is added to it.
+export function addonTotal(price: number, gstBps = GST_BPS): { gst: number; total: number } {
+  const gst = divideHalfUp(price * gstBps, 10_000);
+  return { gst, total: price + gst };
+}
+
 export function validPrice(pricing: Pricing, price: number): boolean {
   if (pricing === 'free') return price === 0;
   return Number.isInteger(price) && price >= STORE_LIMITS.priceMin && price <= STORE_LIMITS.priceMax;

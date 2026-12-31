@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { sumPaise, chargeable, couponDiscount, payoutTds, rupees, splitSale, toPaise, validPrice } from './money';
+import {
+  addonTotal,
+  sumPaise,
+  chargeable,
+  couponDiscount,
+  payoutTds,
+  rupees,
+  splitSale,
+  toPaise,
+  validPrice,
+} from './money';
 
 describe('splitSale (STO-08, D13)', () => {
   // amount, feeBps → taxable, gst, fee, share. Worked by hand in M21 §10.1.
@@ -38,6 +48,20 @@ describe('splitSale (STO-08, D13)', () => {
       fee: 500,
       share: 9_500,
     });
+  });
+});
+
+describe('addonTotal (SIT-01)', () => {
+  // A price without GST, its tax at 18 % rounded half up to the paisa, and the two together. Worked by hand.
+  it.each([
+    [299_900, 53_982, 353_882],
+    [199_900, 35_982, 235_882],
+    [50, 9, 59],
+    // 0.18 of a paisa is none; 4.5 paise are 5.
+    [1, 0, 1],
+    [25, 5, 30],
+  ])('%i paise → %i of GST, %i in all', (price, gst, total) => {
+    expect(addonTotal(price)).toEqual({ gst, total });
   });
 });
 

@@ -66,6 +66,7 @@ import { Order } from '@/lib/models/order';
 import { Payout } from '@/lib/models/payout';
 import { PayoutAccount } from '@/lib/models/payout-account';
 import { PlatformSetting } from '@/lib/models/platform-setting';
+import { SiteDomain } from '@/lib/models/site-domain';
 import { Review } from '@/lib/models/review';
 import { moveToM24 } from './migrate-m24';
 
@@ -186,6 +187,7 @@ const models = [
   DocumentCounter,
   Complaint,
   PlatformSetting,
+  SiteDomain,
 ];
 
 await db();

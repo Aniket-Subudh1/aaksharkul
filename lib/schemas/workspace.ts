@@ -41,7 +41,7 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set(
   [
     'about admin api app assets auth blog cdn dashboard docs help home learning login mail platform pricing privacy',
     'people settings signup static status support switch terms www aaksharkul devsomeware',
-    'account accounts beta billing checkout customers demo dev edge files hop id imap live livekit marketplace media mx',
+    'account accounts beta billing checkout connect customers demo dev edge files hop id imap live livekit marketplace media mx',
     'ns1 ns2 origin pay payments pop ftp sandbox secure sign-in site sites smtp sso staging stun test turn video',
     'aiims bank cbse cisce gate gov iit india jee nata neet nit nta razorpay rbi sbi ssc ugc uidai upi upsc',
   ].flatMap((words) => words.split(' ')),
