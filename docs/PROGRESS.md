@@ -35,7 +35,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M22b Uploads that go on | In progress: T0 to T4 built and live | Started 29 Dec 2026 on a plan the owner approved that day (D37), and built by the next: a lesson's video in parts, a record of every video file and the sweep of what no lesson took, a phone's HDR film in ordinary colours, and what the videos take and cost on the superadmin's screens. Live on both servers since 30 Dec 2026 (`aa9c038`). Open: the owner's walk of M22b §10 with a real iPhone and a real Android phone |
 | M23 Institutes | In progress: T0 to T14 built and live | Started 28 Dec 2026; the plan approved that day (D34). The server side is complete (T1 to T9); the mock-ups (T10) were approved on 29 Dec 2026; the batch screens (T11), the test and language screens (T12), Profile's reminder setting and the stop page (T13) and the checks with a batch of 20,000 (T14) are done, and every suite passed on this laptop. Live since 29 Dec 2026 (`b8ef579`), with the edge service. Open: the owner's walk of M23 §17 |
 | M23b Large live classes | Not started | Begun when a school wants to pay for live classes (D34) |
-| M24 University pack | In progress | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). Part 1, T0 to T5, is live since 31 Dec 2026 (`dcd9164`), its screens as the owner approved them; the walk of the milestone's §17 is his. Part 2, T6 to T9, is done, its screens as the owner approved them on 31 Dec 2026 |
+| M24 University pack | In progress | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). Part 1, T0 to T5, is live since 31 Dec 2026 (`dcd9164`), its screens as the owner approved them; the walk of the milestone's §17 is his. Part 2, T6 to T9, is live since the same day (`5bc22f0`), its screens as he approved them too, and its part of that walk is his. Part 3 is next |
 | M25 Own domain and site builder | Not started | |
 | M26 Hardening and launch | In progress: part 1 | Split in two by the owner on 29 Dec 2026 (D35). Part 1, ready to sell (M26 §3.4), comes before M24: P0, P2 and P4 to P8 done and live that day (`ac177ce`). P1 and P3 (copies) wait for the first real customer, on the owner's word; P9 (mail from our domain) and the monitor for his consoles; P10 (the load night) for his word and a larger database plan; P11 is the walk of Gate A |
 
@@ -6142,3 +6142,24 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 - Looked at with a made-up university of 2,408 students, at 1440, 834 and 390 px. At 1366×768 and 360×800 no page is taller than two screens but the exceptions recorded in `docs/04-UX.md`.
 - All of the above in a copy, so that nothing of a new look came here before the owner's yes. Here, after the files were put in and are the same as the copy's: types clean, `npm test` → 2,181 pass, lint without an error.
 - Not run: a real phone, Safari, Firefox.
+
+### 2026-12-31 · M24 part 2, the deploy · Claude Code
+
+**Created** — nothing.
+
+**Changed**
+
+- `5bc22f0` pushed on the owner's word ("yes build the screens as drawn, push it and deploy both"), eight commits since `dcd9164`, which both servers deployed. No setting, package, unit or file of the servers went with it. The edge service and the code runner were not deployed again: of what changed in the files they share they use nothing.
+- This file (§2), `docs/00-START-HERE.md`.
+
+**Not done** — How many classes, marks and grade sheets the move looked at on the live database was not read: the deploy keeps only its warnings and errors, and no script of ours is run against that database. It stops the deploy at the first mark that comes out differently by the old rules and the new ones; this one went through, without a warning.
+
+**Assumptions** — none.
+
+**Open questions** — none new.
+
+**Verification**
+
+- `deployed 5bc22f0` on the main server ten minutes after the push, on the live-class server after two. Web processes, both workers and LiveKit active; no restart, no warning and no error since they started.
+- The sign-in page was asked for every three seconds from the push until the switch was over: 172 times, answered each time, the slowest in 1.5 s.
+- From outside: both sign-in pages and every file they name answer 200, `/api/health` is `"ok":true`, `live.` answers `OK`, the test service refuses a stranger; `/exams` and `/settings/marking-policy` ask one to sign in, and the exam section's file is not there for one.
