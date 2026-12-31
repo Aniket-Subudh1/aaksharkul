@@ -112,6 +112,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M21 Q34 | An order of a court or the government has 3 hours (M21 §10.10, `05-CASES.md` G1) and is "entered by the superadmin", but no screen of §7.4 enters one | @owner | **Enter an order** on `/platform/complaints`, a small modal, shown with the mock-ups first | the 3-hour clock of an order (M21 T20c) |
 | M21 Q29–Q33 | The teacher's own payment account later; our standing under the IT Rules (counsel); no refund by request once a paid test was started (counsel); the gateway's window from a sub-domain; the hand limit for a University | @owner, @dev | Later; build as an intermediary; yes; keep `/pay` on the main site; none until its price is set | the refund policy's text; launch gate A |
 | M25 Q1 | The add-on's price a year (the other questions of the milestone's §19 were settled on 31 Dec 2026 with the plan, D40) | @owner | His to set in the console at any time; until then the screen says "Ask us for the price". December suggested Rs 2,999 + GST, where others charge Rs 20,000 to 25,000 | — |
+| M25 Q2 | With a domain connected, the free address sends a browser on to it from inside the page: the answer's status is 200, as an old address has had it since M20, because a page that arrives in parts cannot change its status once it has begun (the hop's route does answer 308). AC-M25-04 asks for a 308 at the same path. Only `proxy.ts` can give that, by asking at every request to an address whether its workspace has a domain: a read `02-ARCHITECTURE.md` §4 keeps out of it, and one more thing every student's page would wait for. Seen on a build on 1 Jan 2027 | @owner | Keep the pages' lead, and let AC-M25-04 say what it does: nobody loses a link, a shared link still shows its title and picture, and no page view gains a read. A true 308 can be added later without changing what anyone sees | The wording of AC-M25-04 (T11) |
 | M26 Q19 | While the main server builds a release, its pages take about twice as long (0.5 s where 0.26 s), and in each of the last two deploys one request of about 150 from the laptop got no answer within 15 s. Whether the server stalled or the laptop's line did is not proven. Give the build less of the disk and the processor than the site (the deploy unit has `Nice=10` and nothing for the disk), or build off the server? | @dev | Weights for the deploy unit first (`IOWeight`, `CPUWeight`), measured over a deploy with a probe from the other server; building off the server when a second web server comes | — |
 | M26 Q18 | Google's monitoring agent came with both servers and has sent nothing since 20 Dec 2026: their account in Google's console lacks the two permissions it needs. It takes about 120 MB of memory and 4 % of a processor on each, and writes about 1,500 failures an hour into the server's log. Take it off, or give it the permissions? | @owner | Settled 31 Dec 2026: "yes remove it from both servers". Done the same evening | — |
 | M26 Q15–Q16 | Consent for children a school gives IDs to; the mail service (SES with tenants) | @owner | The school's, recorded; SES | M26 B11, T18 |
@@ -6628,3 +6629,27 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 - `npm run test:integration`, whole, in six parts → 1,573 pass; `sites.test` 20 of them. Its first run found one fault of the code: the last paid day was kept as the midnight after it, so both reminders came a day late.
 - Each of the three commits (`M25(models)`, `M25(tenancy)`, `M25(worker)`) is type-checked by itself in a copy of its own.
 - Not run: a browser; nothing on a server.
+
+### 2027-01-01 · M25 part 2, its server side in a browser, and two documents put right · Claude Code
+
+**Created** — nothing.
+
+**Changed**
+
+- `docs/04-UX.md` (UX-35), `docs/03-ENGINEERING.md` (§6.4, the rows of `auth-screen` and `lockup`): "Powered by" goes with the own-domain add-on. T9 built that on 1 Jan and left these three lines saying that it always stands.
+- `docs/milestones/M25-sites.md`, the list at its head: the name a domain points to is `<code>.connect.<SITE_DOMAIN>`, as T6 built it and as its own §5.1 and §10.2 say. The list still said `connect-<code>`.
+
+**Not done**
+
+- The screens (T10) are drawn and with the owner; nothing of them is committed. The server's own part (T5) and one real domain (T11) wait for his word.
+
+**Assumptions** — none.
+
+**Open questions** — M25 Q2 (§3): at a free address whose workspace has a domain, the pages send the browser on from inside the page, with status 200, where AC-M25-04 asks for a 308.
+
+**Verification**
+
+- `npm run build:e2e` on `3b37c53` → built.
+- Browser, on that build, in four parts at once: `door`, `auth`, `signup`, `workspaces` → 15 pass; `store` → 14 pass; `simple-course`, `edge` → 10 pass, and the UX walks of a student, a student where there are only tests, a visitor at an address that sells and a visitor of the marketplace → 4 pass; `tests-only`, `people`, `navigation` → 14 pass.
+- On the build the drawn screens are photographed from (this code's hosts and leads unchanged, the screens of T10 on top), with made-up workspaces, asked by `curl` under each name: a connected domain serves its workspace's sign-in (200) and `/api/health`; `/api/address/known` says 200 for a connected domain and for one whose record was found, 404 for one that waits and for a name nobody has; at the free address of a workspace with a domain `/hop` answers 308 to the same path on the domain, and `/`, `/sign-in` and `/c/…` answer 200 with the page's own lead (M25 Q2).
+- Not run on that build: the other browser suites, which nothing in T6 to T9 reaches; anything on a server.
