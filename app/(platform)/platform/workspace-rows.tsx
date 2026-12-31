@@ -45,7 +45,7 @@ export function WorkspaceRows({
               <td>
                 <Link href={at(w.id)} scroll={false} className="group flex items-center gap-3.5">
                   <WorkspaceTile kind={w.kind} className="size-11 rounded-xl" />
-                  <span className="grid gap-0.5">
+                  <span className="grid gap-0.5 max-sm:[&>*]:max-w-44 max-sm:[&>*]:truncate">
                     <b className="text-[0.9375rem] font-semibold group-hover:underline">{w.name}</b>
                     <span className="text-muted-foreground text-xs">{full ? w.slug : KIND_NAME[w.kind]}</span>
                   </span>

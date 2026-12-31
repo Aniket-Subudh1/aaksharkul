@@ -502,7 +502,7 @@ export function StatTile({
       {/* A trend gives way to its number: narrower beside a long one, and left out where a phone has no room for it. */}
       <div
         className={cn(
-          'flex items-end justify-between gap-3 max-sm:basis-full [&>svg]:min-w-0',
+          'flex min-w-0 items-end justify-between gap-3 max-sm:basis-full [&>svg]:min-w-0',
           value.length > 4 && 'max-sm:[&>svg]:hidden',
         )}
       >
