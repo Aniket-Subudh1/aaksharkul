@@ -36,7 +36,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M23 Institutes | In progress: T0 to T14 built and live | Started 28 Dec 2026; the plan approved that day (D34). The server side is complete (T1 to T9); the mock-ups (T10) were approved on 29 Dec 2026; the batch screens (T11), the test and language screens (T12), Profile's reminder setting and the stop page (T13) and the checks with a batch of 20,000 (T14) are done, and every suite passed on this laptop. Live since 29 Dec 2026 (`b8ef579`), with the edge service. Open: the owner's walk of M23 §17 |
 | M23b Large live classes | Not started | Begun when a school wants to pay for live classes (D34) |
 | M24 University pack | In progress: T0 to T13 built and live | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). Part 1, T0 to T5, is live since 31 Dec 2026 (`dcd9164`), its screens as the owner approved them; the walk of the milestone's §17 is his. Part 2, T6 to T9, is live since the same day (`5bc22f0`), its screens as he approved them too, and its part of that walk is his. Part 3, T10 to T13, is live since that evening (`61e5cdd`), its screens as he approved them (§3, M24 T13), and its part of the walk is his |
-| M25 Own domain and site builder | In progress | Started 31 Dec 2026 on a plan the owner approved that evening (D40), after the milestone of mid-December was read against the code: everything comes straight from our own server, and nothing goes through Cloudflare. Three parts, each live by itself: shared and found, for every workspace (T1 to T4); a workspace's own domain (T5 to T11); the landing page (T12 to T15). Mail from a workspace's own domain waits for the mail service of M26 |
+| M25 Own domain and site builder | In progress | Started 31 Dec 2026 on a plan the owner approved that evening (D40), after the milestone of mid-December was read against the code: everything comes straight from our own server, and nothing goes through Cloudflare. Three parts, each live by itself: shared and found, for every workspace (T1 to T4), live since 31 Dec 2026 (`4ff2958`); a workspace's own domain (T5 to T11); the landing page (T12 to T15). Mail from a workspace's own domain waits for the mail service of M26 |
 | M26 Hardening and launch | In progress: part 1 | Split in two by the owner on 29 Dec 2026 (D35). Part 1, ready to sell (M26 §3.4), comes before M24: P0, P2 and P4 to P8 done and live that day (`ac177ce`). P1 and P3 (copies) wait for the first real customer, on the owner's word; P9 (mail from our domain) and the monitor for his consoles; P10 (the load night) for his word and a larger database plan; P11 is the walk of Gate A |
 
 ## 3. Open questions
@@ -112,6 +112,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M21 Q34 | An order of a court or the government has 3 hours (M21 §10.10, `05-CASES.md` G1) and is "entered by the superadmin", but no screen of §7.4 enters one | @owner | **Enter an order** on `/platform/complaints`, a small modal, shown with the mock-ups first | the 3-hour clock of an order (M21 T20c) |
 | M21 Q29–Q33 | The teacher's own payment account later; our standing under the IT Rules (counsel); no refund by request once a paid test was started (counsel); the gateway's window from a sub-domain; the hand limit for a University | @owner, @dev | Later; build as an intermediary; yes; keep `/pay` on the main site; none until its price is set | the refund policy's text; launch gate A |
 | M25 Q1 | The add-on's price a year (the other questions of the milestone's §19 were settled on 31 Dec 2026 with the plan, D40) | @owner | His to set in the console at any time; until then the screen says "Ask us for the price". December suggested Rs 2,999 + GST, where others charge Rs 20,000 to 25,000 | — |
+| M26 Q19 | While the main server builds a release, its pages take about twice as long (0.5 s where 0.26 s), and in each of the last two deploys one request of about 150 from the laptop got no answer within 15 s. Whether the server stalled or the laptop's line did is not proven. Give the build less of the disk and the processor than the site (the deploy unit has `Nice=10` and nothing for the disk), or build off the server? | @dev | Weights for the deploy unit first (`IOWeight`, `CPUWeight`), measured over a deploy with a probe from the other server; building off the server when a second web server comes | — |
 | M26 Q18 | Google's monitoring agent came with both servers and has sent nothing since 20 Dec 2026: their account in Google's console lacks the two permissions it needs. It takes about 120 MB of memory and 4 % of a processor on each, and writes about 1,500 failures an hour into the server's log. Take it off, or give it the permissions? | @owner | Settled 31 Dec 2026: "yes remove it from both servers". Done the same evening | — |
 | M26 Q15–Q16 | Consent for children a school gives IDs to; the mail service (SES with tenants) | @owner | The school's, recorded; SES | M26 B11, T18 |
 | UX Q1 | A teacher's Home on a phone was 1.9 screens with one thing waiting and about 2.3 with five (UX-22) | @owner | Settled 27 Dec 2026 ("This too complete"): built that day, see the log. On a phone **Waiting for you** shows one and folds the rest, and **Your week** lists the day's next event with the rest one tap further; a wider screen is as it was | — |
@@ -6469,3 +6470,29 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 - 300 asks of a page on sale, one after the other, on the laptop: median 6.7 ms for a browser, 6.4 ms for a link reader.
 - A cover against Meta's 600 KB: T1's entry (189 KB for a picture with grain; 602 KB for noise in every pixel).
 - Not run: the other browser suites, whose pages did not change.
+
+### 2026-12-31 · M25 part 1, the deploy · Claude Code
+
+**Created** — nothing.
+
+**Changed**
+
+- `4ff2958` pushed on the owner's word ("yes push it and deploy both"), six commits since `61e5cdd`, which both servers deployed. No setting, package, unit or file of the servers went with it. The edge service and the code runner were not deployed again: nothing they use changed.
+- This file (§2, §3), `docs/00-START-HERE.md`.
+
+**Not done**
+
+- The push went before the one review of the part had come back: the owner said yes while it ran. What it finds is put right afterwards, and pushed with his next yes.
+- On the live site selling is not open, so `robots.txt` refuses everything and both sitemaps are empty there, as meant. What an open store answers was seen in the browser tests alone.
+- A link shared from a real phone is the owner's to try. It needs a page on sale, which the live site has only once selling is open.
+
+**Assumptions** — none.
+
+**Open questions** — M26 Q19 (§3): a build on the server slows its pages.
+
+**Verification**
+
+- `build-clean.sh` on `4ff2958` → passes.
+- `deployed 4ff2958` on the live-class server two minutes after the push, on the main server after eight and a half. Web processes, both workers and LiveKit active, none restarted since, no warning and no error.
+- The sign-in page, asked for from the laptop every three seconds from before the push until after the switch: 153 of 154 answered with 200, the slowest in 4.7 s, at the switch. One, four minutes into the build, got no answer within 15 s; the asks before and after it took 0.5 s, twice what they take when nothing is built. The server logged nothing at that moment.
+- From outside, after the switch: `/explore` as a link reader gets it has its canonical address and its `og:` tags in the head, where it had a title and a description alone; `/robots.txt` answers `Disallow: /` and `/sitemap.xml` an empty list, on the main site and on an address (before the switch both were "Page not found"); both sign-in pages and every file they name answer 200; `/api/health` is `"ok":true`; `live.` answers `OK`; the test service refuses a stranger.
