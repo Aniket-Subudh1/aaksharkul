@@ -74,7 +74,7 @@ export const saveAddonPrice = platformAction(SetAddonPrice, async ({ price: type
   const parsed = PLATFORM_SETTINGS.addon.safeParse({ price: typed === '' ? null : toPaise(typed) });
   if (!parsed.success || (typed !== '' && parsed.data.price === null)) {
     const message = 'Enter a price from 1 to 10,00,000 rupees, or leave it empty.';
-    throw new AppError('VALIDATION', message, { price: [message] });
+    throw new AppError('VALIDATION', 'Please correct the highlighted fields.', { price: [message] });
   }
   await db();
   const before = PLATFORM_SETTINGS.addon.parse(

@@ -89,14 +89,16 @@ export const addDomain = action(
   async ({ host: typed }, viewer) => {
     const { APP_URL, SITE_DOMAIN } = env();
     const checked = checkOwnDomain(typed, new URL(APP_URL).hostname, SITE_DOMAIN);
-    if (!checked.ok) throw new AppError('VALIDATION', checked.message, { host: [checked.message] });
+    // What is wrong is said once, at the box.
+    const refused = 'Please correct the highlighted fields.';
+    if (!checked.ok) throw new AppError('VALIDATION', refused, { host: [checked.message] });
     const { host } = checked;
     await db();
     const workspaceId = await workspaceInScope();
     const connected = await ownHost(host);
     if (connected && connected.slug !== viewer.workspace?.slug) {
       const taken = 'This domain is connected to another workspace.';
-      throw new AppError('CONFLICT', taken, { host: [taken] });
+      throw new AppError('CONFLICT', refused, { host: [taken] });
     }
     const now = new Date();
     try {

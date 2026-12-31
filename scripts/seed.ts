@@ -44,6 +44,7 @@ import { TestSeries } from '@/lib/models/test-series';
 import { User } from '@/lib/models/user';
 import { Membership } from '@/lib/models/membership';
 import { Role } from '@/lib/models/role';
+import { SiteDomain } from '@/lib/models/site-domain';
 import { Workspace } from '@/lib/models/workspace';
 import { presetsOf } from '@/lib/domain/permissions';
 import { istDateToDate, istDayKey, istWeekStart } from '@/lib/domain/time';
@@ -1402,6 +1403,91 @@ await withWorkspace(String(shop._id), async () => {
   await Membership.updateMany({}, { $set: { lastUsedAt: new Date('2026-07-01T00:00:00+05:30') } });
   console.log('Seeded Asha Physics Classes: 3 courses, 2 of them on sale, 2 sales due for a payout.');
 });
+// M25 (tests/e2e/sites.spec.ts, ux.spec.ts): three small workspaces of one owner, each at a point of the own-domain
+// add-on. Kaveri Coaching Centre has not asked for it: the tests take it from asking to a domain added. Nalanda
+// Tutorials has it, and a domain that waits for its record. Sahyadri Institute's domain is connected, and one student
+// learns there. Each seed puts all three back to this. The domains end in `.example`, which nobody can own.
+if (e2e) {
+  const sitePeople = [
+    ['domains@seed.example.test', 'Prakash Nair'],
+    ['learner@seed.example.test', 'Tara Menon'],
+  ] as const;
+  for (const [email, name] of sitePeople) {
+    await User.updateOne(
+      { email },
+      {
+        $setOnInsert: { name, email },
+        $set: passwordHash ? { passwordHash, status: 'active' } : { status: 'invited' },
+      },
+      { upsert: true },
+    );
+  }
+  const sitePerson = async (email: (typeof sitePeople)[number][0]) =>
+    found(await User.findOne({ email }, { name: 1, email: 1 }).lean(), `account ${email}`);
+  const prakash = await sitePerson('domains@seed.example.test');
+  const places = [
+    ['kaveri-coaching-centre', 'Kaveri Coaching Centre', null],
+    [
+      'nalanda-tutorials',
+      'Nalanda Tutorials',
+      { host: 'learn.nalanda.example', token: '7f3c2a9b1d4e5f60', active: false },
+    ],
+    [
+      'sahyadri-institute',
+      'Sahyadri Institute',
+      { host: 'learn.sahyadri.example', token: '9e27b6d0438a1c5f', active: true },
+    ],
+  ] as const;
+  for (const [slug, name, domain] of places) {
+    if (!(await Workspace.exists({ slug }))) {
+      await createWorkspaceFor(
+        { id: String(prakash._id), name: prakash.name, email: 'domains@seed.example.test' },
+        name,
+        'institute',
+      );
+    }
+    const place = found(await Workspace.findOne({ slug }, { _id: 1 }).lean(), `workspace ${slug}`);
+    await Workspace.updateOne(
+      { _id: place._id },
+      domain
+        ? {
+            $addToSet: { modules: 'site' },
+            $set: { sitePaidUntil: new Date('2027-12-31T00:00:00+05:30'), domain: domain.active ? domain.host : null },
+            $unset: { siteRequestedAt: 1 },
+          }
+        : { $pull: { modules: 'site' }, $set: { domain: null }, $unset: { siteRequestedAt: 1, sitePaidUntil: 1 } },
+    );
+    await withWorkspace(String(place._id), async () => {
+      await SiteDomain.deleteMany({});
+      if (!domain) return;
+      const at = new Date();
+      await SiteDomain.create({
+        host: domain.host,
+        token: domain.token,
+        createdBy: prakash._id,
+        waitingSince: at,
+        checkedAt: at,
+        ...(domain.active
+          ? { status: 'active', seenAt: at, activeAt: at }
+          : {
+              status: 'waiting',
+              reason: `We have not found a record for ${domain.host} yet. A new record can take up to an hour to show.`,
+            }),
+      });
+      if (!domain.active) return;
+      const tara = await sitePerson('learner@seed.example.test');
+      const student = found(await Role.findOne({ preset: 'student' }, { _id: 1 }).lean(), 'role student');
+      await upsert(
+        Membership,
+        { userId: tara._id },
+        { userId: tara._id, name: tara.name, email: tara.email, roleIds: [student._id], addedBy: prakash._id },
+      );
+    });
+  }
+  await PlatformSetting.deleteOne({ _id: 'addon' });
+  console.log('Seeded three workspaces for the own-domain add-on: one without it, one waiting, one connected.');
+}
+
 // Giving the two orders queued their invoices and marked screens as changed: both connections are let go, or this
 // script would never end.
 await Promise.all([computeQueue().close(), mailQueue().close()]);

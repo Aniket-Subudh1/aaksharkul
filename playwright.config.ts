@@ -41,9 +41,14 @@ export default defineConfig({
     baseURL: 'http://localhost:3100',
     trace: 'retain-on-failure',
     extraHTTPHeaders: { 'x-forwarded-for': runIp },
-    // M03: the live class asks for a camera and microphone; Chromium grants fake ones without a prompt.
+    // M03: the live class asks for a camera and microphone; Chromium grants fake ones without a prompt. M25: a name
+    // under `.example`, which nobody can own, opens this computer, as a workspace's own domain opens our server.
     launchOptions: {
-      args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
+      args: [
+        '--use-fake-ui-for-media-stream',
+        '--use-fake-device-for-media-stream',
+        '--host-resolver-rules=MAP *.example localhost',
+      ],
       ...(executablePath ? { executablePath } : {}),
     },
   },

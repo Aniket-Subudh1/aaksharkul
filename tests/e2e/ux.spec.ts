@@ -32,8 +32,13 @@ const SKIP = /^\/(api|switch|hop|logout)|\.(xlsx|csv|pdf|png)$|\/(room|print|she
 const MOCKS = 'http://sunday-mock-tests.localhost:3100';
 // M21: the seed's workspace that sells.
 const SHOP = 'http://asha-physics-classes.localhost:3100';
-// AC-M20b-01: in a workspace made for tests alone, no page or modal says "course".
-const COURSE = /\bcourses?\b/i;
+// Words the pages of a walk may not say, and the acceptance line that says so. AC-M20b-01: in a workspace made for
+// tests alone, no page or modal says "course". AC-M25-05: where a workspace has its own domain, none says our name.
+type Unsaid = { rule: string; words: RegExp };
+const COURSE: Unsaid = { rule: 'AC-M20b-01', words: /\bcourses?\b/i };
+const OUR_NAME: Unsaid = { rule: 'AC-M25-05', words: /Aaksharkul/ };
+// M25: the seed's Sahyadri Institute at its own domain, which the browser opens on this computer.
+const OWN = `http://learn.sahyadri.example:${new URL(MOCKS).port}`;
 
 type Finding = { at: string; rule: string; what: string };
 
@@ -262,7 +267,7 @@ const pointer = (cdp: CDPSession, touch: boolean) =>
   cdp.send('Emulation.setTouchEmulationEnabled', touch ? { enabled: true, maxTouchPoints: 1 } : { enabled: false });
 
 // What a walk carries along: where it looks, the words its pages may not say, what it found and the modals it opened.
-type Walk = { page: Page; cdp: CDPSession; unsaid: RegExp | null; found: Finding[]; opened: Set<string> };
+type Walk = { page: Page; cdp: CDPSession; unsaid: Unsaid | null; found: Finding[]; opened: Set<string> };
 
 // Runs in the page: where a list is longer than its box, the cursor goes to what follows it. One behind an open window
 // is out of the keyboard's reach, as all that is there.
@@ -324,11 +329,11 @@ async function check(here: Walk, at: string) {
   await page.setViewportSize(LAPTOP);
   if (!unsaid) return;
   const text = await page.evaluate(() => document.body.innerText);
-  const said = unsaid.exec(text);
+  const said = unsaid.words.exec(text);
   if (said)
     found.push({
       at,
-      rule: 'AC-M20b-01',
+      rule: unsaid.rule,
       what: `"${text.slice(Math.max(0, said.index - 50), said.index + 30).replace(/\s+/g, ' ')}"`,
     });
 }
@@ -486,7 +491,7 @@ const filtered = (forms: Element[]): [string, string][] =>
     });
   });
 
-async function walk(page: Page, cdp: CDPSession, start: string, unsaid: RegExp | null, only?: RegExp) {
+async function walk(page: Page, cdp: CDPSession, start: string, unsaid: Unsaid | null, only?: RegExp) {
   const found: Finding[] = [];
   const here: Walk = { page, cdp, unsaid, found, opened: new Set() };
   const origin = new URL(start).origin;
@@ -687,7 +692,7 @@ async function universityWithClasses(page: Page): Promise<string> {
 
 // Each role: how it signs in, the words its pages may not say, where it goes afterwards, if it moved workspace, and the
 // part it walks, where the rest is as another role has it.
-const ROLES: [string, (page: Page) => Promise<string>, RegExp | null, string?, RegExp?][] = [
+const ROLES: [string, (page: Page) => Promise<string>, Unsaid | null, string?, RegExp?][] = [
   ['an admin', byPassword('admin@seed.example.test', /home/, '/home'), null],
   ['a teacher', byPassword('faculty1@seed.example.test', /home/, '/home'), null],
   ['a head of department', byPassword('hod@seed.example.test', /home/, '/home'), null],
@@ -747,6 +752,29 @@ const ROLES: [string, (page: Page) => Promise<string>, RegExp | null, string?, R
       return `${MOCKS}/home`;
     },
     COURSE,
+  ],
+  // M25: the seed's Nalanda Tutorials, whose own domain waits for its record: its Settings alone, with the section
+  // and what it opens. The rest of an institute's screens are walked above.
+  [
+    'the owner of a school that waits for its own domain',
+    async (page) => {
+      await byPassword('domains@seed.example.test', /home/, '/home')(page);
+      await page.goto('/switch?w=nalanda-tutorials&next=/home');
+      await page.waitForURL(/\/home$/);
+      return '/settings';
+    },
+    null,
+    undefined,
+    /^\/settings/,
+  ],
+  // M25 (AC-M25-05): a student of the seed's Sahyadri Institute, signed in at its own domain.
+  [
+    'a student of a school with its own domain',
+    async (page) => {
+      await signInWithCode(page, 'learner@seed.example.test', OWN, 'Sahyadri Institute');
+      return `${OWN}/home`;
+    },
+    OUR_NAME,
   ],
   // M21 §7: everything a workspace that sells shows, to its owner, to someone who bought there, to anyone signed out
   // at its address and in the marketplace, and to a buyer at the payment page.

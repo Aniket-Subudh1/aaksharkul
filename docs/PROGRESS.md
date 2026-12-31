@@ -6699,3 +6699,42 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 - `npm run build:e2e` on the working tree → built. Browser, on that build: the UX walks of an admin, of the superadmin, of the owner of an institute and of someone who sells, and "what the server says of a box" → 5 pass; `platform` → 2 pass.
 - The checker's own measurements (`look` of `tests/e2e/ux.spec.ts`, run by a script of the mock-ups) on each of the 24 drawn screens and windows, at 1366×768 with a mouse and 360×800 with a finger → nothing found but UX-01 on the sign-in page, which is its recorded exception. The tallest page is 1.29 screens on the laptop and 1.64 on the phone.
 - Not run: a browser test that reaches the new section in the suite itself (T11); anything on a server.
+
+### 2027-01-01 · M25/T11, an own domain in a browser, from asking to connected · Claude Code
+
+**Created**
+
+- `tests/e2e/sites.spec.ts`: five journeys on the seed's three workspaces of one owner: the price, the request and the add-on turned on (J1, J2); a domain added, its record read and the domain removed (J4); a connected domain's sign-in without our name, its address leading there and a student signing in with a code (J7, J8, SIT-06); the hop to the domain, also begun at the address; the section for a domain that waits and for one that is connected.
+
+**Changed**
+
+- `scripts/seed.ts` (with `--e2e` alone): Kaveri Coaching Centre, Nalanda Tutorials and Sahyadri Institute, their owner and one student.
+- `tests/e2e/ux.spec.ts`: two more walks, the Owner of a workspace whose domain waits (Settings alone) and a student at a workspace's own domain, whose pages may not say our name; the words a walk may not say now carry the acceptance line they come from.
+- `playwright.config.ts`: a name under `.example` opens this computer.
+- `app/(app)/settings/site-actions.ts`, `app/(platform)/platform/selling/actions.ts`: a refused domain or price is said once, at its box. As built in T10 the same sentence also stood above the form; the first run of the new test found it.
+- The milestone (§14, §15, AC-M25-06, AC-M25-07, AC-M25-20, §17's steps 1, 2, 5 and 14).
+
+**Not done**
+
+- **The server's own part (T5)** and with it AC-M25-07, one real domain on the live server. Until the main server lets other names in, a domain added on the live site stays at "Getting its certificate". The owner was asked on 1 Jan 2027 and answered the screens and the push, not this.
+- **AC-M25-05 is met for a student's pages, not yet for everything a student gets.** The walk of a student's pages at an own domain finds our name nowhere. Found by reading, and left for a task of its own, because each needs a choice of words or of who answers for it:
+  - e-mails written in the platform's own voice, which no workspace signs: an invitation to a test by e-mail and a guest's code for it, a meeting's invitation, a certificate's and a gift's e-mail, the course plan, and the plain-text end of the code that confirms a new e-mail address;
+  - a test's certificate ("Issuing platform") and the page that checks its code ("Issued by");
+  - a meeting's page for someone who comes by a link, and the Meetings pages, which say "from Aaksharkul" of people;
+  - on a project, the words about our GitHub App, which GitHub itself names;
+  - a calendar file's product id and a PDF's author field, which nobody reads.
+  What stays by law or by design: the seller where a student pays and on the invoice, the legal pages, and the page that reports a page.
+- The one review of the part is recorded in the next entry.
+
+**Assumptions**
+
+- **In the browser tests a look at a domain asks the computer's own resolver** for a name under `.example`, which no resolver knows; nothing waits for its answer, and the looks themselves are proven with the DNS stood in for (`sites.test.ts`).
+- The three workspaces are seeded for the browser tests alone: a development database gets none, as a connected domain there would turn that workspace's links to a name that does not exist.
+
+**Open questions** — none new. T5 waits for the owner's word.
+
+**Verification**
+
+- `npm test` → 2,301 pass. `npx tsc --noEmit` → no error in the repository's own files. `eslint` over the repository's files → 0 errors.
+- `npm run build:e2e` → built. Browser, each on a database of its own: `sites` → 5 pass. Its first run found the sentence said twice, which is put right above; its second stopped at a check of mine that matched two places on a page, put right in the test. The two new UX walks → 2 pass. `platform`, `workspaces`, `door`, for the three new workspaces and the browser's new setting → 11 pass.
+- Not run again after the sentence was put right: the two walks and `platform`, `workspaces`, `door`, none of which reaches that refusal. The whole integration suite runs once more before the push (next entry).
