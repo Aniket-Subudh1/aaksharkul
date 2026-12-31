@@ -671,7 +671,8 @@ test('the superadmin turns Outcomes off for a university, and on again', async (
   await typePassword(platform, 'platform@seed.example.test');
   await expect(platform).toHaveURL(/\/platform$/);
   const outcomes = async (on: boolean) => {
-    await platform.goto('/platform/workspaces');
+    // Looked for by name: the list shows ten at a time, the newest first.
+    await platform.goto('/platform/workspaces?q=Demo%20University');
     await platform.getByRole('link', { name: /Demo University/ }).click();
     const window = platform.getByRole('dialog', { name: 'Demo University' });
     await window.getByRole('link', { name: 'Change', exact: true }).click();

@@ -27,6 +27,8 @@ export async function generateMetadata({ params }: { params: Asked }): Promise<M
   const { at, page } = await asked(params);
   const found = page === null ? null : await getWorkspaceStore(at, page);
   if (!found || page === null || found.rows.length === 0) {
+    // The workspace is read live here, not from what is kept: at the request, as the sign-in it leads to is.
+    await connection();
     const slug = await slugAt(at);
     const school = slug ? await schoolOf(slug) : null;
     return school ? { title: school.name, description: `Sign in to ${school.name}.` } : {};

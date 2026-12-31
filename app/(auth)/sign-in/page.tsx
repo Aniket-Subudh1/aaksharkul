@@ -23,6 +23,8 @@ import { NextPath } from '@/lib/schemas/auth';
 // (`/login?id`). `next` rides along. An address nobody has, or a school that is closed, says so and nothing more.
 // A link to the page, shared, says whose sign-in it is (UX-35); at an address nobody has it says no more than the page.
 export async function generateMetadata(): Promise<Metadata> {
+  // Whose sign-in it is, is read live and by the host asked: at the request, as the page itself is.
+  await connection();
   const place = await hostSchool();
   return {
     title: 'Sign in',

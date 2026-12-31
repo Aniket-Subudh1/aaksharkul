@@ -6879,3 +6879,29 @@ The fourteen findings of the one review of Part 2 (the entry before the last), e
 - `npm run check:bundle`: clean, 461 files.
 - **A real resolver, once, from the laptop** (Node's own, the public test names `example.com`, `www.iana.org` and `dnssec-failed.org`; a scratch script, not kept): a name nobody has set answers `ENODATA` to every question; a name with addresses answers `ENODATA` for the name it points to and lists for both kinds of address; a name that points elsewhere gives that name, and `EBADRESP` to the question of authority, which is why that question's silence is never read as a silent DNS; a zone broken on purpose answers `ESERVFAIL` to every question, which the adapter now tells from our own trouble; a resolver where nothing listens gives `ETIMEOUT`.
 - **Not verified:** the two cookies' new names on https, which no local server has (their rule is the session cookie's own, and has a unit test); the bucket's rule against a real bucket; anything on the live site. `build-clean.sh` is for the push.
+
+### 2027-01-01 · M25, two pages' metadata read at the request, and a test that looked on the first page · Claude Code
+
+Found while running the browser tests of the task after this one. Both come from what was pushed in `3f0a5bf`.
+
+**Created** — nothing.
+
+**Changed**
+
+- `app/(auth)/sign-in/page.tsx` and `app/(public)/school/[workspace]/[[...page]]/page.tsx`: `generateMetadata` begins with `await connection()` where it reads the workspace live. Commit `e56180d` made both read it, to say "Sign in to <name>." on a shared link. Without the wait the built server wrote `Route "/sign-in": Next.js encountered the unstable value new Date() while prerendering` in its log at every open of a workspace's sign-in page, and the same for the public page of an address that sells nothing. What a visitor and a chat app got was right all along: the tests of both pages passed before and pass now.
+- `tests/e2e/simple-course.spec.ts`: the superadmin's test pressed "Demo University" in the console's list, which shows ten at a time, the newest first. Since the seed gained three workspaces (T11) it is no longer among them once the tests before it have made theirs. The test now asks for it by name.
+- `docs/03-ENGINEERING.md`: the rule that every async component begins live or pre-loadable now names `generateMetadata` too, with the line the server writes.
+
+**Not done**
+
+- **The live site keeps the first of these until the next push.** In the 75 minutes after the deploy neither web process there had written the line once, nor any other error (nobody had opened a workspace's sign-in page).
+- I did not find why this is only written and nothing fails; Next's own document (`generate-metadata.md`, "With Cache Components") says metadata follows its page's rules, which is what the fix does.
+
+**Assumptions** — none. **Open questions** — none.
+
+**Verification**
+
+- On the build before the fix the servers of two parts of the browser run wrote the line 12 times for `/sign-in` and twice for the public page. On the build with it: none, and no other line, in three parts: `sites` and `door` 11 of 11, `store` 14 of 14, `simple-course` 7 of 7.
+- `simple-course` on the build before: 5 of 7. One failure was the console's list. The other was a quiz whose tab closed as it opened, which is what a form does when the server refuses its action; it passed in the next run, and I did not find what had refused it. That first run had four parts and four long walks going at once.
+- `npm test` 2,306 of 2,306 on the working tree, which also holds the next task's changes; `npx tsc --noEmit` and `eslint` on the changed files clean.
+- The live server, read over ssh: 0 lines of this error and 0 error lines in all, in both web processes' journals.
