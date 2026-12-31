@@ -404,17 +404,17 @@ M19 §8.2, §8.9 and §8.10, unchanged: the session holds `h` and is refused on 
 
 For every workspace, with or without the add-on. Nothing here reads a cookie. Each page's tags come from the reads the page itself is drawn from (`lib/data/store-public.ts`), and every address in a tag is built with `workspaceUrl` or from `APP_URL`, never from the request.
 
-**Tags** (`generateMetadata` of each page; put together by `shareTags`, §10.8):
+**Tags** (`generateMetadata` of the two pages at an address, put together by `shareTags`, §10.8; the marketplace's are the same for every search and page, so they are written once):
 
 | Page | Title | Description | Canonical | Picture |
 |---|---|---|---|---|
 | A page that sells, `/c/<slug>` | `<its title> · <workspace>` | its summary (160 characters at most, M21); without one, "A course by <workspace>. Rs 499." ("A test", "A test series"; "Free.") | itself | its cover (`/api/covers/<id>`); without one the workspace's logo; without either none |
 | A workspace's page, `/` and `/?page=N` | `<workspace>` | "<n> courses and tests on sale at <workspace>. Prices include GST." | itself, with its page number from 2 on | its logo, or none |
-| The marketplace, `/explore` | "Explore courses" | as before | `/explore`, with its page number from 2 on; a search is not for indexing (`noindex, follow`) | none |
+| The marketplace, `/explore` | "Explore courses" | as before | none: its tags are in the page as the build keeps it, and a build knows no address | none |
 
-Each has `og:type` `website`, `og:url` (the canonical), `og:site_name` (the workspace; the product on the marketplace), `og:title` and `og:description`, and a Twitter card: `summary_large_image` with a cover, `summary` without. Next waits for a page's tags before it answers a reader that runs no script (its `htmlLimitedBots`, WhatsApp's and Facebook's among them: `node_modules/next/dist/shared/lib/router/utils/html-bots.js`), so they are in the `<head>` such a reader gets.
+Each has `og:type` `website`, `og:url` (the canonical, where there is one), `og:site_name` (the workspace; the product on the marketplace), `og:title` and `og:description`, and a Twitter card: `summary_large_image` with a cover, `summary` without. The two pages at an address are put together for each visit, so their tags are too: Next waits for them before it answers a reader that runs no script (its `htmlLimitedBots`, WhatsApp's and Facebook's among them: `node_modules/next/dist/shared/lib/router/utils/html-bots.js`), and they are in the `<head>` such a reader gets. A reader Next does not know gets them further down the page. So what these two pages send differs by who reads, and a CDN put in front of them must not keep one copy for both (02 §6.5).
 
-**`robots.txt`** (`app/robots.ts`, by the host). Everything is refused on a host that is no address of ours, on an address that sells nothing, and everywhere while selling is not open (`getStoreState`). Else it allows, on the main site, `/explore` and `/legal/`; on an address `/`, `/?page=` and `/c/`, but never `/c/*/buy`. On both it allows what a page is drawn with (`/_next/`, `/api/covers/`, the address's logo and the tab's icons) and names the host's own `sitemap.xml`.
+**`robots.txt`** (`app/robots.ts`, by the host). Everything is refused on a host that is no address of ours, on an address that sells nothing, and everywhere while selling is not open (`getStoreState`). Else it allows, on the main site, `/explore` and `/legal/`; on an address `/`, the same with whatever a link added after `?`, and `/c/`, but never `/c/*/buy`. On both it allows `/sitemap.xml` itself, which a search engine reads only where it may, and what a page is drawn with (`/_next/`, `/api/covers/`, the address's logo, the tab's icons and, at an address, the building they lead to), and it names the host's own `sitemap.xml`.
 
 **`sitemap.xml`** (`app/sitemap.ts`, by the host). On the main site: `/explore` and the legal pages. On an address: its page and every page on sale, the newest 1,000 (`getSitemap`, a kept read under the workspace's store tag), each with the day it last changed. Empty wherever `robots.txt` refuses everything.
 
@@ -515,7 +515,9 @@ M19 §10.1 (reserved words) and M20 §4.8 (changing it).
 
 `addonTotal(p) = p + roundHalfUp(p × 0.18)` in paise (GST at 18 % on the platform's own service): 299,900 → 53,982 GST → **353,882** (Rs 3,538.82); 199,900 → 35,982 → 235,882; 50 → 9 → 59; 1 → 0.18 rounds to 0 → 1.
 
-### 10.8 What a shared link carries — `shareTags` in `lib/domain/sites.ts`
+### 10.8 What a shared link carries — `lib/domain/sites.ts`
+
+`saleWords` gives a page that sells its title, `<its title> · <workspace>`, and its description: its summary, or without one "A course by <workspace>. ₹499." ("A test", "A test series"; "Free."). `schoolWords` gives a workspace's page its name for a title and "3 courses and tests on sale at <workspace>. Prices include GST." ("1 course or test").
 
 `shareTags({ title, description, at, site, picture })` answers what `generateMetadata` returns for a public page: the title and description, `alternates.canonical` and `openGraph.url` (both `at`), `openGraph.siteName` (`site`), `openGraph.type` `website`, and the picture.
 
@@ -621,7 +623,7 @@ Three parts (D40), each live by itself. Within a part the order is a dependency 
 
 ## 15. Tests
 
-**Part 1 (T2 to T4).** Unit: §10.8's vectors. Integration (`store-public.test.ts`): `getSitemap` answers an address's pages on sale, newest first, with nothing of a draft or of another workspace, and null where nothing is sold. End to end (`store.spec.ts`), read with a chat app's user agent and no script: a page that sells has its canonical address, `og:title`, `og:description` and `og:image` in the `<head>`, and the picture's address leads to a picture; `/robots.txt` on the main site, on an address that sells, on one that does not and on a host nobody has; `/sitemap.xml` on an address names its pages on sale.
+**Part 1 (T2 to T4).** Unit: §10.8's vectors. Integration (`store-public.test.ts`): `getSitemap` answers an address's pages on sale, newest first, with nothing of a draft or of another workspace, and null where nothing is sold; `robots.txt` and `sitemap.xml` asked at the main site, at an address that sells, at one that does not, at one nobody has and at a host that is none of ours, with selling closed and open. End to end (`store.spec.ts`), read with a chat app's user agent and no script: a page that sells has its canonical address, `og:title`, `og:description` and `og:image` in the `<head>`, and the picture's address leads to a picture; `/robots.txt` on the main site, on an address that sells, on one that does not and on a host nobody has; `/sitemap.xml` on an address names its pages on sale.
 
 **Unit** (`lib/domain/sites.test.ts`, `edge/sites-worker.test.ts`, adapters): every vector of §10; the Worker serves a stored page, answers 304 when `If-None-Match` matches, passes `/`-with-no-page and `/home` to `fetch`, never serves `POST /`; `domains.ts` maps each listed status; `dns.ts` turns `ENODATA` into an empty answer.
 

@@ -6496,3 +6496,34 @@ One change, as the arithmetic and what is marked by it cannot be told apart: T6 
 - `deployed 4ff2958` on the live-class server two minutes after the push, on the main server after eight and a half. Web processes, both workers and LiveKit active, none restarted since, no warning and no error.
 - The sign-in page, asked for from the laptop every three seconds from before the push until after the switch: 153 of 154 answered with 200, the slowest in 4.7 s, at the switch. One, four minutes into the build, got no answer within 15 s; the asks before and after it took 0.5 s, twice what they take when nothing is built. The server logged nothing at that moment.
 - From outside, after the switch: `/explore` as a link reader gets it has its canonical address and its `og:` tags in the head, where it had a title and a description alone; `/robots.txt` answers `Disallow: /` and `/sitemap.xml` an empty list, on the main site and on an address (before the switch both were "Page not found"); both sign-in pages and every file they name answer 200; `/api/health` is `"ok":true`; `live.` answers `OK`; the test service refuses a stranger.
+
+### 2026-12-31 · M25 part 1, the review and what it put right · Claude Code
+
+**Created** — nothing.
+
+**Changed**
+
+- `app/robots.ts`: `/sitemap.xml` is allowed. It was named and refused in the same answer, and a search engine reads a list only where it may read. At an address `/?` with whatever a link added to it is allowed, where it was `/?page=` alone, and so is the building the tab's icons lead to (`/art/tile-`).
+- `app/(public)/(site)/explore/page.tsx`: the marketplace's title and description are written once again and are in the page as the build keeps it, with `og:title`, `og:description` and `og:site_name`. As T2 left it they came for each visit, and a reader of links that Next does not know found none. Its canonical address and the mark on a search are gone with that: a build knows no address.
+- `lib/domain/sites.ts`: the words of a page that sells and of a workspace's page are rules of their own (`saleWords`, `schoolWords`), as the plan had them, with their vectors: "Free.", "A test", "1 course or test". What nothing else uses is no longer exported.
+- `tests/integration/store-public.test.ts`: `robots.txt` and `sitemap.xml` asked at the main site, at an address that sells, at one that sells nothing, at one nobody has and at two hosts that are none of ours, with selling closed and open. `tests/e2e/store.spec.ts`: the marketplace read by a reader nobody knows; an empty sitemap must be a sitemap; the tab's icon at an address leads to a file that is there.
+- The milestone (§8.7, §10.8, §15), `docs/02-ARCHITECTURE.md` §6.5: a page put together for each visit sends its tags by who reads, so a CDN in front may not keep one copy for both.
+
+**Not done**
+
+- The two pages at an address still send their tags after the page to a reader Next does not know: they are put together for each visit (M21 T21), and so is what they say of themselves. Widening Next's list of such readers means copying it, and keeping the copy in step with every upgrade.
+- A reader of links that obeys `robots.txt` (X's and LinkedIn's are said to) gets no preview of a page that is refused: of any page while selling is closed, of a test's or a course's join link at any time. Before Part 1 there was no `robots.txt`, and they read every page.
+- A page's day in the sitemap is the day its own facts last changed, not its lessons.
+
+**Assumptions** — none.
+
+**Open questions** — none.
+
+**Verification**
+
+- One review with fresh eyes of the part's three commits, by a second session that changed nothing: six findings. Four were put right as above. The fifth (canonicals of the marketplace) went with its tags. The sixth is the first point of "Not done".
+- Each of its claims was checked before it was acted on: the kept `/explore` had no `<title>` (`.next/server/app/explore.html`), and has it again; `/icon.png` at an address answers with a redirect to `/art/tile-…`.
+- The new test of the gate fails when the gate is taken out (tried: 1 of 20), and passes with it.
+- `npm test` → 2,243 pass. `npm run test:integration -- store-public` → 20 pass. Types clean, lint without an error.
+- Browser, on a build of this: `store`'s first journey and the shared link's, 2 pass; the UX walks of the two visitors, 2 pass.
+- Not run again: the whole integration suite and the other browser suites, which this does not touch.

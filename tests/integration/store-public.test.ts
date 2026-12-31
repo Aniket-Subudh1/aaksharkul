@@ -2,6 +2,8 @@ import { Types } from 'mongoose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GET as getPicture } from '@/app/api/video/[lessonId]/picture/route';
 import { GET as getCover } from '@/app/api/covers/[listingId]/route';
+import robots from '@/app/robots';
+import sitemap from '@/app/sitemap';
 import { setUses } from '@/app/(app)/settings/actions';
 import { setWorkspaceListings } from '@/lib/data/listings';
 import {
@@ -26,6 +28,7 @@ import { Workspace } from '@/lib/models/workspace';
 import type { PlatformKey } from '@/lib/schemas/store';
 import { withWorkspace } from '@/lib/tenancy';
 import { fillRun, form, makeOffering, makeUser, newId, signInAs, TEST_WORKSPACE_ID } from '../factories';
+import { MAIN_HOST, switchBrowser } from '../next-request';
 
 // M21 T7 (STO-02, STO-03): what anyone reads signed out: the marketplace, a workspace's page, the page of one thing,
 // its reviews, its cover and its free previews.
@@ -87,6 +90,34 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { status: 'active', modules: MODULES } });
+});
+
+// What `robots.txt` and `sitemap.xml` answer, asked as a browser at that host would ask them.
+const READ_NOTHING = { rules: { userAgent: '*', disallow: '/' } };
+const BESIDE_PAGES = [
+  '/sitemap.xml',
+  '/_next/',
+  '/api/covers/',
+  '/api/address/logo',
+  '/api/address/icon',
+  '/icon.png',
+  '/favicon.ico',
+];
+const askedAt = async (host: string) => {
+  switchBrowser(new Map(), undefined, host);
+  const answers = { robots: await robots(), sitemap: await sitemap() };
+  switchBrowser(new Map());
+  return answers;
+};
+
+describe('a search engine, while the store is closed (SIT-05)', () => {
+  it('is told to read nothing, on the main site and at an address with a page on sale', async () => {
+    await listing({ title: 'Too early for a search engine' });
+    for (const host of [MAIN_HOST, `${here}.${MAIN_HOST}`]) {
+      expect(await askedAt(host)).toEqual({ robots: READ_NOTHING, sitemap: [] });
+    }
+    await wipe();
+  });
 });
 
 describe('the marketplace (STO-03)', () => {
@@ -199,8 +230,10 @@ describe('what a search engine may list of an address (SIT-05)', () => {
     await listing({ title: 'A draft', status: 'draft' });
     await withWorkspace(other.id, () => listing({ title: 'Theirs' }));
     const pages = await getSitemap(here);
-    expect(pages?.map((page) => page.slug)).toEqual([newer.slug, older.slug]);
-    expect(pages?.[0]?.changedAt).toBeInstanceOf(Date);
+    expect(pages).toEqual([
+      { slug: newer.slug, changedAt: newer.updatedAt },
+      { slug: older.slug, changedAt: older.updatedAt },
+    ]);
   });
 
   it('is not there at an address nobody has, or where the workspace does not sell', async () => {
@@ -209,6 +242,44 @@ describe('what a search engine may list of an address (SIT-05)', () => {
     expect(await getSitemap(other.slug)).toBeNull();
     await Workspace.updateOne({ _id: other.id }, { $addToSet: { modules: 'store' } });
     expect(await getSitemap(other.slug)).not.toBeNull();
+  });
+});
+
+describe('a search engine, once the store is open (SIT-05)', () => {
+  it('may read the marketplace and the legal pages of the main site, and is given their list', async () => {
+    expect(await askedAt(MAIN_HOST)).toEqual({
+      robots: {
+        rules: { userAgent: '*', allow: ['/explore', '/legal/', ...BESIDE_PAGES], disallow: '/' },
+        sitemap: `http://${MAIN_HOST}/sitemap.xml`,
+      },
+      sitemap: ['explore', 'legal/terms', 'legal/teachers', 'legal/refunds', 'legal/privacy', 'legal/contact'].map(
+        (path) => ({ url: `http://${MAIN_HOST}/${path}` }),
+      ),
+    });
+  });
+
+  it('may read an address’s own page and its pages on sale, never a checkout, and is given their list', async () => {
+    await wipe();
+    const page = await listing({ title: 'On sale' });
+    const address = `http://${here}.${MAIN_HOST}`;
+    expect(await askedAt(`${here}.${MAIN_HOST}`)).toEqual({
+      robots: {
+        rules: {
+          userAgent: '*',
+          allow: ['/$', '/?', '/c/', '/art/tile-', ...BESIDE_PAGES],
+          disallow: ['/', '/c/*/buy'],
+        },
+        sitemap: `${address}/sitemap.xml`,
+      },
+      sitemap: [{ url: `${address}/` }, { url: `${address}/c/${page.slug}`, lastModified: page.updatedAt }],
+    });
+  });
+
+  it('reads nothing at an address that sells nothing, at one nobody has, and at a host that is none of ours', async () => {
+    await wipe();
+    for (const host of [`${other.slug}.${MAIN_HOST}`, `nobody-here.${MAIN_HOST}`, '127.0.0.1:3000', 'school.example']) {
+      expect(await askedAt(host)).toEqual({ robots: READ_NOTHING, sitemap: [] });
+    }
   });
 });
 

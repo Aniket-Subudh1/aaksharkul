@@ -8,7 +8,7 @@ import { ListingCard } from '@/components/listing-card';
 import { Welcome } from '@/components/welcome';
 import { workspaceUrl } from '@/lib/auth/address';
 import { getWorkspaceStore, MARKET_PAGE } from '@/lib/data/store-public';
-import { shareTags } from '@/lib/domain/sites';
+import { schoolWords, shareTags } from '@/lib/domain/sites';
 
 type Asked = Pick<PageProps<'/school/[workspace]/[[...page]]'>, 'params'>['params'];
 
@@ -27,8 +27,7 @@ export async function generateMetadata({ params }: { params: Asked }): Promise<M
   if (!found || page === null || found.rows.length === 0) return {};
   const { name, logo } = found.workspace.brand;
   return shareTags({
-    title: name,
-    description: `${found.total} ${found.total === 1 ? 'course or test' : 'courses and tests'} on sale at ${name}. Prices include GST.`,
+    ...schoolWords(name, found.total),
     at: workspaceUrl(slug, page === 1 ? '/' : `/?page=${page}`),
     site: name,
     picture: 'key' in logo ? { url: workspaceUrl(slug, '/api/address/logo'), large: false } : null,

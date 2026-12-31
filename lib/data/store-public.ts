@@ -177,8 +177,8 @@ export async function getWorkspaceStore(
 }
 
 // M25 (SIT-05): how many pages a workspace's sitemap names: the newest of what it sells.
-export const SITEMAP_PAGES = 1_000;
-export type SitemapPage = { slug: string; changedAt: Date };
+const SITEMAP_PAGES = 1_000;
+type SitemapPage = { slug: string; changedAt: Date };
 
 async function readSitemap(workspaceId: string): Promise<SitemapPage[]> {
   'use cache';

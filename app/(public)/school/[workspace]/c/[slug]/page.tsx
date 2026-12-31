@@ -24,7 +24,7 @@ import { Button } from '@/components/ui/button';
 import { workspaceUrl } from '@/lib/auth/address';
 import { getPlatformSetting, getStoreState } from '@/lib/data/platform-settings';
 import { getCoursePage, type CoursePage } from '@/lib/data/store-public';
-import { shareTags } from '@/lib/domain/sites';
+import { saleWords, shareTags } from '@/lib/domain/sites';
 import { env } from '@/lib/env';
 import { formatDate, formatDuration, formatRating, formatRupees, initials } from '@/lib/format';
 import { BRAND } from '@/lib/schemas/common';
@@ -40,7 +40,6 @@ const STEP_ICON: Record<LessonKind, typeof PlayCircleIcon> = {
 };
 const ABOUT = { course: 'About this course', test: 'About this test', series: 'About this series' } as const;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const A = { course: 'A course', test: 'A test', series: 'A test series' } as const;
 
 // M25 (SIT-05): what a link to this page shows where it is shared, and what a search engine reads of it. Its picture is
 // the cover, else the workspace's logo. A page that is not on sale says nothing of itself.
@@ -50,10 +49,9 @@ export async function generateMetadata({ params }: PageProps<'/school/[workspace
   if (!found) return {};
   const { page, workspace: school } = found;
   const { name, logo } = school.brand;
+  const price = page.pricing === 'free' ? 'Free' : formatRupees(page.price);
   return shareTags({
-    title: `${page.title} · ${name}`,
-    description:
-      page.summary || `${A[page.item]} by ${name}. ${page.pricing === 'free' ? 'Free' : formatRupees(page.price)}.`,
+    ...saleWords({ item: page.item, title: page.title, summary: page.summary, price, workspace: name }),
     at: workspaceUrl(school.slug, `/c/${page.slug}`),
     site: name,
     picture: page.cover

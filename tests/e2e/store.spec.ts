@@ -170,13 +170,19 @@ test('SIT-05: a link to a page on sale carries its title, description and pictur
   expect(tag(shop, 'og:description')).toMatch(
     new RegExp(`^\\d+ courses and tests on sale at ${SHOP_NAME}\\. Prices include GST\\.$`),
   );
-  const market = await head('http://localhost:3100/explore?order=rated');
-  expect(known(market)).toBe('http://localhost:3100/explore');
-  expect(tag(market, 'robots')).toBeUndefined();
-  expect(tag(await head('http://localhost:3100/explore?q=physics'), 'robots')).toBe('noindex, follow');
+  // The marketplace says the same of itself to every reader, one that nobody has heard of included: it is in the page
+  // as the build keeps it.
+  const unknown = await request.get('http://localhost:3100/explore?order=rated', {
+    headers: { 'user-agent': 'a-reader-nobody-knows/1.0' },
+  });
+  const market = (await unknown.text()).split('</head>')[0] ?? '';
+  expect(market).toContain('<title>Explore courses</title>');
+  expect(tag(market, 'og:title')).toBe('Explore courses');
+  expect(tag(market, 'og:site_name')).toBe('Aaksharkul');
 
   // What a search engine may read, host by host: the pages that are the same for everyone, and what they are drawn with.
-  const DRAWN_WITH = [
+  const BESIDE_PAGES = [
+    'Allow: /sitemap.xml',
     'Allow: /_next/',
     'Allow: /api/covers/',
     'Allow: /api/address/logo',
@@ -189,9 +195,10 @@ test('SIT-05: a link to a page on sale carries its title, description and pictur
   expect(await robots(SHOP)).toEqual([
     'User-Agent: *',
     'Allow: /$',
-    'Allow: /?page=',
+    'Allow: /?',
     'Allow: /c/',
-    ...DRAWN_WITH,
+    'Allow: /art/tile-',
+    ...BESIDE_PAGES,
     'Disallow: /',
     'Disallow: /c/*/buy',
     `Sitemap: ${SHOP}/sitemap.xml`,
@@ -200,19 +207,22 @@ test('SIT-05: a link to a page on sale carries its title, description and pictur
     'User-Agent: *',
     'Allow: /explore',
     'Allow: /legal/',
-    ...DRAWN_WITH,
+    ...BESIDE_PAGES,
     'Disallow: /',
     'Sitemap: http://localhost:3100/sitemap.xml',
   ]);
   // A school that sells nothing, and an address nobody has.
   for (const origin of ['http://demo-university.localhost:3100', 'http://nobody-here.localhost:3100']) {
     expect(await robots(origin)).toEqual(['User-Agent: *', 'Disallow: /']);
-    expect(await (await request.get(`${origin}/sitemap.xml`)).text()).not.toContain('<loc>');
+    expect(await (await request.get(`${origin}/sitemap.xml`)).text()).toMatch(/<urlset[^>]*>\s*<\/urlset>\s*$/);
   }
   const listed = await (await request.get(`${SHOP}/sitemap.xml`)).text();
   expect(listed).toContain(`<loc>${SHOP}/</loc>`);
   expect(listed).toContain(`<loc>${SHOP}/c/physics-basics</loc>`);
-  expect(listed).not.toContain('/buy');
+  // The tab's icon at an address is its kind's building, which a search engine may fetch too.
+  const icon = await request.get(`${SHOP}/icon.png`);
+  expect(icon.status()).toBe(200);
+  expect(new URL(icon.url()).pathname).toMatch(/^\/art\/tile-/);
   expect(await (await request.get('http://localhost:3100/sitemap.xml')).text()).toContain(
     '<loc>http://localhost:3100/explore</loc>',
   );

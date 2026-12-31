@@ -271,6 +271,7 @@ Cloudflare's CDN does not charge for traffic, so whatever it serves costs nothin
 
 Rules:
 
+- **A page put together for each visit sends its tags by who reads** (M25): for a reader of links that runs no script Next waits for them and puts them in the head; a browser gets them after the page. So the same address has two answers, and a CDN in front must keep them apart, or keep neither: it may hold these pages only once its key tells such a reader from a browser.
 - **Never a record, and nothing about one person** (D1, §6.2): marks, attendance, attempts, orders, a name, a session. Such a page reads a cookie, so Next marks it private, and no rule of ours may override the origin's header. A browser test walks every signed-in route and fails on one that may be cached (EDG-04).
 - A static page writes nothing of a workspace or a person into itself (§6.1). What it needs from the request it reads in the browser or in its action.
 - **A route's frame loaded ahead of a click is the one piece of page data Next marks cacheable** (`s-maxage`, on routes without an id in their path). It must stay the same for everyone: `tests/e2e/edge.spec.ts` walks every page as two different people and fails if a frame differs, or if anything else is not private. Frames of routes with an id come with no `Cache-Control`, and the edge keeps nothing without one. Every frame carries `Cache-Tag: deploy` (`next.config.ts`), as `/take` does: it names its build's scripts, so a deploy clears it.
