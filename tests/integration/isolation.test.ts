@@ -1333,6 +1333,9 @@ const TABLE: Record<string, Entry> = {
   'store-public.getCoursePage': {
     skip: 'public: answers what its address or its id names, whoever asks, and only what is on sale (store-public.test.ts)',
   },
+  'store-public.listOnSale': {
+    skip: 'the titles of what the workspace in scope has on sale; called inside a gated read (sites.test.ts)',
+  },
   'store-public.newestOnSale': {
     skip: 'the ids of what the workspace in scope has on sale; called inside a gated read or action (sites.test.ts)',
   },
@@ -1666,6 +1669,8 @@ const TABLE: Record<string, Entry> = {
   },
   'sites.getSiteSection': { a: () => sites.getSiteSection() },
   'sites.getSiteEditor': { a: () => sites.getSiteEditor() },
+  'sites.getSitePreview': { a: () => sites.getSitePreview() },
+  'sites.findSiteListings': { a: () => sites.findSiteListings('', 1) },
   'sites.getPublishedSite': {
     skip: 'public: the page published at the address or domain its caller names, for anyone (sites.test.ts)',
   },

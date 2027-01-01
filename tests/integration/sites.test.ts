@@ -22,13 +22,14 @@ vi.mock('@/lib/integrations/dns', () => ({
   },
 }));
 // The kept reads' tags, which a test can make fail: what a job does after its change is then left undone.
-const cache = vi.hoisted(() => ({ broken: false }));
+const cache = vi.hoisted(() => ({ broken: false, expired: [] as string[] }));
 vi.mock(import('@/lib/cache-tags'), async (importOriginal) => {
   const real = await importOriginal();
   return {
     ...real,
     expireTags: async (tags: string[]) => {
       if (cache.broken) throw new Error('The cache does not answer.');
+      cache.expired.push(...tags);
       return real.expireTags(tags);
     },
   };
@@ -39,7 +40,13 @@ import { GET as hopIssue } from '@/app/(auth)/hop/issue/route';
 import { GET as hopStart } from '@/app/(auth)/hop/route';
 import { createUpload } from '@/app/(app)/actions';
 import { addDomain, checkDomainNow, removeDomain, requestSiteAddon } from '@/app/(app)/settings/site-actions';
-import { platformSetKind, platformSetModules, setSitePaidUntil } from '@/app/(platform)/platform/actions';
+import {
+  platformRestore,
+  platformSetKind,
+  platformSetModules,
+  platformSuspend,
+  setSitePaidUntil,
+} from '@/app/(platform)/platform/actions';
 import { saveAddonPrice } from '@/app/(platform)/platform/selling/actions';
 import { publishSite, saveSiteDraft, takeSiteOffline } from '@/app/(site-editor)/site/actions';
 import { GET as addressKnown } from '@/app/api/address/known/route';
@@ -57,6 +64,7 @@ import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { defaultSiteConfig } from '@/lib/domain/sites';
 import { istDateToDate, istDayKey } from '@/lib/domain/time';
+import { TAB_WORKSPACE } from '@/lib/errors';
 import { buildKey, fileUuid } from '@/lib/domain/uploads';
 import { AuditLog } from '@/lib/models/audit-log';
 import { Listing } from '@/lib/models/listing';
@@ -945,7 +953,7 @@ describe('the landing page (SIT-04)', () => {
       on: false,
       publishedAt: null,
       changed: true,
-      workspace: { logo: false },
+      workspace: { logoKey: null },
       url: `http://${addressHost(slug)}/`,
     });
     expect(start.config.sections.courses).toMatchObject({
@@ -1008,6 +1016,20 @@ describe('the landing page (SIT-04)', () => {
     // What no page may hold is refused before anything is read.
     expect(await with_((d) => (d.order = ['welcome', 'courses']))).toMatchObject({ ok: false, code: 'VALIDATION' });
     expect(await here(() => Site.countDocuments({}))).toBe(0);
+
+    // A page left open while its person went to another workspace writes nothing there: each call says where it was
+    // opened.
+    const elsewhere = {
+      ok: false,
+      code: 'CONFLICT',
+      message: 'This page belongs to another workspace. Reload it to continue.',
+    };
+    expect(await saveSiteDraft({ ...config, [TAB_WORKSPACE]: other.id })).toMatchObject(elsewhere);
+    expect(await publishSite({ [TAB_WORKSPACE]: other.id })).toMatchObject(elsewhere);
+    expect(await takeSiteOffline({ [TAB_WORKSPACE]: other.id })).toMatchObject(elsewhere);
+    expect(await here(() => Site.countDocuments({}))).toBe(0);
+    expect(await saveSiteDraft({ ...config, [TAB_WORKSPACE]: TEST_WORKSPACE_ID })).toMatchObject({ ok: true });
+    await here(() => Site.deleteMany({}));
 
     // A teacher may not build it; where the workspace has no add-on it does not exist.
     await signInAs(await makeUser({ presets: ['teacher'] }));
@@ -1111,6 +1133,30 @@ describe('the landing page (SIT-04)', () => {
     await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { status: 'active' } });
     expect(await getPublishedSite(slug)).not.toBeNull();
     expect(await getPublishedSite('nobody-here')).toBeNull();
+  });
+
+  it('forgets the kept page of a workspace that sells nothing the moment it is suspended or restored', async () => {
+    await signInAs(owner);
+    expect(await publishSite({})).toMatchObject({ ok: true });
+    const tag = `store:ws:${TEST_WORKSPACE_ID}`;
+    await signInAs(await makeUser({ presets: ['owner'], platformRoles: ['superadmin'] }));
+    try {
+      cache.expired.length = 0;
+      expect(
+        await platformSuspend(
+          form({ workspaceId: TEST_WORKSPACE_ID, reason: 'A report to look into.', students: 'keep' }),
+        ),
+      ).toMatchObject({ ok: true });
+      // Nothing of it is on sale, so no listing changed: the page's own tag goes all the same.
+      expect(cache.expired).toContain(tag);
+      expect(await getPublishedSite(slug)).toBeNull();
+      cache.expired.length = 0;
+      expect(await platformRestore(form({ workspaceId: TEST_WORKSPACE_ID }))).toMatchObject({ ok: true });
+      expect(cache.expired).toContain(tag);
+      expect(await getPublishedSite(slug)).not.toBeNull();
+    } finally {
+      await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { status: 'active' } });
+    }
   });
 
   it('serves a published page’s pictures to anyone at its address, and a draft’s to its builder alone', async () => {

@@ -4,6 +4,7 @@ import { connection } from 'next/server';
 import { Lockup, PoweredBy } from '@/components/lockup';
 import { PublicFoot } from '@/components/public-foot';
 import { Button } from '@/components/ui/button';
+import { getPublishedSite } from '@/lib/data/sites';
 import { getWorkspaceStore } from '@/lib/data/store-public';
 import { normalizeHost } from '@/lib/domain/hosts';
 import { env } from '@/lib/env';
@@ -40,13 +41,22 @@ export default function SchoolLayout({ children, params }: LayoutProps<'/school/
   );
 }
 
+// Whose pages these are: a workspace that sells, or (M25) one that has published a landing page, which has the add-on
+// and so shows under its own name alone.
+async function wearer(at: string) {
+  const store = await getWorkspaceStore(at, 1);
+  if (store) return store.workspace;
+  const site = await getPublishedSite(at);
+  return site && { ...site.workspace, ownName: true };
+}
+
 async function Whose({ params }: Pick<LayoutProps<'/school/[workspace]'>, 'params'>) {
   await connection();
-  const found = await getWorkspaceStore((await params).workspace, 1);
-  // A workspace that does not sell has no public page to wear its name: the page itself sends its visitor to the
-  // sign-in, or says there is nothing here. Not found, said here, would win over that.
-  if (!found) return null;
-  const { kind, brand } = found.workspace;
+  const workspace = await wearer((await params).workspace);
+  // A workspace with no public page has none to wear its name: the page itself sends its visitor to the sign-in, or
+  // says there is nothing here. Not found, said here, would win over that.
+  if (!workspace) return null;
+  const { kind, brand } = workspace;
   return (
     <Link href="/" prefetch={false} className="flex min-w-0 items-center gap-2.5">
       <Lockup
@@ -63,7 +73,7 @@ async function Foot({ params }: Pick<LayoutProps<'/school/[workspace]'>, 'params
   await connection();
   const at = (await params).workspace;
   if (!SLUG_PATTERN.test(at) && normalizeHost(at) !== at) return null;
-  const found = await getWorkspaceStore(at, 1);
+  const workspace = await wearer(at);
   return (
     <PublicFoot
       origin={env().APP_URL}
@@ -72,7 +82,7 @@ async function Foot({ params }: Pick<LayoutProps<'/school/[workspace]'>, 'params
           <Suspense>
             <ReportLink />
           </Suspense>
-          {!found?.workspace.ownName && <PoweredBy />}
+          {!workspace?.ownName && <PoweredBy />}
         </>
       }
     />

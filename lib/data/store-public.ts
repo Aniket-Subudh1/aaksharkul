@@ -360,6 +360,26 @@ export async function newestOnSale(): Promise<string[]> {
   return listings.map(({ _id }) => String(_id));
 }
 
+// M25 (SIT-04): what the workspace in scope has on sale, by title, twenty at a time, newest first: the list its landing
+// page's Courses section is chosen from. `q` narrows it to titles that hold those words.
+export const ON_SALE_PAGE = 20;
+export async function listOnSale(
+  q: string,
+  page: number,
+): Promise<{ rows: { id: string; title: string; item: SaleItem }[]; total: number }> {
+  const words = q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const filter = { ...ON_SALE, ...(words && { title: { $regex: words, $options: 'i' } }) };
+  const [listings, total] = await Promise.all([
+    Listing.find(filter, { title: 1, item: 1 })
+      .sort({ publishedAt: -1, _id: -1 })
+      .skip((page - 1) * ON_SALE_PAGE)
+      .limit(ON_SALE_PAGE)
+      .lean(),
+    Listing.countDocuments(filter),
+  ]);
+  return { rows: listings.map(({ _id, title, item }) => ({ id: String(_id), title, item })), total };
+}
+
 // M25 (SIT-04): the pages a workspace's landing page names that are on sale now, in the order it chose, and the six
 // newest reviews of four or five stars of them. Kept as the workspace's own page is, so a price is what that page says.
 const SITE_REVIEWS = 6;

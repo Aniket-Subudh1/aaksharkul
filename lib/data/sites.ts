@@ -5,7 +5,7 @@ import { slugAt } from '@/lib/auth/host';
 import { requireModule, requireOneOf } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { getPlatformSetting } from '@/lib/data/platform-settings';
-import { getSiteCards, newestOnSale, type PublicReview, type StoreCard } from '@/lib/data/store-public';
+import { getSiteCards, listOnSale, newestOnSale, type PublicReview, type StoreCard } from '@/lib/data/store-public';
 import { cacheTags, expireTags } from '@/lib/cache-tags';
 import { db } from '@/lib/db';
 import { brandOf, type Brand } from '@/lib/domain/brand';
@@ -44,7 +44,9 @@ export type SiteSection = {
     reason: string | null;
     checkedAt: Date | null;
   } | null;
-  // What this viewer may do here: ask for the add-on, and set the domain up.
+  // Its landing page (SIT-04): whether the address shows one, and since when.
+  page: { on: boolean; publishedAt: Date | null };
+  // What this viewer may do here: ask for the add-on, and set the domain and the site up.
   may: { ask: boolean; manage: boolean };
 };
 
@@ -52,10 +54,11 @@ export async function getSiteSection(): Promise<SiteSection> {
   const { viewer } = await requireOneOf(['workspace.settings', 'site.manage']);
   await db();
   const { APP_URL, SITE_DOMAIN } = env();
-  const [workspace, domain, addon] = await Promise.all([
+  const [workspace, domain, addon, page] = await Promise.all([
     Workspace.findById(viewer.workspace?.id, { slug: 1, modules: 1, siteRequestedAt: 1, sitePaidUntil: 1 }).lean(),
     SiteDomain.findOne({}, { host: 1, token: 1, status: 1, reason: 1, checkedAt: 1, seenAt: 1 }).lean(),
     getPlatformSetting('addon'),
+    Site.findOne({}, { on: 1, publishedAt: 1 }).lean(),
   ]);
   const on = workspace?.modules.includes('site') ?? false;
   return {
@@ -76,6 +79,7 @@ export async function getSiteSection(): Promise<SiteSection> {
             checkedAt: domain.checkedAt ?? null,
           }
         : null,
+    page: { on: (on && page?.on) ?? false, publishedAt: page?.publishedAt ?? null },
     may: { ask: viewer.permissions.has('workspace.settings'), manage: viewer.permissions.has('site.manage') },
   };
 }
@@ -95,7 +99,8 @@ export type SiteEditor = {
   publishedAt: Date | null;
   // The draft is not what the address shows: nothing is published, or it was changed since.
   changed: boolean;
-  workspace: { name: string; kind: WorkspaceKind; logo: boolean };
+  // Its logo by its key, which its members read through `/api/files`; null while it shows its building.
+  workspace: { name: string; kind: WorkspaceKind; logoKey: string | null };
   // Where the page opens: the workspace's own domain while one is connected, else its address.
   url: string;
   // What its Courses section names, as the editor lists it. One no longer on sale stays on the list, and is not shown.
@@ -122,7 +127,7 @@ export async function getSiteEditor(): Promise<SiteEditor> {
     on,
     publishedAt: site?.publishedAt ?? null,
     changed: !on || JSON.stringify(SiteConfig.safeParse(site?.published).data) !== JSON.stringify(config),
-    workspace: { name, kind: workspace?.kind ?? 'individual', logo: Boolean(workspace?.brand?.logoKey) },
+    workspace: { name, kind: workspace?.kind ?? 'individual', logoKey: workspace?.brand?.logoKey ?? null },
     url: workspace ? workspaceUrl(workspace, '/') : '',
     chosen: ids.flatMap((id) => {
       const listing = byId.get(id);
@@ -131,6 +136,32 @@ export async function getSiteEditor(): Promise<SiteEditor> {
         : [];
     }),
   };
+}
+
+// The draft as the page it would be, for the editor's preview: the same parts the address shows, read now.
+export async function getSitePreview(): Promise<{
+  workspace: SiteEditor['workspace'];
+  config: SiteConfig;
+  cards: StoreCard[];
+  reviews: PublicReview[];
+  onSale: number;
+}> {
+  const { config, workspace } = await getSiteEditor();
+  const workspaceId = (await requireViewer('site.manage')).workspace?.id ?? '';
+  const { courses, reviews } = config.sections;
+  const [shown, all] = await Promise.all([
+    courses.on ? getSiteCards(workspaceId, courses.listingIds) : { cards: [], reviews: [] },
+    listOnSale('', 1),
+  ]);
+  return { workspace, config, cards: shown.cards, reviews: reviews.on ? shown.reviews : [], onSale: all.total };
+}
+
+// What the workspace has on sale, for the editor's list to choose its Courses section from.
+export async function findSiteListings(q: string, page: number) {
+  await requireViewer('site.manage');
+  await requireModule('site');
+  await db();
+  return listOnSale(q, page);
 }
 
 // The landing page an address shows: the workspace's, while it is active, has the add-on and has one published.
@@ -148,12 +179,15 @@ async function readSite(at: string): Promise<PublishedSite | null> {
   if (!slug) return null;
   await db();
   const workspace = await Workspace.findOne(
-    { slug, status: 'active', modules: 'site' },
-    { name: 1, kind: 1, brand: 1, domain: 1 },
+    { slug },
+    { name: 1, kind: 1, brand: 1, domain: 1, status: 1, modules: 1 },
   ).lean();
   if (!workspace) return null;
   const id = String(workspace._id);
+  // Tagged before anything is answered: "no page here" is forgotten too when the workspace gets the add-on, comes back
+  // from a suspension, or publishes.
   cacheTag(cacheTags.storeWorkspace(id));
+  if (workspace.status !== 'active' || !workspace.modules.includes('site')) return null;
   const site = await withWorkspace(id, () => Site.findOne({ on: true }, { published: 1 }).lean());
   const config = SiteConfig.safeParse(site?.published);
   if (!config.success) return null;

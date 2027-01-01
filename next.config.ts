@@ -73,6 +73,17 @@ const nextConfig: NextConfig = {
   },
   headers: async () => [
     { source: '/:path*', headers: SECURITY_HEADERS },
+    // M25 (SIT-04): the landing page's editor shows the draft as the real page, in a frame of its own. The last rule
+    // for a header wins, so this path alone may be framed, and only by a page of the same site.
+    {
+      source: '/site/preview',
+      headers: [
+        {
+          key: 'Content-Security-Policy',
+          value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self'",
+        },
+      ],
+    },
     { source: '/_next/static/:path*', headers: [ANY_HOST] },
     // M20c: the page a test at the edge is taken on, the same for everyone, names this build's scripts.
     { source: '/take', headers: [{ key: 'Cache-Tag', value: DEPLOY_TAG }] },

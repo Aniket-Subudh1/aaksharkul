@@ -165,8 +165,8 @@ export async function setWorkspaceListings(
       Listing.updateMany({ item: { $ne: 'course' }, workspaceActive: !tests }, { $set: { workspaceActive: tests } }),
     ]),
   );
-  // Every page of the workspace carries its tag, so none need be named one by one.
-  if (changed.some((update) => update.modifiedCount > 0)) {
-    await expireTags([cacheTags.storeWorkspace(workspaceId), cacheTags.market()]);
-  }
+  // Every page of the workspace carries its tag, so none need be named one by one. Its landing page (M25) may stand
+  // where nothing is on sale, so its tag goes with every such change; the marketplace's only when it lists another set.
+  const listed = changed.some((update) => update.modifiedCount > 0);
+  await expireTags([cacheTags.storeWorkspace(workspaceId), ...(listed ? [cacheTags.market()] : [])]);
 }

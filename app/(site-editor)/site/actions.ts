@@ -1,17 +1,19 @@
 'use server';
 
 import { updateTag } from 'next/cache';
+import type { UpdateQuery } from 'mongoose';
 import { z } from 'zod';
 import { action } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
 import { cacheTags } from '@/lib/cache-tags';
+import { findSiteListings } from '@/lib/data/sites';
 import { newestOnSale } from '@/lib/data/store-public';
-import { db } from '@/lib/db';
+import { db, isDuplicateKey } from '@/lib/db';
 import { defaultSiteConfig, sitePictures } from '@/lib/domain/sites';
 import { parseKey } from '@/lib/domain/uploads';
 import { AppError } from '@/lib/errors';
 import { Listing } from '@/lib/models/listing';
-import { Site } from '@/lib/models/site';
+import { Site, type SiteDoc } from '@/lib/models/site';
 import { Workspace } from '@/lib/models/workspace';
 import { limit } from '@/lib/rate-limit';
 import { SiteConfig } from '@/lib/schemas/sites';
@@ -35,6 +37,17 @@ async function ownAlone(config: SiteConfig, workspaceId: string): Promise<void> 
   }
 }
 
+// The first save makes the workspace's one record. Two at the same moment both try to: the one that came second
+// writes into what the first made.
+async function write(update: UpdateQuery<SiteDoc>): Promise<void> {
+  try {
+    await Site.updateOne({}, update, { upsert: true });
+  } catch (error) {
+    if (!isDuplicateKey(error)) throw error;
+    await Site.updateOne({}, update);
+  }
+}
+
 // J5 step 3: each change, a moment after the typing stops. Nothing a visitor sees changes by it.
 export const saveSiteDraft = action(
   { input: SiteConfig, can: 'site.manage', module: 'site' },
@@ -43,7 +56,7 @@ export const saveSiteDraft = action(
     await limit('site-save', viewer.id, 60, 60_000);
     await db();
     await ownAlone(config, workspaceId);
-    await Site.updateOne({}, { $set: { draft: config, updatedBy: viewer.id } }, { upsert: true });
+    await write({ $set: { draft: config, updatedBy: viewer.id } });
     return { saved: true };
   },
 );
@@ -64,11 +77,7 @@ export const publishSite = action(
     const config = kept.success ? kept.data : defaultSiteConfig(workspace.name, await newestOnSale());
     await ownAlone(config, workspaceId);
     const publishedAt = new Date();
-    await Site.updateOne(
-      {},
-      { $set: { draft: config, published: config, on: true, publishedAt, updatedBy: viewer.id } },
-      { upsert: true },
-    );
+    await write({ $set: { draft: config, published: config, on: true, publishedAt, updatedBy: viewer.id } });
     await writeAudit({ actorId: viewer.id, action: 'site.published', entity: 'workspace', entityId: workspaceId });
     updateTag(cacheTags.storeWorkspace(workspaceId));
     return { publishedAt };
@@ -88,4 +97,17 @@ export const takeSiteOffline = action(
     updateTag(cacheTags.storeWorkspace(workspaceId));
     return { offline: true };
   },
+);
+
+// The list the Courses section is chosen from: what the workspace has on sale, by words of its title.
+export const searchSiteListings = action(
+  {
+    input: z.object({
+      q: z.string().trim().max(80).default(''),
+      page: z.coerce.number().int().min(1).max(500).default(1),
+    }),
+    can: 'site.manage',
+    module: 'site',
+  },
+  ({ q, page }) => findSiteListings(q, page),
 );

@@ -22,6 +22,17 @@ function formDataToObject(fd: FormData): Record<string, unknown> {
   return out;
 }
 
+// M19 (J6): the workspace a page was opened in, as its caller sent it: ActionForm in its form and, for a call made with
+// an object (M25: an editor that saves by itself), the same name among its values.
+function tabOf(raw: unknown): unknown {
+  if (raw instanceof FormData) return raw.get(TAB_WORKSPACE);
+  return typeof raw === 'object' && raw !== null && TAB_WORKSPACE in raw ? raw[TAB_WORKSPACE] : null;
+}
+
+// What an action takes as an object: its input, and with it the workspace the page was opened in. An input of no
+// values at all is an object that may hold that one.
+type Tabbed<T> = T extends Record<string, never> ? { [TAB_WORKSPACE]?: string } : T & { [TAB_WORKSPACE]?: string };
+
 async function settle<R>(work: () => Promise<ActionResult<R>>): Promise<ActionResult<R>> {
   try {
     return await work();
@@ -62,7 +73,7 @@ export function action<S extends z.ZodType, R>(
   config: { input: S; can: Gate; module?: ModuleKey | readonly ModuleKey[] },
   run: (input: z.infer<S>, viewer: Viewer) => Promise<R>,
 ) {
-  return async (raw: z.input<S> | FormData): Promise<ActionResult<R>> =>
+  return async (raw: Tabbed<z.input<S>> | FormData): Promise<ActionResult<R>> =>
     settle(async () => {
       const viewer = await getViewer();
       if (!viewer) return { ok: false, code: 'UNAUTHENTICATED', message: 'Please sign in again.' };
@@ -70,9 +81,9 @@ export function action<S extends z.ZodType, R>(
       if (config.can !== 'account' && !workspace) {
         return { ok: false, code: 'FORBIDDEN', message: 'You are not a member of this workspace.' };
       }
-      // M19 (J6): ActionForm sends the workspace its page was opened in. After a switch in another tab that page must
-      // not write into the workspace the person went to.
-      const tab = raw instanceof FormData ? raw.get(TAB_WORKSPACE) : null;
+      // M19 (J6): a page sends the workspace it was opened in. After a switch in another tab that page must not write
+      // into the workspace the person went to.
+      const tab = tabOf(raw);
       if (config.can !== 'account' && tab !== null && tab !== workspace?.id) {
         return {
           ok: false,

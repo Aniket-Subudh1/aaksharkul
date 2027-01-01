@@ -441,8 +441,8 @@ async function SiteSettings() {
   return (
     <Section
       icon={<PageIcon name="link" className="size-8" />}
-      title="Own domain"
-      description="Your workspace on a domain of your own."
+      title="Own domain and site"
+      description="Your workspace on a domain of your own, with a landing page you build."
       action={may.manage && <Main domain={domain} />}
     >
       {(domain?.status === 'waiting' || domain?.status === 'issuing') && <AutoRefresh seconds={10} />}
@@ -485,6 +485,23 @@ async function SiteSettings() {
             </span>
           </Row>
         )}
+        <Row
+          label="Your site"
+          action={
+            may.manage && (
+              <Button asChild variant="outline" size="sm">
+                <Link href="/site">Open site editor</Link>
+              </Button>
+            )
+          }
+        >
+          {site.page.on ? 'Published' : 'Not published'}
+          <span className="text-muted-foreground text-sm">
+            {site.page.on && site.page.publishedAt
+              ? `on ${formatDate(site.page.publishedAt)}`
+              : 'your address shows what you sell, or your sign-in'}
+          </span>
+        </Row>
         {site.paidUntil && <Row label="Included until">{formatDate(site.paidUntil)}</Row>}
       </Rows>
     </Section>

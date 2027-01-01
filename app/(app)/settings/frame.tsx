@@ -28,7 +28,7 @@ const setting = (key: keyof typeof SETTINGS, icon: PageIconName): Item => ({
 export const SECTIONS: readonly Item[] = [
   { key: 'workspace', label: 'Workspace', icon: 'settings' },
   { key: 'brand', label: 'Your brand', icon: 'globe' },
-  { key: 'site', label: 'Own domain', icon: 'link', on: (viewer) => viewerHas(viewer, 'site') },
+  { key: 'site', label: 'Own domain and site', icon: 'link', on: (viewer) => viewerHas(viewer, 'site') },
   setting('lessons', 'lessons'),
   setting('video', 'video'),
   setting('attendance', 'live'),

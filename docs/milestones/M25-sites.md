@@ -274,7 +274,7 @@ Patterns from 04-UX §2; controls from 04-UX §3. Every screen: one main button 
 ### 7.2 Settings → section "Own domain" (with the module on)
 
 - Pattern: a section of the one Settings page (UX-11). Who sees: `site.manage` sees the buttons; anyone with `workspace.settings` sees the values only (UX-03). Region: **live**; while a domain is on its way the page asks again every ten seconds (`AutoRefresh`), because the worker changes how it stands, not the viewer.
-- It is called "Own domain" until Part 3 adds the site's rows; then "Own domain and site" (the owner's yes, 1 Jan 2027).
+- It is called "Own domain and site" since Part 3 (the owner's yes, 1 Jan 2027), and has one more row: **Your site**, "Published" with its day or "Not published" with what the address shows meanwhile, and **Open site editor** for `site.manage`.
 - **With no domain:** the rows "Your address" (the free one, "free, and yours to keep"), "Your domain" ("None yet. Add one if you own a domain: your address works without it.", UX-28) and "Included until". Main button **Add domain**.
 - **With a domain:** its name, how it stands as one small label (UX-16; `statusTone` and `DOMAIN_LABEL` of `lib/format.ts`) and **Remove domain**, on one line. Until it is connected, three steps under it (Add the record, Secure certificate, Connected), in the circles of the set-up checklist.
   - *Waiting:* "Add this record where you bought your domain", then the record as three values, "Type" CNAME, "Name (or Host)" and "Points to (or Value)", the last two each with its **Copy** button, and under them what the last look found and when. Main button **Check now**.
@@ -287,39 +287,51 @@ Patterns from 04-UX §2; controls from 04-UX §3. Every screen: one main button 
 
 ### 7.3 Site editor `app/(site-editor)/site/page.tsx`
 
-- Pattern: **full-screen editor** (UX-06; 04-UX names "a workspace's site"). Its own layout in the `(site-editor)` group: no app sidebar, one `<Suspense>` per page as `(attempt)` and `(room)` do (02 §6.1). Who: `site.manage` and the module; anyone else gets `notFound()`. Region: **live**.
-- Top bar: "← Settings" link · title "Site" with the state ("Saved", "Saving…", "Changes not published", "Published 5 minutes ago") · menu "More" with "Open site" and "Take site offline" · main button **Publish site**.
-- Left pane (360 px on a laptop; the whole screen on a phone, with a "Preview" button that opens the preview full-screen): a list of parts. Choosing one shows its fields below the list; one part open at a time, so the pane fits without scrolling at 1366×768 (UX-21).
-- Right pane: the preview, an `<iframe sandbox="allow-same-origin" srcDoc=…>` rendered **in the browser** from the same template the worker uses (§8.4); "Computer" / "Phone" as two radio buttons set its width (1280 / 375 px, scaled to fit).
-- Saving: each change is saved to `draft` by `saveSiteDraft` 800 ms after typing stops; failure shows "Not saved. Check your connection." beside the title.
+As drawn for the owner and approved on 1 Jan 2027 (https://claude.ai/artifact/8XwedT18w4VvYLk1ZuDy6V); it follows D&D Associates, "Website Builder — Editor Experience" (dribbble.com/shots/27594889).
 
-| Part | Fields and controls |
+- Pattern: **full-screen editor** (UX-06; 04-UX names "a workspace's site"), in the `(site-editor)` group: no app menu, one `<Suspense>` for the page, as `(attempt)` and `(room)` do (02 §6.1). Who: `site.manage` and the module; anyone else does not find it. Region: **live**. `components/site-editor.tsx` (client).
+- Top bar: "← Settings" · the title "Site" with how it stands under it ("Saving…", "Saved · Not published", "Saved · Changes not published", "Published <day and time>", or in red why a save failed) · "Computer" and "Phone" as two radio buttons · a menu "More" with **Open site** and **Take site offline** · the main button **Publish site**. On a phone the title has a row of its own and **Preview** stands in place of the two radio buttons.
+- Left pane (360 px on a laptop; the whole screen on a phone): the parts as a list in three groups, "Look" (Template, Name and logo, Colours), "Sections, in the order they show" (the seven, each with Move up and Move down and the word Shown or Hidden) and "When a link is shared" (Search and sharing). Choosing one shows its boxes in place of the list, under "← All parts": one part open at a time, so the pane fits a laptop's screen (UX-21).
+- Right pane: the draft as the page it would be, which is `/site/preview` in a frame: the same component the address shows (`components/site-page.tsx`), with the draft's pictures, and nothing in it can be pressed. A computer's width (1280) or a phone's (390), made smaller to fit. That one path may stand in a frame of the same site (03 §5.7).
+- Saving: a change is kept in the browser at once and sent by `saveSiteDraft` 800 ms after the last one; only the newest answer says how it stands, and the frame is loaded again once it is saved. **Publish site** waits until the draft is saved.
+
+| Part | Boxes and controls |
 |---|---|
-| Template | Three **radio cards** with a picture of each: "Simple", "Bold", "Academy" (UX-15) |
-| Name and logo | Read-only: the workspace's name and logo, link "Change in Settings" |
-| Colours | "Main colour", "Second colour": each a colour box with its `#RRGGBB` code in a text box beside it. No contrast warning is needed: the text colour on each is chosen by §10.5 |
-| Welcome | "Show this section" checkbox; "Headline" text box (80); "Short line" text area (200); "Button text" text box (30); "Picture (optional)" drop area |
-| Courses | "Show this section"; "Heading" text box; "Courses": search box with checkboxes over the workspace's listed courses; chosen ones listed below, each with Remove, Move up, Move down (≤ 24) |
-| About | "Show this section"; "Heading"; "Text" text area that grows (2,000); "Picture (optional)" drop area |
-| Teachers | "Show this section"; "Heading"; the people as read-only rows (photo, name, line) with Edit and Remove (Undo for 5 s, UX-27); "Add a person" opens a small modal: "Name" text box, "One line about them" text box, "Photo (optional)" drop area; ≤ 12 |
-| Reviews | "Show this section"; "Heading"; read-only: "Shows the newest four- and five-star reviews of the courses above." |
-| Questions | "Show this section"; "Heading"; rows with Edit and Remove; "Add a question" modal: "Question" text box (150), "Answer" text area (1,000); ≤ 12 |
-| Contact | "Show this section"; "E-mail (optional)" e-mail box; "Phone (optional)" and "WhatsApp number (optional)" phone boxes with "+91" before; "Address (optional)" text area (300) |
-| Search and sharing | "Page title (optional)" text box with a count of 60; "Description (optional)" text area with a count of 160; "Share picture (optional)" drop area; read-only preview of how a link looks when shared |
-| Order | Each section row in the list has Move up / Move down (UX-15: no dragging needed) |
+| Template | Three choices as radio buttons in cards, each with one line about it: "Simple", "Bold", "Academy" (UX-15) |
+| Name and logo | Read-only: the workspace's logo or building and its name, and **Change in Settings** |
+| Colours | "Main colour", "Second colour": each a colour box and a text box with its `#RRGGBB` code, kept only once it is a colour. Words on each are made dark or white by the page (§10.5) |
+| Every section | "Show this section": a switch |
+| Welcome | "Headline" (80), "Short line" (200, a text area), "Button text" (30), each with a count of what it has taken; "Picture (optional)": **Choose a picture**, then the picture with **Change picture** and **Remove** |
+| Courses | "Heading"; the chosen pages on sale as rows with Move up, Move down and Remove, one no longer on sale saying so; **Add courses** opens a window with a search box and tick boxes over what the workspace has on sale, twenty at a time (`searchSiteListings`), up to 24 in all |
+| About | "Heading"; "Text" (2,000, a text area); "Picture (optional)" |
+| Teachers | "Heading"; the people as rows (name, line) with Move up, Move down, Edit and Remove; **Add a person** opens a small window: "Name", "One line about them (optional)", "Photo (optional)"; up to 12 |
+| Reviews | "Heading"; a line that says what it shows |
+| Questions | "Heading"; rows with Move up, Move down, Edit and Remove; **Add a question** opens a small window: "Question" (150), "Answer" (1,000); up to 12 |
+| Contact | "E-mail (optional)", kept once it is an address; "Phone (optional)" and "WhatsApp number (optional)" with "+91" before, kept once they are ten digits; "Address (optional)" (300) |
+| Search and sharing | "Page title (optional)" (60), "Description (optional)" (160), "Share picture (optional)", and a small card of how a shared link will look |
 
-- Publish errors stay in the top bar; the draft is never lost.
+- Removing a person, a question or a course offers **Undo** for five seconds (UX-27). **Take site offline** asks first: "Take your site offline? Your address will show your course list instead, or your sign-in page if you sell nothing. Your site stays here as a draft."
+- A failed Publish says "We could not publish your site. Try again in a minute." The draft is never lost.
 
 ### 7.4 and 7.5
 
 Built in M19 T7b (the sign-in on an address, `/not-a-member`); an own domain uses them as they are.
 
-### 7.6 The published landing page (static, R2)
+### 7.6 The published landing page — `components/site-page.tsx`
 
-- Pattern: a public page with no script. Header: logo, name, link "Sign in" (to `/home` on the same address). Sections in the chosen order. Footer, always: "Courses are sold by Devsomeware Private Limited through Aaksharkul." with links "Terms", "Refunds", "Privacy", "Grievance officer" to M21's legal pages on the main site (01 §8: the seller's name and terms must be shown), and "© <year> <Workspace name>".
-- Course card: cover, title, "Rs 499" (or "Free"), "★ 4.6 (23)" when it has five or more reviews, button "View course" to `/c/<course slug>` on the same address (M21's route).
-- Contact: `mailto:`, `tel:` and `https://wa.me/91<number>` links.
-- Works from 360 px; no scrolling sideways; text 16 px; contrast by §10.5.
+As drawn for the owner and approved on 1 Jan 2027 (the same canvas). One component with three looks, used by the address and by the editor's frame:
+
+- **Simple** follows the workspace's own public page as approved on 27 Dec 2026 and Budiarti R., "Online Course Landing Page" (dribbble.com/shots/26497165): the words beside the picture on a tint of the workspace's colour; its building stands where it has chosen no picture.
+- **Bold** follows Afif Bimantara for Agensip, "Naranja - Online Course Landing Page" (dribbble.com/shots/26386769): large words on the colour itself, a tilted block behind the picture, About as a statement on a tint, Teachers on a band of the second colour.
+- **Academy** follows Gagandeep, "Coaching Institute Website Design for Kalam Academy" (dribbble.com/shots/27971234): the words in the middle under a small label with the workspace's name, the picture under them, headings with a dot and a line, questions in two columns.
+
+It stands in the frame of the workspace's public pages (`app/(public)/school/[workspace]/layout.tsx`): the logo or building and the name with **Sign in** at the top, and at the foot the seller's name with the legal pages, as the law asks (01 §8). A workspace with a landing page has the module, so there is no "Powered by".
+
+- Sections in the chosen order; one that is switched off, or has nothing to show (no course still on sale, no review yet, no person, no question, no way to reach), is left out.
+- A course's card is M21's own (`ListingCard`): cover, title, rating, price, leading to `/c/<slug>` on the same address. With more on sale than the page shows, "See all N on sale" leads to the whole list (`/?page=1`).
+- Contact: `mailto:`, `tel:` and `https://wa.me/91<number>` links, built by us. Questions are `<details>`, so the page needs no script of its own.
+- The workspace's two colours are set on the page (`--brand` and its tones, `--site-second`); both are `#RRGGBB`, checked by `SiteConfig` where a page is saved and where one is read.
+- Works from 360 px with no scrolling sideways; its own words are 16 px.
 
 ### 7.7 A domain nobody has
 
@@ -367,15 +379,18 @@ M19 J14's page, also for an own domain that is unknown, removed or whose workspa
 
 | Function | Gate | Does |
 |---|---|---|
-| `getSiteEditor()` | `site.manage`, module `site` | `{ config, on, publishedAt, changed, workspace: { name, kind, logo }, url, chosen: [{ id, title, onSale }] }`: the draft, or `defaultSiteConfig` from the workspace's name and the newest of what it sells while nothing is saved; `changed` when the draft is not what the address shows; `chosen` is what its Courses section names, one no longer on sale saying so. Writes nothing |
+| `getSiteEditor()` | `site.manage`, module `site` | `{ config, on, publishedAt, changed, workspace: { name, kind, logoKey }, url, chosen: [{ id, title, onSale }] }`: the draft, or `defaultSiteConfig` from the workspace's name and the newest of what it sells while nothing is saved; `changed` when the draft is not what the address shows; `chosen` is what its Courses section names, one no longer on sale saying so. Writes nothing |
 | `getPublishedSite(at)` | public | the page the address or own domain `at` shows: `{ workspace: { id, slug, domain, kind, brand }, config, cards, reviews }`, or null where the workspace is not active, has no module `site`, or has none published. `cards` are the chosen pages still on sale, in the order chosen (`getSiteCards`, `lib/data/store-public.ts`); `reviews` the six newest of four or five stars of them, while that section is on. Kept (02 §6.3) |
 | `sitePictureAt(at, id)` | public | the key of a picture the page published at `at` uses, by the file's own id; null for any other file |
+| `getSitePreview()` | as `getSiteEditor` | the draft as the page it would be: `{ workspace, config, cards, reviews, onSale }`, read now, for the editor's frame |
+| `findSiteListings(q, page)` | `site.manage`, module `site` | what the workspace has on sale, by words of its title, twenty at a time, newest first (`listOnSale`, `lib/data/store-public.ts`): the list the Courses section is chosen from |
 
 | Action | Gate | Input | Does | Errors | Audit |
 |---|---|---|---|---|---|
 | `saveSiteDraft` | `site.manage`, module `site` | a `SiteConfig` | keeps it as the draft, making the record at the first save | `VALIDATION` for what no page may hold, "Choose the picture again." for a picture that is not a `site-picture` upload of this workspace, "Choose from what you have on sale." for a page that is not its own; `RATE_LIMITED` (`site-save`, person, 60 a minute) | — |
 | `publishSite` | the same | `{}` | the draft becomes `published`, `on` is set; with nothing saved, the page a workspace starts from. Expires `store:ws:<id>` | as `saveSiteDraft` checks | `site.published` |
 | `takeSiteOffline` | the same | `{}` | `on` goes; the draft and the page last published stay. Expires `store:ws:<id>` | `CONFLICT` "Your site is offline already." | `site.unpublished` |
+| `searchSiteListings` | the same | `{ q ≤ 80, page }` | `findSiteListings`, for the window that adds courses | — | — |
 
 A page on a list that is no longer on sale is kept on the draft and not shown: saving another change must not fail for it.
 
@@ -395,7 +410,7 @@ The landing page is a page of the app (D40): `/school/<workspace>`, which `proxy
 
 **Publish site** copies the draft and expires the kept reads of the workspace's public pages (`store:ws:<id>`), so the next visit shows it; **Take site offline** expires them too. Turning the module off, suspending the workspace and a change of what it sells expire the same tag, as they did.
 
-**Templates** (T14): `lib/sites/templates/{simple,bold,academy}.tsx`, parts that hold no data of their own. The address and the editor's preview render the same ones.
+**Templates** (T14): one component with three looks, `components/site-page.tsx` (§7.6), which holds no data of its own. The address and the editor's frame render the same one, so the preview cannot differ from the page. It is a component of the app, used by two routes (03 §6.4), not the `lib/sites/templates/` of December's plan, which was for pages made into files.
 
 ### 8.5 Looking at a domain — `worker/jobs/sites.ts` (`sync/checkDomain`, `sync/siteNightly`)
 
@@ -649,7 +664,7 @@ Three parts (D40), each live by itself. Within a part the order is a dependency 
 |---|---|---|---|---|
 | T12 | Data: a draft and what is published, the page's settings, pictures | `lib/models/site.ts`, `lib/schemas/{sites,uploads}.ts`, `lib/domain/sites.ts` | §10.6's vectors pass | `M25(models): a site's draft and what is published` |
 | T13 | Server: save a draft, publish, take offline; the address shows the page | `lib/data/sites.ts`, `app/(site-editor)/site/actions.ts`, M21's workspace page and `proxy.ts` | a published site is what a visitor gets, and what it sells when there is none | `M25(sites): publish a landing page at the address` |
-| T14 | Mock-ups for the owner of the three templates (laptop, tablet, phone) and of the editor; then both as drawn | `lib/sites/templates/*.tsx`, `components/site-editor.tsx`, `app/(site-editor)/**`, 03 §6.4 | J5 works; the preview is the page | `M25(editor): three templates, a live preview and Publish site` |
+| T14 | Mock-ups for the owner of the three templates (laptop, tablet, phone) and of the editor; then both as drawn | `components/site-page.tsx`, `components/site-editor.tsx`, `app/(site-editor)/**`, the workspace's public page and its layout, `next.config.ts`, 03 §6.4 | J5 works; the preview is the page | `M25(editor): three templates, a live preview and Publish site` |
 | T15 | Tests, the UX checks, the load | `tests/e2e/{sites,ux}.spec.ts`, `tests/load/store.js` | §15 green; AC-M25-18 | `M25(tests): the editor, the published page and their load` |
 
 **T5.** In two steps. *Other names let in* is the file alone (`infra/caddy.json`, written and tried on a laptop copy on 1 Jan 2027, and on the main server since that evening with the owner's yes): the main site's name beside `www.` in the first certificate rule, so that it is never asked of the app; a last rule that asks first for any other name; a last route on port 443 and a last page route for any other name, after our own, which stay as they were. *One certificate for every address* needs Caddy's DNS module and the owner's token. The change is put in place as `infra/README.md` says for `caddy.json`: checked on the server with `caddy validate`, the old file kept beside it, then a reload. Adding the DNS module replaces Caddy's program, which needs a restart of about a second: at a quiet hour, with the owner's yes. The token is the owner's to allow, and is never printed. Three things go with it, found by the review of Part 2: on a workspace's own domain the server sends `Strict-Transport-Security` without `includeSubDomains` (§11); the bucket's rule for pages of any origin (`scripts/s3-setup.ts`, 03 §5.4) is applied on the server with its own settings, never from a laptop, with the owner's yes; and `/api/address/known` is asked there by the machine's number, as the file has it, since it answers nobody who asks by a name (§8.1).
@@ -706,9 +721,9 @@ Three parts (D40), each live by itself. Within a part the order is a dependency 
 - **AC-M25-11** Signing out on the own domain ends that session and no other; **Sign out everywhere** ends all.
 - **AC-M25-12** A cookie copied from one address to another by `curl` gives no viewer.
 - **AC-M25-13** A Server Action from another origin is rejected, and `/api/beacon` answers 403 to a foreign `Origin`.
-- **AC-M25-14** Publishing with defaults (zero typed entries) writes `h/<host>/index.html` for each active address; its HTML contains no `<script>` and its response carries the CSP of §11 (Worker unit test and staging `curl -sI`).
-- **AC-M25-15** A price change through M21's listing action is on the published page within 60 seconds on staging; checkout charges the new price.
-- **AC-M25-16** Turning the site offline, removing the domain, turning the module off and suspending the workspace each remove the published page(s) within 60 seconds.
+- **AC-M25-14** Publishing with defaults (zero typed entries) shows the landing page at the workspace's address and at its connected domain to someone not signed in; nothing a workspace typed is markup or script on it.
+- **AC-M25-15** A price on the published page is the one M21's own page reads, from the same kept read: a change through M21's listing action expires both at once.
+- **AC-M25-16** Taking the site offline, turning the module off and suspending the workspace each take the published page away at the next visit; removing the domain leaves it at the address.
 - **AC-M25-17** Every public page has a title, a description, a canonical link to its own address and `og:title`, `og:description` and, where it has a cover or a logo, `og:image`, in the `<head>` a reader without script gets; `robots.txt` and `sitemap.xml` answer on every host as §8.7 says.
 - **AC-M25-18** The k6 variant with workspace hosts passes 300 requests a second at p95 < 800 ms.
 - **AC-M25-19** No secret is new in the app (D40): the token of T5 is on the main server alone, for its web server, and `npm run check:bundle` stays clean.

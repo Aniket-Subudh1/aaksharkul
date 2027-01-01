@@ -7219,3 +7219,57 @@ The landing page's look, shown before it is built (04-UX). **Nothing of it is co
 - **On a look server** (a build of the working tree, a throwaway local database seeded with three made-up workspaces): each template at 1440, 834 and 390 has no sideways scrolling, no cut text, no picture that failed and nothing in the console; the editor's twelve states the same, with no request that failed; the server wrote no error. Every board was opened and looked at, which found and put right: teachers' names cut on a phone, a hidden picture that still loaded, the phone's top bar cutting its title, the phone's preview showing the computer's layout, and the window that adds courses saying nothing when all are on the page.
 - **In the repository, with the working tree:** `npm test` 2,315 of 2,315; `tsc` and `eslint` clean on the changed files; `isolation`, `isolation-routes`, `permissions` and `sites` 71 of 71.
 - **Not verified:** the whole integration suite and any browser test on this tree; the UX checker's own measurements on the editor (T15); saving, publishing and a picture's upload through the editor in a browser (the pictures show a seeded page).
+
+### 2027-01-01 · M25/T14, the landing page's three templates and its editor, as drawn · Claude Code
+
+The owner looked at the canvas and said "yes build the screens as drawn, push it and deploy both". This is what the pictures were made from, with what the part's one review found put right. Committed; the push is the entry after the next.
+
+**Created**
+
+- `components/site-page.tsx`: the landing page in its three looks (Simple, Bold, Academy), from a `SiteConfig` and what its caller read.
+- `components/site-editor.tsx`: the full-screen editor (client).
+- `app/(site-editor)/site/page.tsx` and `app/(site-editor)/site/preview/page.tsx`: the editor, and the draft as the page it would be, for the editor's frame.
+
+**Changed**
+
+- `app/(public)/school/[workspace]/[[...page]]/page.tsx`, `layout.tsx`: the address's `/` shows a published page first, with its words for a shared link; the whole list keeps `/?page=1`; the frame wears a workspace that has a page and sells nothing.
+- `app/(app)/settings/page.tsx`, `frame.tsx`: the section is "Own domain and site", with the row **Your site** and **Open site editor**.
+- `app/(site-editor)/site/actions.ts`: `searchSiteListings`; the first save by two at once.
+- `lib/data/sites.ts`: `getSitePreview`, `findSiteListings`, `page` in `getSiteSection`, the logo by its key; the kept read is tagged before it answers. `lib/data/store-public.ts`: `listOnSale`. `lib/data/listings.ts`: the workspace's tag goes with every change of its status or modules.
+- `lib/action.ts`: a call made with an object may name the workspace its page was opened in (`$ws`), as a form does. **A contract's change** (03 §2): no caller breaks, since the name is optional.
+- `next.config.ts`: `/site/preview` may stand in a frame of the same site.
+- Tests: `tests/integration/sites.test.ts` (one case new, three checks more), `isolation.test.ts` (three entries).
+- Documents: `docs/milestones/M25-sites.md` (§7.2, §7.3 and §7.6 as built; §8.2, §8.4; AC-M25-14 to 16; the task's files), `docs/03-ENGINEERING.md` (`action()`, §5.7's one exception, §6.4's two components), `docs/02-ARCHITECTURE.md` (the route group), this file.
+
+**What the one review of Part 3 found, and what was done** (a reader with fresh eyes, who read and ran nothing; each finding was checked against the code before it was acted on)
+
+1. **A page left open while its person switched workspace in another tab wrote into the workspace they went to**, and could publish there: the guard of M19 read a form only. Every call of the editor now names its workspace, and `action()` checks it for an object too. Tested.
+2. **A picture that arrived undid what was typed while it was sent.** A change is now made to the draft as it stands, not as it stood when the change began; a person's window waits for its photo.
+3. **A failed Publish or Take offline said nothing, and a call that never arrived left the editor waiting for ever.** Both are said in red where the page's state stands; a failed save has **Try again**.
+4. **A suspended workspace that sells nothing kept its landing page for up to an hour:** its tag was expired only when a listing changed. It goes with every change of status or modules now. Tested.
+5. **Leaving within 800 ms of a change lost it.** It is sent on the way out; closing the tab asks first.
+6. **Publish could publish an older draft after a failed save.** It waits for a saved one.
+7. **The e-mail box took addresses the server refuses,** after which nothing saved. It uses the server's own rule.
+8. **Undo put the whole page back,** with anything typed since. It puts back what was removed, where it was.
+9. **"No page here" was kept without a tag** while the add-on was off. The read is tagged as soon as the workspace is known.
+10. **A search that failed said "Nothing on sale matches."** It says it could not read the list.
+11. **Beside a landing page, the list's first page called `/` its own address.** It is `/?page=1` there, also where the address leads on to the domain.
+12. **The milestone named `logo` where the code has `logoKey`.** Put right.
+
+Of what the review could not prove: two first saves at the same moment are handled (the second writes into what the first made). Left as they are, and as they were before: one kept entry for each made-up address, as for what a workspace sells; a search of titles that no index serves, within one workspace's own pages on sale.
+
+**Not done**
+
+- **T5's second step** and **AC-M25-07** (a real domain on the live site), which wait for the owner's token and a name of his.
+- **Not tried:** the editor on a real phone; a landing page's pictures against the live bucket.
+
+**Assumptions**, as the drawing's entry has them: one component with three looks, in `components/`; the preview is the real page in a frame; "See all N on sale" where a workspace sells more than its page shows; the editor stands on the main site, where staff work.
+
+**Open questions** — none.
+
+**Verification**
+
+- **Unit:** `npm test`, 2,315 of 2,315. **Types, lint, format:** `next typegen` and `npx tsc --noEmit` clean for the repository's files; `eslint` and `prettier --check` on every changed file clean.
+- **Integration, the whole suite in six parts:** 1,601 of 1,601 (331, 232, 270, 226, 225 and 317).
+- **In a browser, on a build of this tree,** no server writing an error: `sites` 8 of 8, `store` 14 of 14, the walk of a student of a workspace with its own domain, and the walk of the editor (the entry of T15).
+- **`npm run check:bundle`** clean; **`build-clean.sh`** on the commit before the push.
