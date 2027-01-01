@@ -722,6 +722,15 @@ Two exceptions to 04-UX are asked for, and go into its §6 with the task that bu
 | The question sheet and the marking desk | UX-06 | two more full-screen editors: each is where somebody works for an hour |
 | The question sheet | UX-22 | fifty questions are longer than two screens. Questions are folded to one line each, 25 at a time, and the open card, the count and the main button stay in view |
 
+### 7.0 Our own names, and one look with the whole app
+
+The owner, 2 January 2027, while Part 1 was being built: "we should have our own naming convention more user friendly more ui ux and mostly this is the part of the whole system and should have ui ux inspired from top websites from the awwars". It binds every screen of this milestone:
+
+- **One name for one thing, in the words a teacher or a student would use**, and the same name in every menu, button, message and file (UX-32). These are ours: *question sheet*, *open card*, *Bring a paper*, *Ready* and *Please look* · *From a plan* · *Objections and mistakes* · *Check my device* and *Ready on this phone* · *Photograph your pages*, *receipt* · *marking desk*, *marking points*, *How this is marked* · *review list*, *Sit without a camera* · *Results are final* · *Practise my mistakes* · *Where my time and marks went* · *Send to my parent* · *Read paper sheets*, *Doubts* · *Codes*, *I have a code* · *Came after the end*. A new one is added here with the screen that first uses it.
+- **It is a part of Aaksharkul, not a product inside it.** Every screen uses the app's own shell, cards, colours, type and pictures (04 §4, 03 §6), so nobody can tell where "the exam part" begins.
+- **The ideas come from award-winning sites**, from Awwwards first: how type, space and movement guide the eye. Each drawing names the site or design behind each of its parts, as with M20 to M25. It is never drawn after another exam product's screen.
+- **Checked before he sees it:** the screen's words and layout against other exam products we know, and against 04-UX rule by rule.
+
 ### 7.1 Late answers (Part 1)
 
 **The page where a test is taken** (`/take`, as it is).
