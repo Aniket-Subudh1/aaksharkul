@@ -7410,3 +7410,35 @@ On the owner's word: "start with the lost answers fix build this only and deploy
 - A page of the app loaded 120 times on that build, at phone and laptop size, on a computer at full speed and one slowed four times: never drawn twice.
 - `npm run check`: lint (one warning, in `tests/integration/meetings.test.ts`, there before), types and 2,335 unit tests pass; `npm run test:edge`: 34 pass.
 - Not run on the final build: the other files of the browser suite, and `ux` for everyone but a student and a teacher. Those files had passed on the build before the last change (where `OwedAnswers` sits), one test of `members` apart, which that run did not reach.
+
+### 2027-01-02 · M27/T4, Indian scripts on paper · Claude Code
+
+**Created** — `worker/fonts/` (new: Noto Sans for Bengali, Devanagari, Gujarati, Gurmukhi, Kannada, Malayalam, Odia, Tamil and Telugu, regular and bold, 2 MB in all, and their licence), `tests/pdf-text.ts` (new: reads the words of a PDF; three tests each had a copy of it, and it now reads Indian words too).
+
+**Changed**
+
+- `lib/domain/test-files.ts`: `scriptRuns` in place of `pdfSafe`. It cuts a text where its font changes; a letter that no font holds is still "?". The two full stops of Hindi and the rupee sign are printed now.
+- `worker/pdf.ts`: `write` and `grid` set what people and schools typed, in any of the scripts and with several in one line. `facts`, `table` and the certificate use them. They take the place of pdfkit's table and of the sentence that was centred by hand. A joined letter is stored in a PDF as its shape, so each Indian run also says what it reads as: names can be copied and searched.
+- `worker/jobs/test-files.ts` (heading and figures), the three integration tests, `package.json` (pdfkit 0.17.2 → 0.21.0), 03 §1.2, this file.
+
+What a reader of an English file may notice: the figures at the top of a scorecard are spaced by what they hold and no longer equally; an answer longer than a page goes on over the next one, where it was cut with "…" before; the school's name stands 2 points higher.
+
+**Not done**
+
+- The question paper of AC-M27-06 is not printed by the app yet (T24). It will use the same `write`.
+- Urdu, Santali (Ol Chiki) and Manipuri (Meetei Mayek) letters still print "?": RES-05 names nine scripts. So do Greek letters and signs such as √.
+
+**Assumptions**
+
+- pdfkit 0.21.0 and not 0.22.0, which was one day old. Both bring the same repaired letter shaper (`fontkit` 3.1.1); the one in use before stopped with an error on common Telugu, Malayalam and Gurmukhi words.
+- A name on a certificate is in Noto Sans when it is in an Indian script, where a Latin one is in Times: a second family of fonts was not worth its size.
+
+**Open questions** — none.
+
+**Verification**
+
+- `npx vitest run --project unit lib/domain/test-files.test.ts`: 28 failed before, 38 pass. `npm run check`: lint, types and 2,335 tests pass.
+- `npx vitest run --project integration` for `results`, `store-certificates` and `store-invoices`: 10, 14 and 16 pass. The new test makes a scorecard and a certificate for a school with a Hindi name and students with Odia and Tamil names, and reads every word back.
+- By eye: those files; a sheet of hard joined letters in the nine scripts, regular and bold, each line beside the same line set by Chrome, where no letter differed; a certificate with a name of two lines and five scripts on it; an answer of 700 words over four pages, all of them there; an English report beside the same one from the code before.
+- 800 pages of reports: 1.3 s where it took 1.9 s, and half the size; in Hindi 1.7 s.
+- Not verified: a file made on the server, and paper out of a printer.

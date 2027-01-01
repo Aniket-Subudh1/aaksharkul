@@ -1,4 +1,3 @@
-import { inflateSync } from 'node:zlib';
 import type { Types } from 'mongoose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET as download } from '@/app/api/files/[...key]/route';
@@ -16,6 +15,7 @@ import { Workspace } from '@/lib/models/workspace';
 import { computeQueue, mailQueue } from '@/lib/queue';
 import { storeInvoice, storeSweep } from '@/worker/jobs/store';
 import { makeOffering, makeUser, newId, signInAs, signInAtAddress, TEST_WORKSPACE_ID } from '../factories';
+import { pdfText } from '../pdf-text';
 import { switchBrowser } from '../next-request';
 
 // M21 T10 (STO-06): the tax invoice of a sale and the credit note of its refund: numbered in one series a financial
@@ -53,17 +53,6 @@ const SELLER = {
 let slug = '';
 let workspaceName = '';
 let n = 0;
-
-// The text a PDF prints: pdfkit writes it as hex strings inside its compressed content streams.
-function pdfText(pdf: Buffer): string {
-  const parts: string[] = [];
-  for (let at = pdf.indexOf('stream\n'); at !== -1; at = pdf.indexOf('stream\n', at + 1)) {
-    if (pdf.subarray(at - 3, at).toString() === 'end') continue;
-    const body = inflateSync(pdf.subarray(at + 7, pdf.indexOf('\nendstream', at))).toString('latin1');
-    for (const match of body.matchAll(/<([\da-f]+)>/g)) parts.push(Buffer.from(match[1], 'hex').toString('latin1'));
-  }
-  return parts.join('');
-}
 
 // A sale of Rs 499 by the workspace's own link, already given to its learner (M21 §10.1's first row).
 async function sold(

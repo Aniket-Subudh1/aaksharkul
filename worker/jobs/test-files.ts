@@ -11,7 +11,7 @@ import { countedAttempt } from '@/lib/domain/attempts';
 import { difficultyLabel, rankAll } from '@/lib/domain/results';
 import { docOf, plainText } from '@/lib/domain/rich-text';
 import { contactOf } from '@/lib/domain/student-id';
-import { codeFromBytes, earnsCertificate, pdfSafe } from '@/lib/domain/test-files';
+import { codeFromBytes, earnsCertificate } from '@/lib/domain/test-files';
 import { buildKey, sanitizeFileName } from '@/lib/domain/uploads';
 import { formatDate, formatDateTime, formatPct, ITEM_LABEL, ordinal } from '@/lib/format';
 import { deleteObjects, uploadFromFile } from '@/lib/integrations/storage';
@@ -37,6 +37,7 @@ import {
   logoAt,
   facts,
   footer,
+  grid,
   INK,
   LOGO,
   MARGIN,
@@ -44,6 +45,8 @@ import {
   RULE,
   SHADE,
   table,
+  widthOf,
+  write,
   writePdf,
 } from '@/worker/pdf';
 
@@ -104,11 +107,15 @@ function heading(doc: PDFKit.PDFDocument, what: string, test: Test, context: Con
   if (issuer?.logo) logoAt(doc, issuer.logo, MARGIN, 42, 34);
   if (!issuer) doc.image(LOGO, MARGIN, 42, { height: 34 });
   const left = issuer && !issuer.logo ? MARGIN : MARGIN + 46;
-  doc
-    .font('Helvetica-Bold')
-    .fontSize(7.5)
-    .fillColor(MUTED)
-    .text(pdfSafe(issuer?.name ?? BRAND.product).toUpperCase(), left, 48, { characterSpacing: 0.6 });
+  write(doc, (issuer?.name ?? BRAND.product).toUpperCase(), {
+    x: left,
+    y: 46,
+    width: MARGIN + contentWidth(doc) - left,
+    size: 7.5,
+    bold: true,
+    color: MUTED,
+    spacing: 0.6,
+  });
   doc.font('Helvetica-Bold').fontSize(17).fillColor(INK).text(what, left, 61);
   doc
     .moveTo(MARGIN, 104)
@@ -116,16 +123,9 @@ function heading(doc: PDFKit.PDFDocument, what: string, test: Test, context: Con
     .lineWidth(0.75)
     .strokeColor(RULE)
     .stroke();
-  doc
-    .font('Helvetica-Bold')
-    .fontSize(13)
-    .fillColor(INK)
-    .text(pdfSafe(test.title), MARGIN, 118, { width: contentWidth(doc) });
-  doc
-    .font('Helvetica')
-    .fontSize(9)
-    .fillColor(MUTED)
-    .text(pdfSafe(context.line), { width: contentWidth(doc) });
+  const across = { x: MARGIN, width: contentWidth(doc) };
+  write(doc, test.title, { ...across, y: 118, size: 13, bold: true, color: INK });
+  write(doc, context.line, { ...across, y: doc.y, size: 9, color: MUTED });
   doc.moveDown(1);
 }
 
@@ -134,31 +134,28 @@ function subhead(doc: PDFKit.PDFDocument, text: string) {
   doc.moveDown(0.4);
 }
 
-// Shaded figures in a row: a small label over each value.
+// Shaded figures in a row: a small label over each value. Each gets the width it asks for beside the others, so a
+// rating such as "Recommended" stays whole.
 function tiles(doc: PDFKit.PDFDocument, figures: [string, string][]) {
   doc.moveDown(0.8);
-  doc.table({
-    position: { x: MARGIN },
-    maxWidth: contentWidth(doc),
-    // Each at least as wide as its value, so a rating such as "Recommended" never breaks.
-    columnStyles: figures.map(([, value]) => ({
-      minWidth: doc.font('Helvetica-Bold').fontSize(12).widthOfString(pdfSafe(value)) + 17,
-    })),
-    defaultStyle: { border: false, backgroundColor: SHADE, textColor: INK },
-    data: [
-      figures.map(([label]): PDFKit.Mixins.CellOptions => ({
-        text: label,
-        textColor: MUTED,
-        font: { src: 'Helvetica', size: 8 },
-        padding: [8, 8, 1, 8],
-      })),
-      figures.map(([, value]): PDFKit.Mixins.CellOptions => ({
-        text: pdfSafe(value),
-        font: { src: 'Helvetica-Bold', size: 12 },
-        padding: [1, 8, 8, 8],
-      })),
+  const asked = figures.map(
+    ([label, value]) => Math.max(widthOf(doc, label, 8, false), widthOf(doc, value, 12, true)) + 17,
+  );
+  const each = contentWidth(doc) / asked.reduce((sum, width) => sum + width, 0);
+  grid(
+    doc,
+    asked.map((width) => width * each),
+    [
+      {
+        cells: figures.map(([label]) => label),
+        size: 8,
+        colors: figures.map(() => MUTED),
+        fill: SHADE,
+        pad: [8, 8, 1],
+      },
+      { cells: figures.map(([, value]) => value), size: 12, bold: true, fill: SHADE, pad: [1, 8, 8] },
     ],
-  });
+  );
 }
 
 function figureTiles(figures: ResultFigures): [string, string][] {

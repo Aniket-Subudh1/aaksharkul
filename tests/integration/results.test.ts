@@ -1,4 +1,4 @@
-import { inflateRawSync, inflateSync } from 'node:zlib';
+import { inflateRawSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { QueueEvents } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -24,6 +24,7 @@ import { Assessment, type AssessmentDoc } from '@/lib/models/assessment';
 import { AuditLog } from '@/lib/models/audit-log';
 import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
+import { Membership } from '@/lib/models/membership';
 import { Notification } from '@/lib/models/notification';
 import { Offering } from '@/lib/models/offering';
 import { Submission } from '@/lib/models/submission';
@@ -46,6 +47,7 @@ import {
   signInAs,
   TEST_WORKSPACE_ID,
 } from '../factories';
+import { pdfText } from '../pdf-text';
 
 // TP-12: the worker's files land here instead of storage. M25: a workspace's logo is read from it, a small JPEG here.
 const { objects, deleted, logo } = vi.hoisted(() => ({
@@ -396,19 +398,6 @@ describe('published results (TP-11)', () => {
   });
 });
 
-// The text a PDF prints: pdfkit writes it as hex strings inside its compressed content streams. A JPEG's stream is
-// the picture as it is, not compressed text.
-function pdfText(pdf: Buffer): string {
-  const parts: string[] = [];
-  for (let at = pdf.indexOf('stream\n'); at !== -1; at = pdf.indexOf('stream\n', at + 1)) {
-    if (pdf.subarray(at - 3, at).toString() === 'end') continue;
-    if (pdf.subarray(pdf.lastIndexOf('<<', at), at).includes('/DCTDecode')) continue;
-    const body = inflateSync(pdf.subarray(at + 7, pdf.indexOf('\nendstream', at))).toString('latin1');
-    for (const match of body.matchAll(/<([\da-f]+)>/g)) parts.push(Buffer.from(match[1], 'hex').toString('latin1'));
-  }
-  return parts.join('');
-}
-
 // Every file in an .xlsx (a zip), read through its central directory.
 function unzip(zip: Buffer): string {
   const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
@@ -541,6 +530,54 @@ describe('files made from the results (TP-12)', () => {
     expect(await requestTestFile(form(certificate))).toMatchObject({ code: 'FORBIDDEN' });
     expect(await getCertificate(code)).toMatchObject({ pct: 66.67, valid: false });
     expect(await getCertificate('AAAAA-AAAAA')).toBeNull();
+  }, 60_000);
+
+  it('print names, titles, questions and ratings in the Indian script they were written in (RES-05)', async () => {
+    const title = 'इकाई परीक्षा 1 · ଓଡ଼ିଆ';
+    const question = 'वृक्ष को தமிழ் में क्या कहते हैं? ₹5';
+    const school = 'सरस्वती विद्या मंदिर';
+    const w = await world({ title });
+    const before = await Workspace.findById(TEST_WORKSPACE_ID, { name: 1, modules: 1 }).lean();
+    try {
+      await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $addToSet: { modules: 'site' }, $set: { name: school } });
+      await Assessment.updateOne(
+        { _id: w.aid, 'items._id': w.q.q1 },
+        { $set: { 'items.$.prompt': doc(question), 'items.$.options.0.text': 'மரம்' } },
+      );
+      const [a, b] = w.students;
+      await Membership.updateOne({ userId: a._id }, { $set: { name: 'ପ୍ରିୟା ଦାସ' } });
+      await Membership.updateOne({ userId: b._id }, { $set: { name: 'தமிழ்ச்செல்வி' } });
+      await signInAs(w.faculty);
+      await saveResultRules(
+        rules(w, { certificateFrom: '30', 'bandLabel[]': ['बहुत अच्छा'], 'bandMin[]': ['30'], showAnswers: 'true' }),
+      );
+      const first = await take(w, a, { q1: w.o.right1, q2: w.o.right2, text: ESSAY }, 2);
+      const second = await take(w, b, { q1: w.o.wrong1, q2: w.o.right2, text: 'A tree.' }, 1);
+      await Assessment.updateOne({ _id: w.aid }, { $set: { closesAt: new Date(Date.now() - MIN) } });
+      await signInAs(w.faculty);
+      await publishResults({ assessmentId: w.aid });
+      await statsFor(w.aid);
+      for (const [who, submissionId, name] of [
+        [a, first, 'ପ୍ରିୟା ଦାସ'],
+        [b, second, 'தமிழ்ச்செல்வி'],
+      ] as const) {
+        await signInAs(who);
+        for (const [kind, more] of [
+          ['certificate', []],
+          ['scorecard', [question, 'மரம்']],
+        ] as const) {
+          expect(await requestTestFile(form({ assessmentId: w.aid, kind }))).toMatchObject({ ok: true });
+          const { bytes } = await madeFile({ assessmentId: w.aid, kind, submissionId });
+          const printed = pdfText(bytes);
+          for (const text of [school, name, title, 'बहुत अच्छा', ...more]) expect(printed, kind).toContain(text);
+        }
+      }
+    } finally {
+      await Workspace.updateOne(
+        { _id: TEST_WORKSPACE_ID },
+        { $set: { name: before?.name, modules: before?.modules ?? [] } },
+      );
+    }
   }, 60_000);
 
   it('are the workspace’s own with the own-domain add-on: its name, logo and link, and no word of us (SIT-06)', async () => {

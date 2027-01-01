@@ -1,4 +1,3 @@
-import { inflateSync } from 'node:zlib';
 import type { Types } from 'mongoose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createUpload } from '@/app/(app)/actions';
@@ -38,6 +37,7 @@ import {
   signInAtAddress,
   TEST_WORKSPACE_ID,
 } from '../factories';
+import { pdfText } from '../pdf-text';
 import { switchBrowser } from '../next-request';
 
 // M21 T14 (STO-12; J11): whoever finishes a course where the workspace sells is given a certificate once, with a code
@@ -68,17 +68,6 @@ const CODE = /^[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}$/;
 
 let slug = '';
 let workspaceName = '';
-
-// The text a PDF prints: pdfkit writes it as hex strings inside its compressed content streams.
-function pdfText(pdf: Buffer): string {
-  const parts: string[] = [];
-  for (let at = pdf.indexOf('stream\n'); at !== -1; at = pdf.indexOf('stream\n', at + 1)) {
-    if (pdf.subarray(at - 3, at).toString() === 'end') continue;
-    const body = inflateSync(pdf.subarray(at + 7, pdf.indexOf('\nendstream', at))).toString('latin1');
-    for (const match of body.matchAll(/<([\da-f]+)>/g)) parts.push(Buffer.from(match[1], 'hex').toString('latin1'));
-  }
-  return parts.join('');
-}
 
 // A running course of one module with a teacher, and the published steps asked for.
 async function course(title = `Physics Basics ${String(newId()).slice(-4)}`) {
