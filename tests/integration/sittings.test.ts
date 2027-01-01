@@ -108,6 +108,7 @@ import {
   makeOffering,
   makeUser,
   newId,
+  openedMarks,
   signInAs,
   TEST_WORKSPACE_ID,
 } from '../factories';
@@ -1296,12 +1297,14 @@ describe('answers that came after the end', () => {
     sheet.deliver({ at: END + MIN, changes: [held(w.paper[1], 1, 'Yes'), held(w.paper[2], 1, 'Yes')] });
     await bring();
     await signInAs(w.teacher);
-    const marks = (lateAt: number) =>
+    const ids = w.paper.map(({ _id }) => String(_id));
+    const marks = async (lateAt: number) =>
       gradeSubmission({
         submissionId: sheet.submissionId,
         lateAt,
-        'item[]': w.paper.map(({ _id }) => String(_id)),
+        'item[]': ids,
         'marks[]': ['1', '1', '1'],
+        'was[]': await openedMarks(sheet.submissionId, ids),
         'comment[]': ['', '', ''],
         'criterion[]': [],
         'criterionMarks[]': [],

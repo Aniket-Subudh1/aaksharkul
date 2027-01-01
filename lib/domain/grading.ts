@@ -121,6 +121,29 @@ export function rubricTotal(criteriaMarks: readonly number[]): number {
   );
 }
 
+// What a question was given: its marks (null: none), those of its criteria, and the comment.
+type Given = {
+  marks: number | null;
+  criteria?: readonly { marks: number }[] | null;
+  comment?: string | null;
+};
+
+// The same in one line. A hand-in's page sends back what each question was opened with, so a save knows what somebody
+// else has changed since.
+export function scoreStamp(given: Given | undefined): string {
+  const comment = (given?.comment ?? '').replace(/\r\n?/g, '\n').trim();
+  return JSON.stringify([given?.marks ?? null, (given?.criteria ?? []).map((criterion) => criterion.marks), comment]);
+}
+
+// M27 (WRT-05): what stands for a question once a hand-in's marks are saved. `opened` is its stamp when the page was
+// opened, `kept` what it has by now. Where only one of the two has changed it, theirs; where both have, whoever saves
+// must choose, as no mark is replaced unseen. A comment added to the very marks that are there takes nothing away.
+export function markToKeep(opened: string, typed: Given, kept: Given | undefined): 'typed' | 'kept' | 'clash' {
+  const [mine, theirs] = [scoreStamp(typed), scoreStamp(kept)];
+  if (mine === theirs || mine === opened) return 'kept';
+  return opened === theirs || scoreStamp({ ...typed, comment: '' }) === theirs ? 'typed' : 'clash';
+}
+
 // The attempt's total, or null while any question is unscored. Negative marks never take it below 0
 // (A-117).
 export function attemptTotal(

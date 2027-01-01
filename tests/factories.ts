@@ -8,11 +8,13 @@ import { Offering, type OfferingDoc } from '@/lib/models/offering';
 import { Paper, type PaperDoc } from '@/lib/models/paper';
 import { Program, type ProgramDoc } from '@/lib/models/program';
 import { Role } from '@/lib/models/role';
+import { Submission } from '@/lib/models/submission';
 import { Upload, type UploadDoc } from '@/lib/models/upload';
 import { User, type UserDoc } from '@/lib/models/user';
 import { loadViewer, signIn, signInAt, type Viewer } from '@/lib/auth/session';
 import { giveIds } from '@/lib/data/student-ids';
 import { workspacesOf } from '@/lib/data/workspaces';
+import { scoreStamp } from '@/lib/domain/grading';
 import { buildKey } from '@/lib/domain/uploads';
 import { FIRST_RULES, type MarkingPart, type MarkingRules, type PartSource } from '@/lib/schemas/marking';
 import type { PresetKey } from '@/lib/schemas/permissions';
@@ -313,6 +315,12 @@ export const rowsForm = (rows: (Record<string, string> | null)[], fields: Record
       rows.flatMap((row, i) => Object.entries(row ?? {}).map(([box, value]) => [`${box}_${i}`, value] as const)),
     ),
   });
+
+// What a hand-in's page sends of each question as it was opened, were it opened now.
+export async function openedMarks(submissionId: string, itemIds: readonly string[]): Promise<string[]> {
+  const scores = (await Submission.findById(submissionId, { scores: 1 }).lean())?.scores;
+  return itemIds.map((id) => scoreStamp(scores?.[id]));
+}
 
 // One page of a grid of marks as it is posted: for each student a box under each part, with what is in it now and what it
 // was opened with (blank, unless the test says otherwise).

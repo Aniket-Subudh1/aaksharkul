@@ -7563,3 +7563,34 @@ What a reader of an English file may notice: the figures at the top of a scoreca
 - `npx vitest run --project integration` for `pack`, `sittings`, `build`, `isolation` and the two `mobile` files: 120 pass; the new tests failed before. `tests/e2e/sitting.spec.ts`: 5 pass, and the server wrote no error.
 - `npm run check`: lint, types and 2,369 unit tests pass; `npm run test:edge`: 29 pass.
 - The note on a heavy paper, looked at and measured at 1366 × 768 and 360 × 800: nothing goes sideways. A long line squeezed its icon, which is fixed (`components/assessment-builder.tsx`).
+
+### 2027-01-02 · M27/T3, a second marker sees the first one's marks · Claude Code
+
+**Created** — `components/marked-meanwhile.tsx`.
+
+**Changed**
+
+- `lib/domain/grading.ts` (`scoreStamp`, `markToKeep`): whose marks stand for a question once a hand-in is saved. Where only one of two people has changed it, theirs; where both have, the one who saves must choose.
+- `gradeSubmission` and its schema: each question is sent with what it was opened with. A clash saves nothing of the page and says which questions. The write holds only while the hand-in is as it was read; otherwise it is read and tried again, three times at most. `waivePenalty` writes under the same condition, as its total is of the marks it read.
+- `components/grading-view.tsx`, `getSubmissionForGrading`: the choice stands in the question's card, with who gave what (marks, criteria, comment), **Use these marks** and **Keep mine**. The explanation stands beside the answer, under it on a phone.
+- Their tests: `lib/domain/grading.test.ts`, `lib/schemas/assessment.test.ts`, `tests/integration/{assessments,code,build,proctoring,results,tests,tests-own}.test.ts`, `tests/factories.ts` (`openedMarks`), `tests/e2e/assessments.spec.ts`.
+- Documents: 03 §3.8 and §6.4; this file.
+
+**Found on the way** — a page left open brought old marks back also where its marker had touched nothing: after a correction was taken back, or after somebody else had marked. Such a question now keeps what it has.
+
+**Not done** — each marker's marks on a line of their own, so that none is ever replaced, is the other half of WRT-05, in Part 5. Until then the activity log holds the marks before and after.
+
+**Assumptions**
+
+- A written question's model answer is what its teacher wrote under "Explanation", as the AI's suggestions take it. It is called that here too: one word for one thing (UX-32).
+- A comment added to the very marks that are there takes nothing away, so nobody is asked.
+
+**Open questions** — none.
+
+**Verification**
+
+- AC-M27-05 in a browser, with a teacher and an admin on one hand-in: the second to save sees the first one's name, marks, criteria and comment beside their own; saved again without a choice it is refused again; "Keep mine" and "Use these marks" both do what they say. The explanation stands beside the answer.
+- The three new integration cases fail on the action as it was and pass on the new one. `npx vitest run --project integration` for `assessments`, `tests-own`, `tests`, `build`, `proctoring`, `results`, `code`, `isolation` and the files these names match, 11 in all: 151 pass.
+- In a browser: `assessments`, `results`, `tests`, `simple-course` (10 pass), then `code`, `proctoring`, `sitting`, `two-languages` and `ux` for everyone it plays (29 pass). The servers wrote no error.
+- The choice, open, measured: at 1366 × 768 the page is 1.8 screens long, at 360 × 800 2.0; nothing goes sideways; what is wrong and both buttons stand clear of the bar at the foot.
+- `npm run check`: lint (one warning, in `tests/integration/meetings.test.ts`, there before), types and 2,383 unit tests pass; `npm run test:edge`: 29 pass.

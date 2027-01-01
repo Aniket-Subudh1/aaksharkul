@@ -53,6 +53,7 @@ import {
   makeOffering,
   makeUser,
   newId,
+  openedMarks,
   paperFields,
   signInAs,
   TEST_WORKSPACE_ID,
@@ -633,16 +634,20 @@ describe('grading and results (T6)', () => {
     });
     return { ...q, submissionId: String(submission._id) };
   }
-  const grade = (
+  const asked = (s: Awaited<ReturnType<typeof handedIn>>) => [s.pick, s.num, s.essay].map((i) => String(i._id));
+  // `was`: what the page was opened with; unless the test says otherwise, what there is now.
+  const grade = async (
     w: World,
     s: Awaited<ReturnType<typeof handedIn>>,
     marks: string[],
     criteria: string[],
     comment = '',
+    was?: string[],
   ) =>
     gradeSubmission({
       submissionId: s.submissionId,
-      'item[]': [s.pick, s.num, s.essay].map((i) => String(i._id)),
+      'item[]': asked(s),
+      'was[]': was ?? (await openedMarks(s.submissionId, asked(s))),
       'marks[]': marks,
       'comment[]': ['', '', comment],
       'criterion[]': [`${s.essay._id}:${s.loop}`, `${s.essay._id}:${s.style}`],
@@ -683,6 +688,79 @@ describe('grading and results (T6)', () => {
     expect(await AuditLog.countDocuments({ action: 'submission.graded', entityId: s.submissionId })).toBe(1);
     const view = await getSubmissionForGrading(s.aid, s.submissionId);
     expect(view.items.find((item) => item.id === String(s.pick._id))?.key).toEqual({ optionIds: [String(s.right)] });
+  });
+
+  it('shows a second marker the marks of the first, and replaces none before they choose (AC-M27-05)', async () => {
+    const w = await world();
+    const s = await handedIn(w);
+    const essay = String(s.essay._id);
+    const opened = await openedMarks(s.submissionId, asked(s));
+    // Two open the same hand-in; the first saves.
+    await signInAs(w.admin);
+    expect(await grade(w, s, ['2', '0', ''], ['3', '1'], 'Name the counter.', opened)).toMatchObject({ ok: true });
+    // The second has marked it otherwise. Nothing of theirs is saved, not even where nobody else was.
+    await signInAs(w.faculty);
+    expect(await grade(w, s, ['2', '1', ''], ['4', '2'], '', opened)).toEqual({
+      ok: false,
+      code: 'CONFLICT',
+      message: 'The marks of question 3 changed while you had it open. Nothing is saved yet.',
+      fieldErrors: { [`was-${essay}`]: ['Choose which marks count, then save again.'] },
+    });
+    expect(await Submission.findById(s.submissionId).lean()).toMatchObject({
+      total: 6,
+      scores: { [essay]: { marks: 4, by: String(w.admin._id) }, [String(s.num._id)]: { marks: 0 } },
+    });
+    expect(await AuditLog.countDocuments({ action: 'submission.graded', entityId: s.submissionId })).toBe(1);
+    // What the page shows them: whose marks there are, and for the first their own.
+    const first = { marks: 4, comment: 'Name the counter.', criteria: { [String(s.loop)]: 3, [String(s.style)]: 1 } };
+    const view = await getSubmissionForGrading(s.aid, s.submissionId);
+    expect(view.submission.scores[essay]).toEqual({ ...first, by: w.admin.name });
+    expect(view.submission.scores[String(s.pick._id)]).toMatchObject({ by: null });
+    await signInAs(w.admin);
+    expect((await getSubmissionForGrading(s.aid, s.submissionId)).submission.scores[essay]).toMatchObject({
+      by: 'You',
+    });
+    // They keep their own, having seen the others: the log has both.
+    await signInAs(w.faculty);
+    const seen = asked(s).map((id) => view.submission.stamps[id]);
+    expect(await grade(w, s, ['2', '1', ''], ['4', '2'], '', seen)).toMatchObject({ ok: true });
+    expect(await Submission.findById(s.submissionId).lean()).toMatchObject({
+      total: 9,
+      scores: { [essay]: { marks: 6, by: String(w.faculty._id) } },
+    });
+    const log = { action: 'submission.graded', entityId: s.submissionId };
+    expect((await AuditLog.find(log).sort({ at: 1 }).lean())[1]).toMatchObject({
+      before: { [essay]: 4 },
+      after: { [essay]: 6 },
+    });
+  });
+
+  it('keeps what somebody else gave where the page was left as it was opened', async () => {
+    const w = await world();
+    const s = await handedIn(w);
+    const opened = await openedMarks(s.submissionId, asked(s));
+    await signInAs(w.admin);
+    await grade(w, s, ['2', '0', ''], ['3', '1'], 'Name the counter.', opened);
+    await signInAs(w.faculty);
+    expect(await grade(w, s, ['2', '1', ''], ['', ''], '', opened)).toMatchObject({ ok: true });
+    expect(await Submission.findById(s.submissionId).lean()).toMatchObject({
+      total: 7,
+      scores: { [String(s.essay._id)]: { marks: 4, comment: 'Name the counter.', by: String(w.admin._id) } },
+    });
+  });
+
+  it('lets only one of two saves of the same moment through', async () => {
+    const w = await world();
+    const s = await handedIn(w);
+    const opened = await openedMarks(s.submissionId, asked(s));
+    await signInAs(w.faculty);
+    const answers = await Promise.all([
+      grade(w, s, ['2', '0', ''], ['3', '1'], '', opened),
+      grade(w, s, ['2', '0', ''], ['4', '2'], '', opened),
+    ]);
+    expect(answers.map(({ ok }) => ok).toSorted()).toEqual([false, true]);
+    expect(answers.find(({ ok }) => !ok)).toMatchObject({ code: 'CONFLICT' });
+    expect(await AuditLog.countDocuments({ action: 'submission.graded', entityId: s.submissionId })).toBe(1);
   });
 
   it('publishes results once the window has closed and every hand-in is marked (AC-M04-06)', async () => {

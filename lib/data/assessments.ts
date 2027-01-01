@@ -41,7 +41,7 @@ import { escapeRegex } from '@/lib/data/courses';
 import { asPerson, countTakers } from '@/lib/data/members';
 import { queuePack, queuePublished, queueTestGiven } from '@/lib/queue';
 import { db } from '@/lib/db';
-import { rubricTotal } from '@/lib/domain/grading';
+import { rubricTotal, scoreStamp } from '@/lib/domain/grading';
 import { markingOf, partChoices, testParts } from '@/lib/domain/marking';
 import { openOn } from '@/lib/domain/membership';
 import { AppError } from '@/lib/errors';
@@ -1730,7 +1730,13 @@ export type GradingView = {
     total: number | null;
     student: { name: string; contact: string; rollNo: string };
     answers: Record<string, AnswerValue>;
-    scores: Record<string, { marks: number; by: string; comment: string | null; criteria: Record<string, number> }>;
+    // M27 (WRT-05): `by`: who gave the marks, as the page names them; null where no person did.
+    scores: Record<
+      string,
+      { marks: number; by: string | null; comment: string | null; criteria: Record<string, number> }
+    >;
+    // What each question has now, sent back with the marks (`scoreStamp`).
+    stamps: Record<string, string>;
     // TP-07: seconds spent on each question.
     spent: Record<string, number>;
     flags: string[];
@@ -1835,7 +1841,7 @@ async function lateOf(
 
 // T6: one hand-in with the key beside each answer, for whoever teaches or oversees the class.
 export async function getSubmissionForGrading(assessmentId: string, submissionId: string): Promise<GradingView> {
-  const { access, offeringId } = await testAccess(assessmentId);
+  const { access, offeringId, viewerId } = await testAccess(assessmentId);
   if (access === 'take') notFound();
   if (!Types.ObjectId.isValid(submissionId)) notFound();
   await db();
@@ -1876,11 +1882,11 @@ export async function getSubmissionForGrading(assessmentId: string, submissionId
     { _id: { $in: attempt.similar.map((entry) => entry.submissionId) } },
     { studentId: 1 },
   ).lean();
-  const otherNames = new Map(
-    (await User.find({ _id: { $in: others.map((o) => o.studentId) } }, { name: 1 }).lean()).map((u) => [
-      String(u._id),
-      u.name,
-    ]),
+  const markers = Object.values(attempt.scores ?? {}).flatMap(({ by }) => (by === 'auto' ? [] : [by]));
+  const names = new Map(
+    (await User.find({ _id: { $in: [...others.map((o) => o.studentId), ...markers] } }, { name: 1 }).lean()).map(
+      (u) => [String(u._id), u.name],
+    ),
   );
   const studentOf = new Map(others.map((o) => [String(o._id), String(o.studentId)]));
   const held = attempt.proctor;
@@ -1910,12 +1916,13 @@ export async function getSubmissionForGrading(assessmentId: string, submissionId
           itemId,
           {
             marks: score.marks,
-            by: score.by,
+            by: score.by === 'auto' ? null : score.by === viewerId ? 'You' : (names.get(score.by) ?? 'Someone'),
             comment: score.comment ?? null,
             criteria: Object.fromEntries((score.criteria ?? []).map((c) => [String(c.criterionId), c.marks])),
           },
         ]),
       ),
+      stamps: Object.fromEntries(items.map((item) => [item.id, scoreStamp(attempt.scores?.[item.id])])),
       spent: attempt.spent ?? {},
       flags: attempt.flags.map(String),
       endedBy: attempt.endedBy ?? null,
@@ -1939,7 +1946,7 @@ export async function getSubmissionForGrading(assessmentId: string, submissionId
     languages: languageNames((await getSettings('codeRunner')).languages),
     similar: attempt.similar.map((entry) => ({
       submissionId: String(entry.submissionId),
-      name: otherNames.get(studentOf.get(String(entry.submissionId)) ?? '') ?? 'Someone',
+      name: names.get(studentOf.get(String(entry.submissionId)) ?? '') ?? 'Someone',
       question: attempt.paper.findIndex((item) => item._id.equals(entry.itemId)) + 1,
       score: entry.score,
     })),

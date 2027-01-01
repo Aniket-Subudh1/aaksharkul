@@ -49,6 +49,7 @@ import {
   makeOffering,
   makeUser,
   newId,
+  openedMarks,
   paperFields,
   signInAs,
   signInAtAddress,
@@ -501,6 +502,7 @@ describe('who runs a test (TST-03)', () => {
       await gradeSubmission({
         submissionId,
         'item[]': [itemId],
+        'was[]': await openedMarks(submissionId, [itemId]),
         'marks[]': ['1'],
         'comment[]': ['Half.'],
         'criterion[]': [],
@@ -804,6 +806,7 @@ describe('putting an answer right (TST-04)', () => {
       await gradeSubmission({
         submissionId: first,
         'item[]': [choice, number, written],
+        'was[]': await openedMarks(first, [choice, number, written]),
         'marks[]': ['4', '2', '3'],
         'comment[]': ['', '', 'Thin.'],
         'criterion[]': [],
@@ -840,6 +843,7 @@ describe('putting an answer right (TST-04)', () => {
       await gradeSubmission({
         submissionId: first,
         'item[]': [choice, number, written],
+        'was[]': await openedMarks(first, [choice, number, written]),
         'marks[]': ['4', '0', '1'],
         'comment[]': ['', '', ''],
         'criterion[]': [],

@@ -44,6 +44,7 @@ import {
   makeOffering,
   makeUser,
   newId,
+  openedMarks,
   paperFields,
   signInAs,
   TEST_WORKSPACE_ID,
@@ -189,6 +190,7 @@ async function take(
   await gradeSubmission({
     submissionId: sid,
     'item[]': [w.q.q1, w.q.q2, w.q.q3],
+    'was[]': await openedMarks(sid, [w.q.q1, w.q.q2, w.q.q3]),
     'marks[]': [String(scores[w.q.q1]?.marks ?? 0), String(scores[w.q.q2]?.marks ?? 0), String(written)],
     'comment[]': ['', '', ''],
     'criterion[]': [],
@@ -365,6 +367,7 @@ describe('published results (TP-11)', () => {
     await gradeSubmission({
       submissionId: sid,
       'item[]': [w.q.q1, w.q.q2, w.q.q3],
+      'was[]': await openedMarks(sid, [w.q.q1, w.q.q2, w.q.q3]),
       'marks[]': ['2', '2', '2'],
       'comment[]': ['', '', ''],
       'criterion[]': [],
@@ -537,6 +540,7 @@ describe('files made from the results (TP-12)', () => {
     await gradeSubmission({
       submissionId: sid,
       'item[]': [w.q.q1, w.q.q2, w.q.q3],
+      'was[]': await openedMarks(sid, [w.q.q1, w.q.q2, w.q.q3]),
       'marks[]': ['2', '2', '0'],
       'comment[]': ['', '', ''],
       'criterion[]': [],

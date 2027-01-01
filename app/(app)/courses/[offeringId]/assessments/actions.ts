@@ -3,6 +3,7 @@
 import { refresh } from 'next/cache';
 import { redirect } from 'next/navigation';
 import mongoose, { Types, type ClientSession } from 'mongoose';
+import type { z } from 'zod';
 import { action, refreshPage } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
 import {
@@ -26,7 +27,7 @@ import { hasBegun, sittingsOut } from '@/lib/data/sittings';
 import { studentsNamed } from '@/lib/data/test-people';
 import { db } from '@/lib/db';
 import { countedAttempt, deadlineAt, windowState } from '@/lib/domain/attempts';
-import { rubricTotal } from '@/lib/domain/grading';
+import { markToKeep, rubricTotal, scoreStamp } from '@/lib/domain/grading';
 import { markingOf, testParts } from '@/lib/domain/marking';
 import { modeModule } from '@/lib/domain/modules';
 import { isPermutation } from '@/lib/domain/order';
@@ -865,6 +866,7 @@ export const waivePenalty = action({ input: WaivePenalty, can: 'member' }, async
     paper: 1,
     proctor: 1,
     total: 1,
+    updatedAt: 1,
   }).lean();
   if (!attempt) throw new AppError('NOT_FOUND', 'Hand-in not found.');
   const { offeringId } = await requireMark(viewer, String(attempt.assessmentId));
@@ -880,7 +882,8 @@ export const waivePenalty = action({ input: WaivePenalty, can: 'member' }, async
   const total = totalOf(attempt.paper, attempt.scores ?? {}, rules.proctoring, { hard, waived: input.waived });
   await mongoose.connection.transaction(async (session) => {
     const written = await Submission.updateOne(
-      { _id: attempt._id, status: { $ne: 'in_progress' }, 'proctor.waived': waived ? true : { $ne: true } },
+      // The total is of the marks as they were read.
+      { _id: attempt._id, status: { $ne: 'in_progress' }, updatedAt: attempt.updatedAt },
       { $set: { 'proctor.waived': input.waived, total } },
       { session },
     );
@@ -925,10 +928,8 @@ export const deleteAssessment = action({ input: AssessmentRef, can: 'member' }, 
   redirect(assessment.offeringId ? `/courses/${assessment.offeringId}/assessments` : '/tests');
 });
 
-// T6: marks per question (a rubric question's are its criteria), comments, and overrides of the automatic marks. Every
-// change is audited with each question's marks before and after (AC-M04-07); regrading after publication is allowed.
-export const gradeSubmission = action({ input: GradeSubmission, can: 'member' }, async (input, viewer) => {
-  await db();
+// One try at saving a hand-in's marks; null when something else was written to it between the read and the write.
+async function saveMarks(input: z.infer<typeof GradeSubmission>, viewer: Viewer) {
   const attempt = await Submission.findById(input.submissionId, {
     assessmentId: 1,
     status: 1,
@@ -937,18 +938,19 @@ export const gradeSubmission = action({ input: GradeSubmission, can: 'member' },
     paper: 1,
     proctor: 1,
     'lateAnswers.decision.at': 1,
+    updatedAt: 1,
   }).lean();
   if (!attempt) throw new AppError('NOT_FOUND', 'Hand-in not found.');
   const { offeringId } = await requireMark(viewer, String(attempt.assessmentId));
   await assertUnlocked(offeringId);
   if (attempt.status === 'in_progress') throw new AppError('CONFLICT', 'This attempt is still running.');
   // M27 (EXM-09): the marks are for the answers the page showed.
-  const lateAt = attempt.lateAnswers?.decision?.at ?? null;
-  const answersChanged = new AppError(
-    'CONFLICT',
-    'Late answers of this hand-in were decided on meanwhile. Reload the page and mark it again.',
-  );
-  if (input.lateAt !== undefined && input.lateAt !== (lateAt?.getTime() ?? 0)) throw answersChanged;
+  if (input.lateAt !== undefined && input.lateAt !== (attempt.lateAnswers?.decision?.at.getTime() ?? 0)) {
+    throw new AppError(
+      'CONFLICT',
+      'Late answers of this hand-in were decided on meanwhile. Reload the page and mark it again.',
+    );
+  }
   const rules = await Assessment.findById(attempt.assessmentId, { proctoring: 1, status: 1, corrections: 1 }).lean();
   // M04b: the questions this attempt was given.
   const [paper] = await paperOf([attempt]);
@@ -958,6 +960,8 @@ export const gradeSubmission = action({ input: GradeSubmission, can: 'member' },
     throw new AppError('CONFLICT', 'The questions changed meanwhile. Reload the page and grade again.');
   }
   const errors: Record<string, string[]> = {};
+  // M27 (WRT-05): the questions somebody else has marked otherwise since the page was opened, by their numbers.
+  const clashes: number[] = [];
   // An objective question answered wrongly may keep its negative marks (M04b).
   const readMarks = (raw: string, max: number, field: string, min = 0): number | null | undefined => {
     if (raw === '') return null;
@@ -1004,40 +1008,39 @@ export const gradeSubmission = action({ input: GradeSubmission, can: 'member' },
     if (marks === undefined) return;
     // TP-09: a code question's mark left empty keeps the one its tests gave (they may have finished after the page
     // was opened).
-    if (marks === null && item.type === 'code' && previous) {
-      scores[itemId] = { marks: previous.marks, by: previous.by, ...(comment ? { comment } : {}) };
-      return;
-    }
-    if (marks === null) {
-      if (comment) errors[`marks-${itemId}`] = ['Give marks to go with the comment.'];
-      return;
-    }
-    const same = previous && previous.marks === marks && (previous.comment ?? '') === comment;
-    scores[itemId] = {
-      marks,
-      // An automatic mark kept as it was stays the server's; any change is the grader's.
-      by: same && previous ? previous.by : viewer.id,
-      ...(comment ? { comment } : {}),
-      ...(criteria ? { criteria } : {}),
-    };
+    const byTests = marks === null && item.type === 'code' ? previous : undefined;
+    const given = { marks: byTests?.marks ?? marks, criteria, comment };
+    const stands = markToKeep(input['was[]'][row], given, previous);
+    if (stands === 'clash') {
+      clashes.push(paper.indexOf(item) + 1);
+      errors[`was-${itemId}`] = ['Choose which marks count, then save again.'];
+    } else if (stands === 'kept') {
+      if (previous) scores[itemId] = previous;
+    } else if (given.marks !== null) {
+      scores[itemId] = {
+        marks: given.marks,
+        by: byTests?.by ?? viewer.id,
+        ...(comment ? { comment } : {}),
+        ...(criteria ? { criteria } : {}),
+      };
+    } else if (comment) errors[`marks-${itemId}`] = ['Give marks to go with the comment.'];
   });
-  if (Object.keys(errors).length > 0) throw new AppError('VALIDATION', 'Please correct the highlighted marks.', errors);
-  const changed = itemIds.filter((id) => {
-    const a = before[id];
-    const b = scores[id];
-    return (
-      (a?.marks ?? null) !== (b?.marks ?? null) ||
-      (a?.comment ?? '') !== (b?.comment ?? '') ||
-      JSON.stringify((a?.criteria ?? []).map((c) => c.marks)) !==
-        JSON.stringify((b?.criteria ?? []).map((c) => c.marks))
+  if (clashes.length > 0) {
+    const [which, them] = clashes.length === 1 ? ['question', 'it'] : ['questions', 'them'];
+    throw new AppError(
+      'CONFLICT',
+      `The marks of ${which} ${clashes.toSorted((a, b) => a - b).join(', ')} changed while you had ${them} open. Nothing is saved yet.`,
+      errors,
     );
-  });
+  }
+  if (Object.keys(errors).length > 0) throw new AppError('VALIDATION', 'Please correct the highlighted marks.', errors);
+  const changed = itemIds.filter((id) => scoreStamp(before[id]) !== scoreStamp(scores[id]));
   if (changed.length > 0) {
     const total = totalOf(paper, scores, rules?.proctoring, attempt.proctor);
     const now = new Date();
-    await mongoose.connection.transaction(async (session) => {
+    const done = await mongoose.connection.transaction(async (session) => {
       const written = await Submission.updateOne(
-        { _id: attempt._id, status: { $ne: 'in_progress' }, 'lateAnswers.decision.at': lateAt },
+        { _id: attempt._id, status: { $ne: 'in_progress' }, updatedAt: attempt.updatedAt },
         {
           $set: {
             scores,
@@ -1048,7 +1051,7 @@ export const gradeSubmission = action({ input: GradeSubmission, can: 'member' },
         },
         { session },
       );
-      if (written.matchedCount === 0) throw answersChanged;
+      if (written.matchedCount === 0) return false;
       // Marks only, never answers or comments.
       await writeAudit(
         {
@@ -1062,10 +1065,25 @@ export const gradeSubmission = action({ input: GradeSubmission, can: 'member' },
         },
         session,
       );
+      return true;
     });
+    if (!done) return null;
   }
+  return { attempt, offeringId, regraded: changed.length > 0 && rules?.status === 'results_published' };
+}
+
+// T6: marks per question (a rubric question's are its criteria), comments, and overrides of the automatic marks. Every
+// change is audited with each question's marks before and after (AC-M04-07); regrading after publication is allowed.
+// M27 (WRT-05): marks that somebody else has given since the page was opened are replaced only by a marker who has seen
+// them: until then nothing is saved.
+export const gradeSubmission = action({ input: GradeSubmission, can: 'member' }, async (input, viewer) => {
+  await db();
+  let saved = await saveMarks(input, viewer);
+  for (let round = 1; !saved && round < 3; round++) saved = await saveMarks(input, viewer);
+  if (!saved) throw new AppError('CONFLICT', 'This hand-in is being changed right now. Press Save marks again.');
+  const { attempt, offeringId, regraded } = saved;
   // TP-11, M06, M09: marks changed after the results went out, so the ranks, the internal marks and attainment follow.
-  if (changed.length > 0 && rules?.status === 'results_published') {
+  if (regraded) {
     await queueTestStats(String(attempt.assessmentId));
     if (offeringId) {
       await queueInternalMarks(offeringId);

@@ -39,6 +39,7 @@ import {
   makeOffering,
   makeUser,
   newId,
+  openedMarks,
   signInAs,
   TEST_WORKSPACE_ID,
 } from '../factories';
@@ -302,6 +303,7 @@ describe('the penalty for serious warnings', () => {
     await gradeSubmission({
       submissionId: sid,
       'item[]': [w.itemId],
+      'was[]': await openedMarks(sid, [w.itemId]),
       'marks[]': ['4'],
       'comment[]': [''],
       'criterion[]': [],

@@ -16,6 +16,7 @@ import {
 } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
 import { getAttemptForStudent, getSubmissionForGrading, listSubmissions } from '@/lib/data/assessments';
 import { db } from '@/lib/db';
+import { scoreStamp } from '@/lib/domain/grading';
 import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 import type { ProgramResult } from '@/lib/integrations/code-runner';
@@ -30,7 +31,7 @@ import { Submission } from '@/lib/models/submission';
 import type { RunProgram } from '@/lib/schemas/runner';
 import { computeQueue, mailQueue, redis } from '@/lib/queue';
 import { startComputeWorker } from '@/worker/jobs/compute';
-import { enroll, makeAssessment, makeCourse, makeOffering, makeUser, newId, signInAs } from '../factories';
+import { enroll, makeAssessment, makeCourse, makeOffering, makeUser, newId, openedMarks, signInAs } from '../factories';
 
 // The runner, played by the source: `sum` adds the numbers each test gives it, `five` always prints 5, `broken` does
 // not compile and `slow` runs out of time.
@@ -323,16 +324,22 @@ describe('grading code (TP-09, LAB-05)', () => {
     expect(list.assessment.codeMarks).toBe(8);
     expect(list.rows).toMatchObject([{ code: { runs: 2, best: { passed: 1, total: 1 }, marks: 2 } }]);
     expect(view.items.find((item) => item.id === w.itemId)?.tests).toHaveLength(3);
-    // An empty code mark keeps the tests' mark; the written answer is marked by hand.
+    // An empty code mark keeps the tests' mark, also where they finished after the page was opened; the written answer is
+    // marked by hand.
     await gradeSubmission({
       submissionId: sid,
       'item[]': [w.itemId, String(w.writtenId)],
+      'was[]': [scoreStamp(undefined), scoreStamp(undefined)],
       'marks[]': ['', '2'],
-      'comment[]': ['', ''],
+      'comment[]': ['Well named.', ''],
       'criterion[]': [],
       'criterionMarks[]': [],
     });
-    expect(await Submission.findById(sid).lean()).toMatchObject({ status: 'graded', total: 4 });
+    expect(await Submission.findById(sid).lean()).toMatchObject({
+      status: 'graded',
+      total: 4,
+      scores: { [w.itemId]: { marks: 2, by: 'auto', comment: 'Well named.' } },
+    });
   });
 
   it('keeps a grader’s mark when the tests run again, and audits the request', async () => {
@@ -345,6 +352,7 @@ describe('grading code (TP-09, LAB-05)', () => {
     await gradeSubmission({
       submissionId: sid,
       'item[]': [w.itemId, String(w.writtenId)],
+      'was[]': await openedMarks(sid, [w.itemId, String(w.writtenId)]),
       'marks[]': ['6', '1'],
       'comment[]': ['Hard-coded the edge case.', ''],
       'criterion[]': [],

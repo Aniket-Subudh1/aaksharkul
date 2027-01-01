@@ -88,6 +88,8 @@ test('a teacher builds and publishes a quiz; a student takes it; the teacher gra
       await dialog.getByLabel('Marks for criterion 1', { exact: true }).fill('3');
       await dialog.getByLabel('Criterion 2', { exact: true }).fill('Readable');
       await dialog.getByLabel('Marks for criterion 2', { exact: true }).fill('2');
+      await dialog.getByText('More options').click();
+      await write(faculty, dialog.locator('.ProseMirror').last(), 'Start the sum at 0 and add each element once.');
     },
   );
   // Exact: the Assessments list stays mounted, hidden, behind the builder (Next keeps the page it came from).
@@ -190,15 +192,50 @@ test('a teacher builds and publishes a quiz; a student takes it; the teacher gra
   await faculty.getByRole('link', { name: /Hand-ins/ }).click();
   await faculty.getByRole('link', { name: 'Grade' }).first().click();
   await expect(faculty.getByRole('heading', { name: /Student 01/ })).toBeVisible();
-  const essay = faculty
-    .getByRole('group', { name: /^Question/ })
-    .filter({ hasText: 'Write a loop that adds an array.' });
-  await essay.getByLabel('Correct loop, out of 3').fill('3');
-  await essay.getByLabel('Readable, out of 2').fill('1');
-  await essay.getByLabel('Comment for the student').fill('Name the loop counter.');
+  const essayOn = (page: Page) =>
+    page.getByRole('group', { name: /^Question/ }).filter({ hasText: 'Write a loop that adds an array.' });
+  const mark = async (page: Page, [loop, readable]: [string, string], comment: string) => {
+    await essayOn(page).getByLabel('Correct loop, out of 3').fill(loop);
+    await essayOn(page).getByLabel('Readable, out of 2').fill(readable);
+    await essayOn(page).getByLabel('Comment for the student').fill(comment);
+    await page.getByRole('button', { name: 'Save marks' }).click();
+  };
+  const essay = essayOn(faculty);
+  await expect(essay.getByText('Start the sum at 0 and add each element once.')).toBeVisible();
+
+  // M27 (AC-M27-05): an admin marks the same hand-in meanwhile. The teacher sees those marks beside their own, and keeps
+  // their own.
+  const admin = await signedInPage(browser, 'admin@seed.example.test');
+  await admin.goto(faculty.url());
+  await expect(essayOn(admin)).toBeVisible();
+  await mark(admin, ['2', '2'], 'Check the last step.');
+  await expect(admin.getByText('Marks saved.')).toBeVisible();
+  await mark(faculty, ['3', '1'], 'Name the loop counter.');
+  await expect(faculty.getByText(/^The marks of question \d changed while you had it open/)).toBeVisible();
+  await expect(essay.getByText(/gave this 4 \/ 5 while you had it open/)).toBeVisible();
+  await expect(essay.getByText('Correct loop: 2 · Readable: 2')).toBeVisible();
+  await expect(essay.getByText('“Check the last step.”')).toBeVisible();
+  await expect(essay.getByLabel('Correct loop, out of 3')).toHaveValue('3');
+  // Saved again without a choice, it is refused again.
+  await faculty.getByRole('button', { name: 'Save marks' }).click();
+  await expect(essay.getByText('Choose which marks count, then save again.')).toBeVisible();
+  await essay.getByRole('button', { name: 'Keep mine' }).click();
+  await expect(essay.getByText('Choose which marks count, then save again.')).toBeHidden();
   await faculty.getByRole('button', { name: 'Save marks' }).click();
   await expect(faculty.getByText('Marks saved.')).toBeVisible();
   await expect(faculty.getByText(/^9\s*\/\s*10$/)).toBeVisible();
+
+  // The admin's page is behind now: changed there again, it shows the teacher's marks, which the admin takes.
+  await mark(admin, ['2', '0'], 'Check the last step.');
+  await expect(essayOn(admin).getByText(/gave this 4 \/ 5 while you had it open/)).toBeVisible();
+  await essayOn(admin).getByRole('button', { name: 'Use these marks' }).click();
+  await expect(essayOn(admin).getByLabel('Correct loop, out of 3')).toHaveValue('3');
+  await expect(essayOn(admin).getByLabel('Readable, out of 2')).toHaveValue('1');
+  await expect(essayOn(admin).getByLabel('Comment for the student')).toHaveValue('Name the loop counter.');
+  await admin.getByRole('button', { name: 'Save marks' }).click();
+  await expect(admin.getByText('Marks saved.')).toBeVisible();
+  await expect(admin.getByText(/^9\s*\/\s*10$/)).toBeVisible();
+  await admin.context().close();
 
   // AC-M04-06: results go out once the window has closed; the teacher closes it now by moving the dates.
   await faculty.goto(faculty.url().replace(/\/grade\/[a-f\d]{24}(\?edit=1)?$/, '/edit?new=settings'));

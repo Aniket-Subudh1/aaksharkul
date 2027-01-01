@@ -972,6 +972,8 @@ export const GradeSubmission = z
       z.string().trim().max(ASSESSMENT_LIMITS.comment, `Use at most ${ASSESSMENT_LIMITS.comment} characters.`),
       ASSESSMENT_LIMITS.items,
     ),
+    // M27 (WRT-05): each question as the page was opened with it (`scoreStamp`).
+    'was[]': list(z.string().max(20_000), ASSESSMENT_LIMITS.items),
     'criterion[]': list(
       z.string().regex(/^[a-f\d]{24}:[a-f\d]{24}$/i),
       ASSESSMENT_LIMITS.items * ASSESSMENT_LIMITS.criteria,
@@ -984,6 +986,7 @@ export const GradeSubmission = z
     (input) =>
       input['marks[]'].length === input['item[]'].length &&
       input['comment[]'].length === input['item[]'].length &&
+      input['was[]'].length === input['item[]'].length &&
       input['criterionMarks[]'].length === input['criterion[]'].length,
     'Reload the page and grade again.',
   );

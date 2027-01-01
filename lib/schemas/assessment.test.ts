@@ -311,9 +311,17 @@ describe('counts toward (M06, Q-41)', () => {
 });
 
 describe('GradeSubmission', () => {
-  it('needs one marks and one comment field per question', () => {
-    const ok = { offeringId: id(1), submissionId: id(2), 'item[]': [id(3)], 'marks[]': ['2'], 'comment[]': [''] };
+  it('needs one marks and one comment field per question, and what it was opened with', () => {
+    const ok = {
+      offeringId: id(1),
+      submissionId: id(2),
+      'item[]': [id(3)],
+      'marks[]': ['2'],
+      'was[]': ['[null,[],\"\"]'],
+      'comment[]': [''],
+    };
     expect(GradeSubmission.safeParse(ok).success).toBe(true);
     expect(GradeSubmission.safeParse({ ...ok, 'marks[]': [] }).success).toBe(false);
+    expect(GradeSubmission.safeParse({ ...ok, 'was[]': [] }).success).toBe(false);
   });
 });

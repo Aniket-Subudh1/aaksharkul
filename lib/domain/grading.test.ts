@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { attemptTotal, autoGrade, normalizeBlank, quizAveragePct, rubricTotal } from './grading';
+import {
+  attemptTotal,
+  autoGrade,
+  markToKeep,
+  normalizeBlank,
+  quizAveragePct,
+  rubricTotal,
+  scoreStamp,
+} from './grading';
 
 const mcq = { type: 'mcq' as const, maxMarks: 2, answer: { optionId: 'b' } };
 const msq = { type: 'msq' as const, maxMarks: 4, answer: { optionIds: ['a', 'b', 'c'] } };
@@ -135,5 +143,36 @@ describe('quizAveragePct', () => {
     [[], null],
   ])('%o → %s', (quizzes, expected) => {
     expect(quizAveragePct(quizzes)).toBe(expected);
+  });
+});
+
+describe('markToKeep (M27 WRT-05)', () => {
+  const none = undefined;
+  const four = { marks: 4 };
+  const three = { marks: 3, comment: 'Units?' };
+  const rubric = (...marks: number[]) => ({
+    marks: marks.reduce((sum, one) => sum + one, 0),
+    criteria: marks.map((one) => ({ marks: one })),
+  });
+  it.each([
+    ['nobody else marked it: what was typed', none, four, none, 'typed'],
+    ['nobody else touched a mark that is changed', four, three, four, 'typed'],
+    ['a mark taken away by the one who marks', four, { marks: null }, four, 'typed'],
+    ['somebody else marked it, and nothing was typed', none, { marks: null }, three, 'kept'],
+    ['somebody else changed it, and the page was left as it was', four, four, three, 'kept'],
+    ['both gave the same', none, three, three, 'kept'],
+    ['both marked it, each in their own way', none, four, three, 'clash'],
+    ['both changed it', four, { marks: 2 }, three, 'clash'],
+    ['the same marks with another comment', none, { marks: 3, comment: 'Good.' }, three, 'clash'],
+    ['the same marks without their comment', none, { marks: 3 }, three, 'clash'],
+    ['the same marks with a comment more: nothing of theirs goes', none, { marks: 4, comment: 'Good.' }, four, 'typed'],
+    ['somebody else took the marks away', four, { marks: 2 }, none, 'clash'],
+    ['the same total by other criteria', none, rubric(3, 1), rubric(2, 2), 'clash'],
+  ])('%s', (_, opened, typed, kept, expected) => {
+    expect(markToKeep(scoreStamp(opened), typed, kept)).toBe(expected);
+  });
+
+  it('reads a comment the same however its lines end', () => {
+    expect(scoreStamp({ marks: 1, comment: 'One.\r\nTwo.\n' })).toBe(scoreStamp({ marks: 1, comment: 'One.\nTwo.' }));
   });
 });

@@ -37,6 +37,7 @@ import {
   makeOffering,
   makeUser,
   newId,
+  openedMarks,
   signInAs,
   TEST_WORKSPACE_ID,
 } from '../factories';
@@ -512,6 +513,7 @@ describe('a standalone test, start to finish', () => {
       await gradeSubmission({
         submissionId,
         'item[]': [textId],
+        'was[]': await openedMarks(submissionId, [textId]),
         'marks[]': ['3'],
         'comment[]': ['Clear.'],
         'criterion[]': [],

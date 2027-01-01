@@ -45,6 +45,7 @@ import {
   makeOffering,
   makeUser,
   newId,
+  openedMarks,
   signInAs,
 } from '../factories';
 import { startComputeWorker } from '@/worker/jobs/compute';
@@ -979,10 +980,11 @@ describe('the runner rules on the server (TP-06, TP-07)', () => {
       scores: { [id]: { marks: -0.25 } },
     });
     await signInAs(w.faculty);
-    const grade = (marks: string) =>
+    const grade = async (marks: string) =>
       gradeSubmission({
         submissionId: attempt?.submissionId ?? '',
         'item[]': [id],
+        'was[]': await openedMarks(attempt?.submissionId ?? '', [id]),
         'marks[]': [marks],
         'comment[]': [''],
         'criterion[]': [],

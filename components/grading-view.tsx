@@ -21,6 +21,7 @@ import { gradeSubmission, rerunCode, waivePenalty } from '@/app/(app)/courses/[o
 import { decideLate } from '@/app/(app)/tests/[aid]/actions';
 import { ActionForm, Field, FieldErrors } from '@/components/action-form';
 import { FormDialog } from '@/components/form-dialog';
+import { MarkedMeanwhile } from '@/components/marked-meanwhile';
 import { NumberInput } from '@/components/number-input';
 import { RichTextView } from '@/components/rich-text-view';
 import { SuggestMarks } from '@/components/suggest-marks';
@@ -490,9 +491,20 @@ function QuestionCard({
   const keyed = OBJECTIVE_TYPES.some((type) => type === item.type);
   const auto = keyed || item.type === 'code';
   const spent = view.submission.spent[item.id] ?? 0;
+  const given = <AnswerView item={item} answer={answer} view={view} />;
   const rest = (
     <>
-      <AnswerView item={item} answer={answer} view={view} />
+      {item.explanation ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="min-w-0">{given}</div>
+          <div className="grid min-w-0 content-start gap-1 text-[0.8125rem]">
+            <span className="text-muted-foreground text-xs">Explanation</span>
+            <RichTextView doc={item.explanation} />
+          </div>
+        </div>
+      ) : (
+        given
+      )}
       {item.rubric?.map((criterion) => {
         const given = score?.criteria[criterion.id];
         if (!editing) {
@@ -592,6 +604,15 @@ function QuestionCard({
           </label>
         )}
       </header>
+      {editing && (
+        <MarkedMeanwhile
+          itemId={item.id}
+          stamp={view.submission.stamps[item.id]}
+          takeLabel={score ? 'Use these marks' : 'Leave it unmarked'}
+        >
+          <MarksNow item={item} score={score} />
+        </MarkedMeanwhile>
+      )}
       {keyed ? (
         // An answer marked by its key has nothing to judge: it stays folded, and a hand-in opens within two screens.
         <details className="text-[0.8125rem] sm:pl-9">
@@ -604,6 +625,39 @@ function QuestionCard({
         <div className="grid gap-3 sm:pl-9">{rest}</div>
       )}
     </section>
+  );
+}
+
+// What a question has by now, for somebody who has marked it otherwise meanwhile.
+function MarksNow({
+  item,
+  score,
+}: {
+  item: TeacherItem;
+  score: GradingView['submission']['scores'][string] | undefined;
+}) {
+  if (!score) return <p>The marks of this question were taken away while you had it open.</p>;
+  const marks = (
+    <b className="whitespace-nowrap tabular-nums">
+      {score.marks} / {item.maxMarks}
+    </b>
+  );
+  return (
+    <div className="grid gap-1">
+      {score.by ? (
+        <p>
+          <b>{score.by}</b> gave this {marks} while you had it open.
+        </p>
+      ) : (
+        <p>This was marked automatically while you had it open: {marks}.</p>
+      )}
+      {item.rubric && (
+        <p className="text-muted-foreground">
+          {item.rubric.map(({ id, criterion }) => `${criterion}: ${score.criteria[id] ?? '—'}`).join(' · ')}
+        </p>
+      )}
+      {score.comment && <p className="text-muted-foreground break-words whitespace-pre-line">“{score.comment}”</p>}
+    </div>
   );
 }
 
