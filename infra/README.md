@@ -9,7 +9,7 @@ live classes, `/etc/livekit/livekit.yaml`). How to deploy is below; which server
 |---|---|---|
 | `bootstrap.sh` | run from a copy of the repository | Firewall, SSH by key only, the journal capped, swap, Redis, Caddy with the layer-4 module; then Node, the app's user and folders, the services and the deploy timer. `--live` sets up the live server instead: LiveKit behind Caddy and, where `/etc/aaksharkul/app.env` is there, the worker that makes videos with its own deploy timer |
 | `deploy.sh` | `/usr/local/bin/aaksharkul-deploy` | Every minute: builds the newest commit on GitHub `main` beside the running release, syncs the indexes, restarts the worker and the web processes one at a time, goes back if one is unhealthy, clears the edge. On the live server it only fetches the code and restarts the worker |
-| `caddy.json` | `/etc/caddy/caddy.json` on the main server | Port 443 for the main site, `www.` sent to it, and the addresses, read by name (layer 4) so that another name can be sent elsewhere; addresses' certificates on demand, asked of `/api/address/known` by this machine's number (the app answers nobody who asks it by a name of the site); Cloudflare's ranges (cloudflare.com/ips), from which alone a visitor's address is believed; the two web processes behind one name, with health checks |
+| `caddy.json` | `/etc/caddy/caddy.json` on the main server | Port 443 for the main site, `www.` sent to it, the addresses and, last, any other name, which may be a workspace's own domain (M25); read by name (layer 4) so that another name can be sent elsewhere. The main site's and `www.`'s certificates are kept ready; an address's or another name's is fetched the first time it is opened, after asking `/api/address/known` by this machine's number (the app answers nobody who asks it by a name of the site, and says yes for an own domain only once its record was seen right). On another name https is kept for that one name (`Strict-Transport-Security` without `includeSubDomains`). Cloudflare's ranges (cloudflare.com/ips), from which alone a visitor's address is believed; the two web processes behind one name, with health checks |
 | `caddy.live.json` | `/etc/caddy/caddy.json` on the live server | Port 443 for `live.` (LiveKit's signalling, 7880) and `turn.` (its relay over TLS, 5349), told apart by name; Caddy holds both certificates; port 80 for their renewal |
 | `caddy.service.d/json.conf` | `/etc/systemd/system/caddy.service.d/` | Caddy reads the JSON above instead of a Caddyfile |
 | `units/aaksharkul-web@.service` | `/etc/systemd/system/` | One web process per port: `aaksharkul-web@3100`, `aaksharkul-web@3101` |
@@ -234,6 +234,20 @@ changes the app, never these files.
 For `caddy.json` alone, nothing needs to restart: copy it to the server, check it there with `caddy validate --config`,
 keep the old one beside it, put it in place and `systemctl reload caddy`. Commit it too, or the next `bootstrap.sh` puts
 the earlier one back.
+
+Two things in that file are easy to break and show only later:
+
+- **The main site's name stays in the first certificate rule.** A name no rule lists falls to the last rule, which asks
+  the app first, and the app says no for the main site. The reload still works, because the certificate is in memory;
+  after the next restart the main site refuses every connection.
+- **The page route of our own names keeps its list of names.** Caddy keeps a certificate ready only for a name a route
+  lists, so the main site's route is not merged with the one for any other name.
+
+A change can be tried on a laptop first, with the server's own Caddy (`caddy version` and `caddy list-modules --versions`
+there; `xcaddy build <version> --with github.com/mholt/caddy-l4@<version>`), on a copy of the file with other ports,
+a stand-in for the app and `"issuers": [{ "module": "internal" }]` in every certificate rule. Give the copy a last rule
+with no names if the file has none, with the same issuer: a name no rule lists is otherwise asked of Let's Encrypt, from
+the laptop, for the real site's name.
 
 ## A deploy without a gap
 
