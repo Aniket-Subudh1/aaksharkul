@@ -246,6 +246,9 @@ const ROUTES: Record<string, Entry> = {
   'GET address/icon': { skip: 'the look of the workspace whose address asks, for anyone (workspace-brand.test.ts)' },
   'GET address/known': { skip: 'whether an address is some workspace’s, for the certificate (door.test.ts)' },
   'GET address/logo': { skip: 'the look of the workspace whose address asks, for anyone (workspace-brand.test.ts)' },
+  'GET address/picture/[id]': {
+    skip: 'a picture of the page published at the address that asks, for anyone (sites.test.ts)',
+  },
   'GET auth/github/callback': { skip: 'GitHub’s answer, for the account its sealed state names (profile.test.ts)' },
   'POST beacon': {
     at: 'student',

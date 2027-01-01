@@ -7142,3 +7142,43 @@ Part 3 begins, on the owner's "Yes, start Part 3" of this evening. Committed, no
 - `npm test`: 2,315 of 2,315 (nine new: the default page for a workspace that sells, one that does not, and one with thirty things on sale and a name of 120 characters; what a page may not hold; a mobile number; the words of a shared link and their cut at a word, worked by hand; the pictures of a page, each once).
 - `npx tsc --noEmit` clean for the repository's files; `eslint` and `prettier --check` on the changed files clean.
 - Not verified: the index on a database (no query reads the collection yet; the integration tests of T13 will).
+
+### 2027-01-01 · M25/T13, the landing page's server side · Claude Code
+
+A draft is saved, published and taken offline, and the page an address shows can be read. **No screen and no page uses it yet:** the editor and the three templates are T14, drawn for the owner first. Committed, not pushed.
+
+**Created**
+
+- `app/(site-editor)/site/actions.ts`: `saveSiteDraft`, `publishSite`, `takeSiteOffline`.
+- `app/api/address/picture/[id]/route.ts`: a picture of the page published at the address that asks, for anyone.
+
+**Changed**
+
+- `lib/data/sites.ts`: `getSiteEditor`, `getPublishedSite`, `sitePictureAt`.
+- `lib/data/store-public.ts`: `newestOnSale`, `getSiteCards`.
+- `lib/schemas/uploads.ts` (the purpose `site-picture`), `app/(app)/actions.ts` (who may send one), `app/api/files/[...key]/route.ts` (its builder reads a draft's).
+- `lib/schemas/sites.ts`: a page on sale stands once on a page's list.
+- Tests: `tests/integration/sites.test.ts` (five cases new), `isolation.test.ts` (five entries), `isolation-routes.test.ts` (one), `permissions.test.ts` (it now reads `site-actions.ts` too, and its workspace has the add-on).
+- Documents: `docs/milestones/M25-sites.md` (§5.4, §8.2 and §8.4 as built), `docs/03-ENGINEERING.md` (the upload's row, the limit `site-save`, the two audit entries), `docs/02-ARCHITECTURE.md` (the kept read's row), this file.
+
+**Not done**
+
+- **"The address shows the page"** (the second half of T13's line): the page is wired to `getPublishedSite` with the templates, in T14. Until then a published site changes nothing a visitor sees, and nothing can publish one but a test.
+- **The list to choose courses from** (search, twenty at a time) comes with the editor that shows it.
+
+**Assumptions**
+
+- **One tag for the workspace's public pages.** Publishing expires `store:ws:<id>`, which what the workspace sells already answers to, in place of a tag of the page's own: turning the module off, suspending the workspace and a change of what it sells then reach the page with nothing more.
+- **A page that left the sale stays on a draft's list,** shown as no longer on sale in the editor and left out of the page: refusing it would make every later save fail until it was taken off by hand.
+- **A picture is checked by whose it is, not by whether the file is there:** its key names this workspace and the purpose. A picture that was never sent shows as a missing picture, to its builder first.
+- **Reviews on the page are the six newest of four or five stars,** as December's file has it; one that is held or hidden is none.
+
+**A gap of Part 2 found here.** `permissions.test.ts` read only files named `actions.ts`, so the four actions of `app/(app)/settings/site-actions.ts` had never been walked by it. It reads that file now, with the add-on on its workspace: each is let past by `site.manage` (or `workspace.settings` for the request) and by no other permission.
+
+**Open questions** — none.
+
+**Verification**
+
+- **Unit:** `npm test`, 2,315 of 2,315. **Types, lint, format:** `next typegen` and `npx tsc --noEmit` clean for the repository's files; `eslint` and `prettier --check` on every changed file clean.
+- **Integration, the whole suite in six parts:** 1,600 of 1,600 (330, 232, 270, 226, 225 and 317), six new. The editor opens on the page a workspace starts from and writes nothing by opening; a change is a draft nobody else sees; a picture of another workspace or of another kind, a page on sale elsewhere and a page that is none are refused, as is someone without `site.manage`, and where the add-on is off it is not found; Publish site with nothing typed shows Welcome and the newest of what is on sale at the address and at the connected domain; a changed order shows only after the next Publish; the Reviews section takes the newest of four and five stars and none that is held; a page off sale leaves with its reviews; Take site offline, then again (refused); no page for a workspace without the add-on or suspended, and each workspace its own; a draft's picture for its builder alone, a published page's for anyone at its address, at no other address, and no other file by a made-up id.
+- **Not verified:** anything in a browser (there is no screen); the index of `sites` on a database that held none (the tests' database makes it with the collection).

@@ -37,24 +37,32 @@ vi.mock(import('@/lib/cache-tags'), async (importOriginal) => {
 import { GET as hopFinish } from '@/app/(auth)/hop/finish/route';
 import { GET as hopIssue } from '@/app/(auth)/hop/issue/route';
 import { GET as hopStart } from '@/app/(auth)/hop/route';
+import { createUpload } from '@/app/(app)/actions';
 import { addDomain, checkDomainNow, removeDomain, requestSiteAddon } from '@/app/(app)/settings/site-actions';
 import { platformSetKind, platformSetModules, setSitePaidUntil } from '@/app/(platform)/platform/actions';
 import { saveAddonPrice } from '@/app/(platform)/platform/selling/actions';
+import { publishSite, saveSiteDraft, takeSiteOffline } from '@/app/(site-editor)/site/actions';
 import { GET as addressKnown } from '@/app/api/address/known/route';
+import { GET as sitePictureRoute } from '@/app/api/address/picture/[id]/route';
 import { POST as beacon } from '@/app/api/beacon/route';
+import { GET as download } from '@/app/api/files/[...key]/route';
 import { workspaceUrl } from '@/lib/auth/address';
 import { hostSchool, leadsToAddress, requestHost, schoolOf } from '@/lib/auth/host';
 import { sendCode } from '@/lib/auth/learner-sign-in';
 import { getViewer, signIn, signInAt } from '@/lib/auth/session';
 import { getWorkspace, listWorkspaces } from '@/lib/data/platform';
-import { getSiteSection } from '@/lib/data/sites';
+import { getPublishedSite, getSiteEditor, getSiteSection, sitePictureAt } from '@/lib/data/sites';
 import { getSitemap, getWorkspaceStore, marketLink } from '@/lib/data/store-public';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
+import { defaultSiteConfig } from '@/lib/domain/sites';
 import { istDateToDate, istDayKey } from '@/lib/domain/time';
+import { buildKey, fileUuid } from '@/lib/domain/uploads';
 import { AuditLog } from '@/lib/models/audit-log';
 import { Listing } from '@/lib/models/listing';
 import { PlatformSetting } from '@/lib/models/platform-setting';
+import { Review } from '@/lib/models/review';
+import { Site } from '@/lib/models/site';
 import { SiteDomain } from '@/lib/models/site-domain';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
@@ -895,5 +903,256 @@ describe('the platform’s side of the add-on (SIT-01)', () => {
       support: true,
       after: { paidUntil: istDateToDate('2027-12-31'), note: 'Invoice 14, by bank transfer' },
     });
+  });
+});
+
+describe('the landing page (SIT-04)', () => {
+  const picture = (workspaceId: string, purpose: 'site-picture' | 'workspace-logo' = 'site-picture') =>
+    buildKey(workspaceId, purpose, workspaceId, String(owner._id), crypto.randomUUID(), 'image/jpeg');
+  const onSale = (title: string, day: string, work: typeof here = here) =>
+    work(() =>
+      Listing.create({
+        itemId: newId(),
+        slug: title.toLowerCase(),
+        title,
+        price: 49_900,
+        status: 'published',
+        publishedAt: new Date(day),
+      }),
+    );
+  const pictureAt = (host: string, id: string) => {
+    switchBrowser(new Map(), undefined, host);
+    return sitePictureRoute(new Request(`http://${host}/api/address/picture/${id}`), {
+      params: Promise.resolve({ id }),
+    });
+  };
+  const fileFor = (key: string) =>
+    download(new Request(`http://${MAIN_HOST}/api/files/${key}`), { params: Promise.resolve({ key: key.split('/') }) });
+
+  beforeEach(async () => {
+    for (const work of [here, there]) {
+      await work(() => Promise.all([Site.deleteMany({}), Listing.deleteMany({}), Review.deleteMany({})]));
+    }
+    await forget('site-save', String(owner._id), 60_000);
+  });
+
+  it('opens on the page a workspace starts from, and keeps each change as a draft nobody else sees', async () => {
+    const older = await onSale('Mechanics', '2027-01-01');
+    const newer = await onSale('Optics', '2027-01-02');
+    await signInAs(owner);
+    const start = await getSiteEditor();
+    expect(start).toMatchObject({
+      on: false,
+      publishedAt: null,
+      changed: true,
+      workspace: { logo: false },
+      url: `http://${addressHost(slug)}/`,
+    });
+    expect(start.config.sections.courses).toMatchObject({
+      on: true,
+      listingIds: [String(newer._id), String(older._id)],
+    });
+    expect(start.chosen).toEqual([
+      { id: String(newer._id), title: 'Optics', onSale: true },
+      { id: String(older._id), title: 'Mechanics', onSale: true },
+    ]);
+    // Opening it writes nothing.
+    expect(await here(() => Site.countDocuments({}))).toBe(0);
+
+    const draft = structuredClone(start.config);
+    draft.sections.welcome.headline = 'Physics, slowly';
+    draft.sections.about = {
+      on: true,
+      heading: 'About us',
+      text: 'Small batches.',
+      picture: picture(TEST_WORKSPACE_ID),
+    };
+    expect(await saveSiteDraft(draft)).toMatchObject({ ok: true });
+    expect((await getSiteEditor()).config).toEqual(draft);
+    expect(await here(() => Site.findOne({}).lean())).toMatchObject({
+      on: false,
+      published: null,
+      updatedBy: owner._id,
+    });
+    // A draft is nobody's page.
+    expect(await getPublishedSite(slug)).toBeNull();
+    // One taken off sale stays on the draft's list, and says so.
+    await here(() => Listing.updateOne({ _id: older._id }, { $set: { status: 'draft' } }));
+    expect((await getSiteEditor()).chosen[1]).toEqual({ id: String(older._id), title: 'Mechanics', onSale: false });
+  });
+
+  it('takes nothing that is not the workspace’s own, and nothing from who may not build the page', async () => {
+    const theirs = await onSale('Chemistry', '2027-01-01', there);
+    await signInAs(owner);
+    const { config } = await getSiteEditor();
+    const with_ = (change: (draft: typeof config) => void) => {
+      const draft = structuredClone(config);
+      change(draft);
+      return saveSiteDraft(draft);
+    };
+    // A picture of another workspace, a file that is no picture of a site, a page on sale elsewhere.
+    expect(await with_((d) => (d.sections.welcome.picture = picture(other.id)))).toMatchObject({
+      ok: false,
+      code: 'VALIDATION',
+      message: 'Choose the picture again.',
+    });
+    expect(await with_((d) => (d.seo.picture = picture(TEST_WORKSPACE_ID, 'workspace-logo')))).toMatchObject({
+      ok: false,
+      code: 'VALIDATION',
+    });
+    expect(await with_((d) => (d.sections.courses.listingIds = [String(theirs._id)]))).toMatchObject({
+      ok: false,
+      code: 'VALIDATION',
+      message: 'Choose from what you have on sale.',
+    });
+    // What no page may hold is refused before anything is read.
+    expect(await with_((d) => (d.order = ['welcome', 'courses']))).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(await here(() => Site.countDocuments({}))).toBe(0);
+
+    // A teacher may not build it; where the workspace has no add-on it does not exist.
+    await signInAs(await makeUser({ presets: ['teacher'] }));
+    expect(await saveSiteDraft(config)).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+    expect(await publishSite({})).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+    expect(await takeSiteOffline({})).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $pull: { modules: 'site' } });
+    await signInAs(owner);
+    expect(await saveSiteDraft(config)).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+    expect(await publishSite({})).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+  });
+
+  it('publishes with nothing typed, shows the page at the address and the domain, and takes it offline again', async () => {
+    const older = await onSale('Mechanics', '2027-01-01');
+    const newer = await onSale('Optics', '2027-01-02');
+    await signInAs(owner);
+    expect(await publishSite({})).toMatchObject({ ok: true });
+    const site = await here(() => Site.findOne({}).lean());
+    expect(site).toMatchObject({ on: true, updatedBy: owner._id });
+    expect(site?.published).toEqual(site?.draft);
+    expect(await AuditLog.findOne({ action: 'site.published', entityId: TEST_WORKSPACE_ID }).lean()).toMatchObject({
+      actorId: owner._id,
+    });
+    const shown = await getPublishedSite(slug);
+    expect(shown?.workspace).toMatchObject({ id: TEST_WORKSPACE_ID, slug, domain: null });
+    expect(shown?.config.sections.welcome).toMatchObject({ on: true, button: 'See courses' });
+    expect(shown?.cards.map((card) => card.title)).toEqual(['Optics', 'Mechanics']);
+    expect(shown?.reviews).toEqual([]);
+    expect(await getSiteEditor()).toMatchObject({ on: true, changed: false, publishedAt: site?.publishedAt });
+
+    // A change is a draft until it is published: the page keeps its order meanwhile.
+    const draft = structuredClone((await getSiteEditor()).config);
+    draft.sections.courses.listingIds = [String(older._id), String(newer._id)];
+    draft.sections.reviews.on = true;
+    expect(await saveSiteDraft(draft)).toMatchObject({ ok: true });
+    expect(await getSiteEditor()).toMatchObject({ on: true, changed: true });
+    expect((await getPublishedSite(slug))?.cards.map((card) => card.title)).toEqual(['Optics', 'Mechanics']);
+    expect(await publishSite({})).toMatchObject({ ok: true });
+    expect((await getPublishedSite(slug))?.cards.map((card) => card.title)).toEqual(['Mechanics', 'Optics']);
+
+    // Its Reviews section: the newest of four or five stars of the pages shown, and none that is held.
+    const buyer = { userId: newId(), orderId: newId() };
+    await here(() =>
+      Review.create([
+        { ...buyer, listingId: older._id, name: 'Meera', rating: 5, text: 'Clear.', postedAt: new Date('2027-01-03') },
+        { ...buyer, userId: newId(), listingId: newer._id, name: 'Kabir', rating: 3, postedAt: new Date('2027-01-04') },
+        { ...buyer, userId: newId(), listingId: newer._id, name: 'Tara', rating: 4, postedAt: new Date('2027-01-05') },
+        {
+          ...buyer,
+          userId: newId(),
+          listingId: older._id,
+          name: 'Anil',
+          rating: 5,
+          status: 'held',
+          postedAt: new Date(),
+        },
+      ]),
+    );
+    expect((await getPublishedSite(slug))?.reviews.map((review) => review.name)).toEqual(['Tara', 'Meera']);
+    // A page taken off sale is no longer shown, and its reviews go with it.
+    await here(() => Listing.updateOne({ _id: older._id }, { $set: { status: 'removed' } }));
+    const after = await getPublishedSite(slug);
+    expect(after?.cards.map((card) => card.title)).toEqual(['Optics']);
+    expect(after?.reviews.map((review) => review.name)).toEqual(['Tara']);
+
+    // At the workspace's own domain the same page, with its links on the domain.
+    await connected();
+    expect((await getPublishedSite(HOST))?.workspace).toMatchObject({ id: TEST_WORKSPACE_ID, domain: HOST });
+    expect((await getSiteEditor()).url).toBe(`http://${OWN}/`);
+
+    expect(await takeSiteOffline({})).toMatchObject({ ok: true });
+    expect(await getPublishedSite(slug)).toBeNull();
+    expect(await getPublishedSite(HOST)).toBeNull();
+    expect(await AuditLog.exists({ action: 'site.unpublished', entityId: TEST_WORKSPACE_ID })).not.toBeNull();
+    expect(await getSiteEditor()).toMatchObject({ on: false, changed: true });
+    expect(await takeSiteOffline({})).toMatchObject({ ok: false, code: 'CONFLICT' });
+  });
+
+  it('shows no page of a workspace without the add-on or that is suspended, and each workspace its own', async () => {
+    await signInAs(owner);
+    expect(await publishSite({})).toMatchObject({ ok: true });
+    expect((await getPublishedSite(slug))?.config.sections.welcome.button).toBe('Sign in');
+    // The other workspace has published none, and then its own.
+    expect(await getPublishedSite(other.slug)).toBeNull();
+    await there(() =>
+      Site.create({
+        draft: { ...defaultSiteConfig('Ravi Chemistry', []), template: 'bold' },
+        published: { ...defaultSiteConfig('Ravi Chemistry', []), template: 'bold' },
+        on: true,
+        updatedBy: otherOwner._id,
+      }),
+    );
+    expect((await getPublishedSite(other.slug))?.config.template).toBe('bold');
+    expect((await getPublishedSite(slug))?.config.template).toBe('simple');
+    expect((await getSiteEditor()).config.template).toBe('simple');
+
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $pull: { modules: 'site' } });
+    expect(await getPublishedSite(slug)).toBeNull();
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: WITH_SITE, status: 'suspended' } });
+    expect(await getPublishedSite(slug)).toBeNull();
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { status: 'active' } });
+    expect(await getPublishedSite(slug)).not.toBeNull();
+    expect(await getPublishedSite('nobody-here')).toBeNull();
+  });
+
+  it('serves a published page’s pictures to anyone at its address, and a draft’s to its builder alone', async () => {
+    await signInAs(owner);
+    // Whoever builds the page may send a picture for it; nobody else, and for no other workspace.
+    const ask = { purpose: 'site-picture', fileName: 'hall.jpg', contentType: 'image/jpeg', size: 90_000 } as const;
+    expect(await createUpload({ ...ask, contextId: TEST_WORKSPACE_ID })).toMatchObject({ ok: true });
+    expect(await createUpload({ ...ask, contextId: other.id })).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+    const teacher = await makeUser({ presets: ['teacher'] });
+    await signInAs(teacher);
+    expect(await createUpload({ ...ask, contextId: TEST_WORKSPACE_ID })).toMatchObject({
+      ok: false,
+      code: 'FORBIDDEN',
+    });
+
+    await signInAs(owner);
+    const key = picture(TEST_WORKSPACE_ID);
+    const id = fileUuid(key);
+    const draft = structuredClone((await getSiteEditor()).config);
+    draft.sections.welcome.picture = key;
+    expect(await saveSiteDraft(draft)).toMatchObject({ ok: true });
+    // In a draft: its builder sees it in the editor, and nobody gets it by the page's route.
+    expect((await fileFor(key)).status).toBe(302);
+    await signInAs(teacher);
+    expect((await fileFor(key)).status).toBe(404);
+    expect(await sitePictureAt(slug, id)).toBeNull();
+    expect((await pictureAt(addressHost(slug), id)).status).toBe(404);
+
+    await signInAs(owner);
+    expect(await publishSite({})).toMatchObject({ ok: true });
+    expect(await sitePictureAt(slug, id)).toBe(key);
+    const served = await pictureAt(addressHost(slug), id);
+    expect(served.status).toBe(302);
+    expect(served.headers.get('location')).toContain(id);
+    expect(served.headers.get('cache-control')).toBe('public, max-age=300');
+    // Not at another workspace's address, not at the main site, and no other file by a made-up id.
+    expect((await pictureAt(addressHost(other.slug), id)).status).toBe(404);
+    expect((await pictureAt(MAIN_HOST, id)).status).toBe(404);
+    expect((await pictureAt(addressHost(slug), crypto.randomUUID())).status).toBe(404);
+    // Offline, its pictures are nobody's again.
+    await signInAs(owner);
+    expect(await takeSiteOffline({})).toMatchObject({ ok: true });
+    expect((await pictureAt(addressHost(slug), id)).status).toBe(404);
   });
 });

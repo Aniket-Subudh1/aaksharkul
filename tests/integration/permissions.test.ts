@@ -8,9 +8,10 @@ import { db } from '@/lib/db';
 import { Department } from '@/lib/models/department';
 import { Membership } from '@/lib/models/membership';
 import { Role } from '@/lib/models/role';
+import { Workspace } from '@/lib/models/workspace';
 import { mailQueue } from '@/lib/queue';
 import { PERMISSION_KEYS, type Permission } from '@/lib/schemas/permissions';
-import { makeOffering, makeUser, signInAs } from '../factories';
+import { makeOffering, makeUser, signInAs, TEST_WORKSPACE_ID } from '../factories';
 
 // M19 T10 (§15.2, WSP-05): every action names the permission it needs, and the gate holds. For each permission an
 // action uses, a member whose only role gives exactly that one gets past exactly the actions gated by it; a role with
@@ -24,7 +25,8 @@ type Declared = { key: string; gate: string };
 function actionFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
-    return entry.isDirectory() ? actionFiles(path) : entry.name === 'actions.ts' ? [path] : [];
+    // `actions.ts`, and a section's own beside a page's (`site-actions.ts`).
+    return entry.isDirectory() ? actionFiles(path) : /(?:^|-)actions\.ts$/.test(entry.name) ? [path] : [];
   });
 }
 
@@ -46,6 +48,8 @@ let modules: Map<string, Record<string, unknown>>;
 
 beforeAll(async () => {
   await db();
+  // The add-on is of no kind of workspace, so the tests' own has it here: a module that is off answers before a gate.
+  await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $addToSet: { modules: 'site' } });
   modules = new Map(
     await Promise.all(
       [...new Set(actions.map((a) => a.key.split('#')[0] ?? ''))].map(
@@ -56,6 +60,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $pull: { modules: 'site' } });
   await mailQueue().close();
 });
 

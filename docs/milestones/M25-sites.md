@@ -242,11 +242,12 @@ The add-on's price is a setting of the platform, not of a workspace: `platformSe
 
 ### 5.4 Storage
 
-- **Private bucket** (`S3_BUCKET`, unchanged): uploads of purpose `site-picture` (new, 03 §4.4 row: JPEG, PNG or WebP, 2 MB, never SVG, browser-cropped to 1600 × 900), key `<workspaceId>/site-picture/<siteId>/<userId>/<uuid>.<ext>`.
-- **Public sites bucket** (`S3_SITES_BUCKET`, new): read by anyone through its R2 custom domain `SITES_ASSET_URL` and by the Worker's binding; written only by the worker. Keys:
-  - `w/<workspaceId>/<sha256>.webp`: pictures, re-encoded, `Cache-Control: public, max-age=31536000, immutable`;
-  - `h/<host>/index.html`: the landing page of each active address, `Cache-Control: public, max-age=60`.
-  Nothing private is ever written there.
+One bucket, the private one (`S3_BUCKET`), as every file. A landing page's pictures are uploads of purpose `site-picture` (03 §4.4: JPEG, PNG or WebP, 2 MB, never SVG, cut in the browser to 1600 × 900), key `<workspaceId>/site-picture/<workspaceId>/<userId>/<uuid>.<ext>`, sent by whoever has `site.manage` where the workspace has the module.
+
+- **In a draft** a picture is its builder's alone: `/api/files/<key>` serves it to someone with `site.manage` in that workspace, for the editor.
+- **On a published page** anyone gets it at the workspace's address or own domain: `/api/address/picture/<uuid>` answers with a link of ten minutes, and only for a picture the published page uses (`sitePictureAt`). Taken offline, the page's pictures are nobody's again.
+
+There is no second bucket and nothing is re-encoded (D40).
 
 ## 6. Permissions and modules
 
@@ -362,6 +363,22 @@ M19 J14's page, also for an own domain that is unknown, removed or whose workspa
 | `setSitePaidUntil` (superadmin, `app/(platform)/platform/actions.ts`) | superadmin | `{ workspaceId, paidUntil, note ≤ 500 }`, an empty day taking it away | sets `sitePaidUntil` | `VALIDATION` | `site.addon_paid`, in that workspace's log, with the note |
 | `saveAddonPrice` (superadmin, `app/(platform)/platform/selling/actions.ts`) | superadmin | `{ price }`, rupees as typed; empty takes the price away | the platform setting `addon`, from Rs 1 to Rs 10,00,000 | `VALIDATION` at the box | the setting's own history, as every platform setting |
 
+**The landing page** (SIT-04; `lib/data/sites.ts`, `app/(site-editor)/site/actions.ts`).
+
+| Function | Gate | Does |
+|---|---|---|
+| `getSiteEditor()` | `site.manage`, module `site` | `{ config, on, publishedAt, changed, workspace: { name, kind, logo }, url, chosen: [{ id, title, onSale }] }`: the draft, or `defaultSiteConfig` from the workspace's name and the newest of what it sells while nothing is saved; `changed` when the draft is not what the address shows; `chosen` is what its Courses section names, one no longer on sale saying so. Writes nothing |
+| `getPublishedSite(at)` | public | the page the address or own domain `at` shows: `{ workspace: { id, slug, domain, kind, brand }, config, cards, reviews }`, or null where the workspace is not active, has no module `site`, or has none published. `cards` are the chosen pages still on sale, in the order chosen (`getSiteCards`, `lib/data/store-public.ts`); `reviews` the six newest of four or five stars of them, while that section is on. Kept (02 §6.3) |
+| `sitePictureAt(at, id)` | public | the key of a picture the page published at `at` uses, by the file's own id; null for any other file |
+
+| Action | Gate | Input | Does | Errors | Audit |
+|---|---|---|---|---|---|
+| `saveSiteDraft` | `site.manage`, module `site` | a `SiteConfig` | keeps it as the draft, making the record at the first save | `VALIDATION` for what no page may hold, "Choose the picture again." for a picture that is not a `site-picture` upload of this workspace, "Choose from what you have on sale." for a page that is not its own; `RATE_LIMITED` (`site-save`, person, 60 a minute) | — |
+| `publishSite` | the same | `{}` | the draft becomes `published`, `on` is set; with nothing saved, the page a workspace starts from. Expires `store:ws:<id>` | as `saveSiteDraft` checks | `site.published` |
+| `takeSiteOffline` | the same | `{}` | `on` goes; the draft and the page last published stay. Expires `store:ws:<id>` | `CONFLICT` "Your site is offline already." | `site.unpublished` |
+
+A page on a list that is no longer on sale is kept on the draft and not shown: saving another change must not fail for it.
+
 `platformSetModules` calls `expireOwnHost`, writes `workspaces.domain` with the modules in its own transaction (null without `site`, else the host of the workspace's `active` domain) and, when `site` has just been turned on, takes `siteRequestedAt` away and mails the Owner "Your own domain and site are ready" (J2). `platformSetKind` keeps `site` through a change of kind: it is paid for by itself. `changeAddress` calls `expireOwnHost`. An order of a court that names a page on a connected domain is entered under that domain's workspace (`enterOrder`, M21). The site's own actions (`saveSiteDraft`, `publishSite`, `takeSiteOffline`) are Part 3's.
 
 ### 8.3 Session, hop and sign-out
@@ -372,23 +389,13 @@ M19 §8.2, §8.9 and §8.10, unchanged: the session holds `h` and is refused on 
 - **The hop.** `/hop/issue` sends on to the workspace as a link names it, so to the domain; `/hop` at the address of a workspace with a domain leads there first (308), so that the state the browser holds and the session it gets are of one host.
 - **`/api/beacon`** answers 403 when an `Origin` is sent and is not this very host: `www.acme.com` is same-site with `learn.acme.com`, so the cookie would go along. The student app sends none.
 
-### 8.4 Rendering and publishing
+### 8.4 The page and publishing it
 
-**Templates** — `lib/sites/templates/{simple,bold,academy}.tsx`, plus `lib/sites/page.tsx` (the shared `<html>`, `<head>` and footer). Pure function components of `SitePageProps` (§10.6 builds them): no hooks, no I/O, no `next/*`, CSS as a string in a `<style>` element (about 150 lines each), system fonts, colours as CSS custom properties. New layer row for 02 §4.2: "Site templates · `lib/sites/` · may import `react`, `lib/schemas`, `lib/domain` · must not: I/O, `next/*`, `components/`". Imported by the editor (browser) and the render script (worker child).
+The landing page is a page of the app (D40): `/school/<workspace>`, which `proxy.ts` shows for the `/` of a workspace's address or own domain to someone not signed in, as it shows what the workspace sells. It reads `getPublishedSite`: the published page if there is one, else what the workspace sells, else its sign-in. Nothing is made into a file, so there is no render script, no job that publishes and no nightly republish: a price on the page is read where M21's own page reads it.
 
-**Preview** — `SiteEditor` (client) imports `renderToStaticMarkup` from `react-dom/server` (the browser build, allowed in client bundles: `create-compiler-aliases.js:307`) and sets the iframe's `srcDoc` on every change. No server call. T9 step 1 verifies the build accepts the import in a `'use client'` file (Next refuses it only in Server Components).
+**Publish site** copies the draft and expires the kept reads of the workspace's public pages (`store:ws:<id>`), so the next visit shows it; **Take site offline** expires them too. Turning the module off, suspending the workspace and a change of what it sells expire the same tag, as they did.
 
-**Render script** — `worker/render-site.tsx`: reads `SitePageProps` JSON on stdin, writes `<!doctype html>` + `renderToStaticMarkup(<Page …/>)` on stdout. The worker spawns it as `process.execPath --import tsx worker/render-site.tsx` **without** `--conditions=react-server` (the condition makes `react-dom/server` throw, measured). Time budget 5 s; a non-zero exit fails the job.
-
-**Jobs** (payload schemas in `lib/schemas/jobs.ts`; each carries `workspaceId`; the wrapper skips a workspace without the module):
-
-| Job | Queue | Id | Does |
-|---|---|---|---|
-| `publishSite` | `compute` | `site-<wsId>` via `queueRecompute` (5 s gather, `lib/queue.ts:174-184`) | Reads `published`; returns if `on` is false. Reads the shown courses' live listing (title, slug, price in paise, cover key, rating, count) through M21's DAL internals inside `withWorkspace`, the reviews, the workspace's name and logo. Pictures: for each private key not in `assets`, download, `ffmpeg -i in -vf scale='min(1600,iw)':-2 -map_metadata -1 -c:v libwebp -quality 80 out.webp` (strips location data), hash, upload `w/<ws>/<sha256>.webp`, record in `assets`. Builds props, renders, and for each active host PUTs `h/<host>/index.html` unless `publishedHash` is unchanged. Deletes public pictures no longer used. Sets `publishedAt`, clears `publishError`. On the last failed try sets `publishError` and notifies the editors |
-| `unpublishSite` | `compute` | `site-off-<wsId>-<minute>` | Deletes `h/<host>/index.html` for the hosts given (all hosts when none) |
-| `checkDomain` | `sync` | `dom-<domainId>-<minute>` | §8.5 |
-| `removeEdgeHostname` | `sync` | `edge-del-<edgeId>` | `removeCustomHostname(edgeId)`; five tries |
-| `siteNightly` (scheduler `20 4 * * *` IST) | `sync` | `site-nightly-<wsId>-<day>` per workspace with the module on | re-checks an active domain (§10.4); republishes a published site (ratings and "Free" prices drift); e-mails the Owner 14 days and 1 day before `sitePaidUntil` and lists lapsed add-ons for the superadmin |
+**Templates** (T14): `lib/sites/templates/{simple,bold,academy}.tsx`, parts that hold no data of their own. The address and the editor's preview render the same ones.
 
 ### 8.5 Looking at a domain — `worker/jobs/sites.ts` (`sync/checkDomain`, `sync/siteNightly`)
 

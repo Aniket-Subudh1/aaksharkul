@@ -2,6 +2,7 @@
 
 import { action } from '@/lib/action';
 import { requireBuilder, requireCourseEditor, requireTeach } from '@/lib/auth/access';
+import { viewerHas } from '@/lib/auth/modules';
 import { acceptFile, fitsToday } from '@/lib/data/uploads';
 import { db } from '@/lib/db';
 import { buildKey } from '@/lib/domain/uploads';
@@ -63,6 +64,16 @@ export const createUpload = action({ input: CreateUpload, can: 'member' }, async
     case 'workspace-logo':
       // M20 (SMP-11): the workspace's own logo, by whoever keeps its settings.
       if (!viewer.permissions.has('workspace.settings') || input.contextId !== viewer.workspace?.id) {
+        throw new AppError('FORBIDDEN', 'You do not have access to this action.');
+      }
+      break;
+    case 'site-picture':
+      // M25 (SIT-04): a picture of the workspace's landing page, by whoever builds it, where the workspace has it.
+      if (
+        !viewerHas(viewer, 'site') ||
+        !viewer.permissions.has('site.manage') ||
+        input.contextId !== viewer.workspace?.id
+      ) {
         throw new AppError('FORBIDDEN', 'You do not have access to this action.');
       }
       break;

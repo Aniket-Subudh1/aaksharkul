@@ -99,7 +99,14 @@ export const SiteConfig = z.object({
       picture,
     }),
     // What it sells, chosen from its pages on sale (M21): their ids, in the order shown.
-    courses: z.object({ on: z.boolean(), heading, listingIds: z.array(objectId).max(SITE_LIMITS.listings) }),
+    courses: z.object({
+      on: z.boolean(),
+      heading,
+      listingIds: z
+        .array(objectId)
+        .max(SITE_LIMITS.listings)
+        .refine((ids) => new Set(ids).size === ids.length, 'Each course stands once.'),
+    }),
     about: z.object({ on: z.boolean(), heading, text: upTo(SITE_LIMITS.about), picture }),
     // Typed by the workspace, never read from its members: it chooses who is public.
     teachers: z.object({

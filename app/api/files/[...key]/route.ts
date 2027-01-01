@@ -160,6 +160,13 @@ async function serve(viewer: Viewer, key: string, owner: KeyOwner): Promise<Resp
     return redirect(await presignDownload(key, 'logo.jpg'));
   }
 
+  // M25 (SIT-04): a picture of the workspace's landing page, for whoever builds the page: its editor shows a draft's
+  // pictures before anyone else may see them. A visitor gets a published page's through `/api/address/picture`.
+  if (owner.purpose === 'site-picture') {
+    if (!viewerHas(viewer, 'site') || !viewer.permissions.has('site.manage')) return missing();
+    return redirect(await presignDownload(key, 'picture.jpg'));
+  }
+
   if (owner.purpose === 'lesson-video' || owner.purpose === 'lesson-doc' || owner.purpose === 'lesson-thumb') {
     // M22 (VID-06): the video a teacher uploaded is served to no one, only the frame made from it, which shares its
     // prefix; it plays from its pieces (/api/video). A lesson's notes are lesson-doc uploads.

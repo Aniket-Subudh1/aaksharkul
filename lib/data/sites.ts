@@ -1,14 +1,24 @@
 import 'server-only';
-import { requireOneOf } from '@/lib/auth/modules';
+import { cacheLife, cacheTag } from 'next/cache';
+import { workspaceUrl } from '@/lib/auth/address';
+import { slugAt } from '@/lib/auth/host';
+import { requireModule, requireOneOf } from '@/lib/auth/modules';
+import { requireViewer } from '@/lib/auth/session';
 import { getPlatformSetting } from '@/lib/data/platform-settings';
+import { getSiteCards, newestOnSale, type PublicReview, type StoreCard } from '@/lib/data/store-public';
 import { cacheTags, expireTags } from '@/lib/cache-tags';
 import { db } from '@/lib/db';
+import { brandOf, type Brand } from '@/lib/domain/brand';
 import { addressUrl, ownUrl } from '@/lib/domain/hosts';
-import { connectName } from '@/lib/domain/sites';
+import { connectName, defaultSiteConfig, sitePictures } from '@/lib/domain/sites';
+import { fileUuid } from '@/lib/domain/uploads';
 import { env } from '@/lib/env';
+import { Listing } from '@/lib/models/listing';
+import { Site } from '@/lib/models/site';
 import { SiteDomain } from '@/lib/models/site-domain';
 import { Workspace } from '@/lib/models/workspace';
-import type { DomainStatus } from '@/lib/schemas/sites';
+import type { WorkspaceKind } from '@/lib/schemas/modules';
+import { SiteConfig, type DomainStatus } from '@/lib/schemas/sites';
 import { withWorkspace } from '@/lib/tenancy';
 
 // M25 (SIT-01, SIT-02): the own-domain add-on as its workspace's Settings show it.
@@ -74,4 +84,107 @@ export async function getSiteSection(): Promise<SiteSection> {
 export async function expireOwnHost(workspaceId: string): Promise<void> {
   const domain = await withWorkspace(workspaceId, () => SiteDomain.findOne({}, { host: 1 }).lean());
   if (domain) await expireTags([cacheTags.siteHost(domain.host)]);
+}
+
+// M25 (SIT-04): a workspace's landing page as its editor opens it.
+export type SiteEditor = {
+  // The draft; before anything was saved, the page a workspace starts from.
+  config: SiteConfig;
+  // Whether the address shows a published page, and since when the one it shows.
+  on: boolean;
+  publishedAt: Date | null;
+  // The draft is not what the address shows: nothing is published, or it was changed since.
+  changed: boolean;
+  workspace: { name: string; kind: WorkspaceKind; logo: boolean };
+  // Where the page opens: the workspace's own domain while one is connected, else its address.
+  url: string;
+  // What its Courses section names, as the editor lists it. One no longer on sale stays on the list, and is not shown.
+  chosen: { id: string; title: string; onSale: boolean }[];
+};
+
+export async function getSiteEditor(): Promise<SiteEditor> {
+  const viewer = await requireViewer('site.manage');
+  await requireModule('site');
+  await db();
+  const [site, workspace] = await Promise.all([
+    Site.findOne({}, { draft: 1, published: 1, on: 1, publishedAt: 1 }).lean(),
+    Workspace.findById(viewer.workspace?.id, { name: 1, slug: 1, domain: 1, kind: 1, brand: 1 }).lean(),
+  ]);
+  const name = workspace?.name ?? '';
+  const kept = SiteConfig.safeParse(site?.draft);
+  const config = kept.success ? kept.data : defaultSiteConfig(name, await newestOnSale());
+  const ids = config.sections.courses.listingIds;
+  const listings = await Listing.find({ _id: { $in: ids } }, { title: 1, status: 1, workspaceActive: 1 }).lean();
+  const byId = new Map(listings.map((listing) => [String(listing._id), listing]));
+  const on = site?.on ?? false;
+  return {
+    config,
+    on,
+    publishedAt: site?.publishedAt ?? null,
+    changed: !on || JSON.stringify(SiteConfig.safeParse(site?.published).data) !== JSON.stringify(config),
+    workspace: { name, kind: workspace?.kind ?? 'individual', logo: Boolean(workspace?.brand?.logoKey) },
+    url: workspace ? workspaceUrl(workspace, '/') : '',
+    chosen: ids.flatMap((id) => {
+      const listing = byId.get(id);
+      return listing
+        ? [{ id, title: listing.title, onSale: listing.status === 'published' && listing.workspaceActive }]
+        : [];
+    }),
+  };
+}
+
+// The landing page an address shows: the workspace's, while it is active, has the add-on and has one published.
+// `at` is the address's name or the workspace's own domain, as for what it sells. Kept, and forgotten with the
+// workspace's own page: at Publish site and Take site offline, and whenever what it sells or how it looks changes.
+export type PublishedSite = {
+  workspace: { id: string; slug: string; domain: string | null; kind: WorkspaceKind; brand: Brand };
+  config: SiteConfig;
+};
+
+async function readSite(at: string): Promise<PublishedSite | null> {
+  'use cache';
+  cacheLife('public');
+  const slug = await slugAt(at);
+  if (!slug) return null;
+  await db();
+  const workspace = await Workspace.findOne(
+    { slug, status: 'active', modules: 'site' },
+    { name: 1, kind: 1, brand: 1, domain: 1 },
+  ).lean();
+  if (!workspace) return null;
+  const id = String(workspace._id);
+  cacheTag(cacheTags.storeWorkspace(id));
+  const site = await withWorkspace(id, () => Site.findOne({ on: true }, { published: 1 }).lean());
+  const config = SiteConfig.safeParse(site?.published);
+  if (!config.success) return null;
+  const { name, kind, brand } = workspace;
+  const domain = workspace.domain ?? null;
+  return {
+    workspace: {
+      id,
+      slug,
+      domain,
+      kind,
+      brand: brandOf({ name, kind, brand, ownerEmail: null }, workspaceUrl({ slug, domain }, '')),
+    },
+    config: config.data,
+  };
+}
+
+// With what its Courses and Reviews sections show now: the chosen pages still on sale, and the newest good reviews of
+// them.
+export async function getPublishedSite(
+  at: string,
+): Promise<(PublishedSite & { cards: StoreCard[]; reviews: PublicReview[] }) | null> {
+  const site = await readSite(at);
+  if (!site) return null;
+  const { courses, reviews } = site.config.sections;
+  const shown = courses.on ? await getSiteCards(site.workspace.id, courses.listingIds) : { cards: [], reviews: [] };
+  return { ...site, cards: shown.cards, reviews: reviews.on ? shown.reviews : [] };
+}
+
+// A picture of the page published at an address, by the file's own id: its key, or null for any other file.
+export async function sitePictureAt(at: string, id: string): Promise<string | null> {
+  const site = await readSite(at);
+  return site ? (sitePictures(site.config).find((key) => fileUuid(key) === id) ?? null) : null;
 }

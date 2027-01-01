@@ -1333,6 +1333,12 @@ const TABLE: Record<string, Entry> = {
   'store-public.getCoursePage': {
     skip: 'public: answers what its address or its id names, whoever asks, and only what is on sale (store-public.test.ts)',
   },
+  'store-public.newestOnSale': {
+    skip: 'the ids of what the workspace in scope has on sale; called inside a gated read or action (sites.test.ts)',
+  },
+  'store-public.getSiteCards': {
+    skip: 'public: what the workspace its caller names has on sale among the ids given, for anyone (sites.test.ts)',
+  },
   'store-public.getSitemap': {
     skip: 'public: answers what its address or its id names, whoever asks, and only what is on sale (store-public.test.ts)',
   },
@@ -1659,6 +1665,13 @@ const TABLE: Record<string, Entry> = {
     skip: 'the logo of the address in the request, which names its own workspace (workspace-brand.test.ts)',
   },
   'sites.getSiteSection': { a: () => sites.getSiteSection() },
+  'sites.getSiteEditor': { a: () => sites.getSiteEditor() },
+  'sites.getPublishedSite': {
+    skip: 'public: the page published at the address or domain its caller names, for anyone (sites.test.ts)',
+  },
+  'sites.sitePictureAt': {
+    skip: 'public: a picture of the page published at the address its caller names, and no other file (sites.test.ts)',
+  },
   'sites.expireOwnHost': {
     skip: 'forgets what is kept of the domain of the workspace its caller names; reads nothing back (sites.test.ts)',
   },

@@ -12,6 +12,7 @@ export const uploadPurpose = z.enum([
   'test-file',
   'live-recording',
   'workspace-logo',
+  'site-picture',
   'invoice',
   'payout-file',
   'certificate',
@@ -68,6 +69,14 @@ export const UPLOAD_PURPOSES = {
     maxBytes: 1_000_000,
     accepts: 'JPEG, PNG or WebP picture',
     image: { width: 512, height: 512 },
+  },
+  // M25 (SIT-04): a picture of a workspace's landing page, cut wide; its context is the workspace. Anyone sees it
+  // once the page it is on is published, and only then.
+  'site-picture': {
+    contentTypes: PICTURE,
+    maxBytes: 2_000_000,
+    accepts: 'JPEG, PNG or WebP picture',
+    image: { width: 1600, height: 900 },
   },
   // M21 (STO-06): a tax invoice or a credit note, drawn by the worker, never uploaded by a browser. Its context is
   // the document, its owner the buyer.

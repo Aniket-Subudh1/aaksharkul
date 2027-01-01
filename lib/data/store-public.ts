@@ -19,6 +19,7 @@ import { Review } from '@/lib/models/review';
 import { Workspace } from '@/lib/models/workspace';
 import type { LessonKind } from '@/lib/schemas/content';
 import type { WorkspaceKind } from '@/lib/schemas/modules';
+import { SITE_LIMITS } from '@/lib/schemas/sites';
 import type { Access, Pricing, SaleItem } from '@/lib/schemas/store';
 import { SLUG_PATTERN } from '@/lib/schemas/workspace';
 import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
@@ -348,6 +349,40 @@ export async function marketLink(
       page: listing.slug,
     }
   );
+}
+
+// M25 (SIT-04): the newest of what the workspace in scope has on sale, by id: what its landing page starts with.
+export async function newestOnSale(): Promise<string[]> {
+  const listings = await Listing.find(ON_SALE, { _id: 1 })
+    .sort({ publishedAt: -1, _id: -1 })
+    .limit(SITE_LIMITS.listings)
+    .lean();
+  return listings.map(({ _id }) => String(_id));
+}
+
+// M25 (SIT-04): the pages a workspace's landing page names that are on sale now, in the order it chose, and the six
+// newest reviews of four or five stars of them. Kept as the workspace's own page is, so a price is what that page says.
+const SITE_REVIEWS = 6;
+export async function getSiteCards(
+  workspaceId: string,
+  ids: readonly string[],
+): Promise<{ cards: StoreCard[]; reviews: PublicReview[] }> {
+  'use cache';
+  cacheLife('public');
+  cacheTag(cacheTags.storeWorkspace(workspaceId));
+  await db();
+  return withWorkspace(workspaceId, async () => {
+    const listings = await Listing.find({ _id: { $in: ids }, ...ON_SALE }, CARD).lean();
+    const byId = new Map(listings.map((listing) => [String(listing._id), card(listing)]));
+    const reviews = await Review.find(
+      { listingId: { $in: listings.map(({ _id }) => _id) }, status: 'published', rating: { $gte: 4 } },
+      { name: 1, rating: 1, text: 1, postedAt: 1 },
+    )
+      .sort({ postedAt: -1 })
+      .limit(SITE_REVIEWS)
+      .lean();
+    return { cards: ids.flatMap((id) => byId.get(id) ?? []), reviews: reviews.map(review) };
+  });
 }
 
 // The file behind a card's picture: the cover of a page on sale.
