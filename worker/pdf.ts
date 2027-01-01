@@ -3,8 +3,10 @@ import { join } from 'node:path';
 import { finished } from 'node:stream/promises';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
+import { workspaceUrl } from '@/lib/auth/address';
 import { pdfSafe } from '@/lib/domain/test-files';
 import { env } from '@/lib/env';
+import { readObject } from '@/lib/integrations/storage';
 import { BRAND } from '@/lib/schemas/common';
 
 // The pieces every PDF the worker draws is made of: a test's files (M04b) and the store's documents (M21). They use
@@ -23,12 +25,44 @@ const PALE_BLUE = '#c9d6f7';
 const PALE_GOLD = '#d8bf8a';
 const BODY = '#3a3f4b';
 
+// M25 (SIT-06): whose file it is. A workspace with the own-domain add-on issues its students' files itself: its name,
+// its logo, and its own address for the check of a certificate's code. Null: the file is ours, as it always was.
+export type Issuer = { name: string; logo: Uint8Array | null; url: string };
+
+// A PDF holds a JPEG or a PNG, which is what the app cuts a logo to; another picture gives the name alone.
+export async function issuerOf(workspace: {
+  name: string;
+  slug: string;
+  domain?: string | null;
+  modules: readonly string[];
+  brand?: { logoKey?: string | null } | null;
+}): Promise<Issuer | null> {
+  if (!workspace.modules.includes('site')) return null;
+  const key = workspace.brand?.logoKey;
+  return {
+    name: workspace.name,
+    logo: key && /\.(?:jpe?g|png)$/.test(key) ? await readObject(key) : null,
+    url: workspaceUrl(workspace, ''),
+  };
+}
+
+// A workspace's square logo with the corners the app gives it.
+export function logoAt(doc: PDFKit.PDFDocument, logo: Uint8Array, x: number, y: number, size: number) {
+  doc.save();
+  doc.roundedRect(x, y, size, size, size * 0.2).clip();
+  doc.image(Buffer.from(logo), x, y, { width: size, height: size });
+  doc.restore();
+}
+
 export async function writePdf(
   path: string,
-  options: PDFKit.PDFDocumentOptions & { title: string },
+  options: PDFKit.PDFDocumentOptions & { title: string; author?: string },
   draw: (doc: PDFKit.PDFDocument) => Promise<void>,
 ): Promise<void> {
-  const doc = new PDFDocument({ ...options, info: { Title: pdfSafe(options.title), Author: BRAND.product } });
+  const doc = new PDFDocument({
+    ...options,
+    info: { Title: pdfSafe(options.title), Author: pdfSafe(options.author ?? BRAND.product) },
+  });
   const out = createWriteStream(path);
   doc.pipe(out);
   try {
@@ -132,6 +166,7 @@ export function drawCertificate(
     sentence: [string, boolean][];
     signer: { name: string; line: string };
     code: string;
+    issuer: Issuer | null;
   },
 ) {
   const { width: w, height: h } = doc.page;
@@ -145,7 +180,18 @@ export function drawCertificate(
     .strokeColor(PALE_GOLD)
     .rect(20, 20, w - 40, h - 40)
     .stroke();
-  doc.image(LOGO, w / 2 - 31, 70, { height: 62 });
+  if (c.issuer) {
+    if (c.issuer.logo) logoAt(doc, c.issuer.logo, w / 2 - 31, 56, 62);
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(c.issuer.logo ? 11.5 : 14)
+      .fillColor(NAVY)
+      .text(pdfSafe(c.issuer.name).toUpperCase(), 60, c.issuer.logo ? 132 : 112, {
+        width: w - 120,
+        align: 'center',
+        characterSpacing: 2,
+      });
+  } else doc.image(LOGO, w / 2 - 31, 70, { height: 62 });
   doc
     .font('Helvetica-Bold')
     .fontSize(10)
@@ -160,10 +206,11 @@ export function drawCertificate(
   centred(doc, c.sentence, { middle: w / 2, top: doc.y + 18, width: w - 300, size: 12.5 });
 
   const base = h - 128;
-  const url = `${env().APP_URL}/v/${c.code}`;
+  const url = `${c.issuer?.url ?? env().APP_URL}/v/${c.code}`;
   const qr = QRCode.create(url, { errorCorrectionLevel: 'M' });
   const cell = 70 / qr.modules.size;
-  const qrX = w / 2 - 35;
+  // Ours: the code between two signatures. A workspace's own: its one signature at the left, the code at the right.
+  const qrX = c.issuer ? w - 160 : w / 2 - 35;
   for (let row = 0; row < qr.modules.size; row++) {
     for (let col = 0; col < qr.modules.size; col++) {
       if (qr.modules.get(row, col)) doc.rect(qrX + col * cell, base + row * cell, cell, cell);
@@ -175,7 +222,10 @@ export function drawCertificate(
     .font('Helvetica')
     .fontSize(8.5)
     .fillColor(BODY)
-    .text(`Verify: ${new URL(env().APP_URL).host}/v/${c.code}`, 0, base + 78, { width: w, align: 'center' });
+    .text(`Verify: ${new URL(url).host}/v/${c.code}`, c.issuer ? w - 450 : 0, base + 78, {
+      width: c.issuer ? 360 : w,
+      align: c.issuer ? 'right' : 'center',
+    });
 
   const signature = (x: number, align: 'left' | 'right', name: string, line: string) => {
     doc
@@ -196,5 +246,5 @@ export function drawCertificate(
       .text(pdfSafe(line), x, base + 72, { width: 180, align });
   };
   signature(90, 'left', c.signer.name, c.signer.line);
-  signature(w - 270, 'right', BRAND.product, 'Issuing platform');
+  if (!c.issuer) signature(w - 270, 'right', BRAND.product, 'Issuing platform');
 }

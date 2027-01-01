@@ -1406,7 +1406,7 @@ await withWorkspace(String(shop._id), async () => {
 // M25 (tests/e2e/sites.spec.ts, ux.spec.ts): three small workspaces of one owner, each at a point of the own-domain
 // add-on. Kaveri Coaching Centre has not asked for it: the tests take it from asking to a domain added. Nalanda
 // Tutorials has it, and a domain that waits for its record. Sahyadri Institute's domain is connected, and one student
-// learns there. Each seed puts all three back to this. The domains end in `.example`, which nobody can own.
+// learns there, who has finished its one course and holds its certificate. Each seed puts all three back to this. The domains end in `.example`, which nobody can own.
 if (e2e) {
   const sitePeople = [
     ['domains@seed.example.test', 'Prakash Nair'],
@@ -1485,6 +1485,39 @@ if (e2e) {
         Membership,
         { userId: tara._id },
         { userId: tara._id, name: tara.name, email: tara.email, roleIds: [student._id], addedBy: prakash._id },
+      );
+      // The course she finished: its certificate's code is checked at the domain (SIT-06).
+      const english = found(
+        await upsert(Course, { title: 'Spoken English' }, { title: 'Spoken English', status: 'active' }),
+        'course Spoken English',
+      );
+      const run = found(
+        await upsert(
+          Offering,
+          { courseId: english._id },
+          {
+            courseId: english._id,
+            title: 'Spoken English',
+            category: 'skill',
+            facultyIds: [prakash._id],
+            credits: { theory: 0, practice: 0, project: 0 },
+            modules: [{ _id: new Types.ObjectId(), title: 'Module 1', order: 0 }],
+            status: 'active',
+            joinToken: randomBytes(18).toString('base64url'),
+            joinOpen: true,
+          },
+        ),
+        'run Spoken English',
+      );
+      await upsert(
+        Enrollment,
+        { offeringId: run._id, studentId: tara._id },
+        {
+          offeringId: run._id,
+          studentId: tara._id,
+          completedAt: at,
+          certificate: { code: 'SAHYA-DR234', issuedAt: at },
+        },
       );
     });
   }

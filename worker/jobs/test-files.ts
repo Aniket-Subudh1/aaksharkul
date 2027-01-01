@@ -15,6 +15,7 @@ import { codeFromBytes, earnsCertificate, pdfSafe } from '@/lib/domain/test-file
 import { buildKey, sanitizeFileName } from '@/lib/domain/uploads';
 import { formatDate, formatDateTime, formatPct, ITEM_LABEL, ordinal } from '@/lib/format';
 import { deleteObjects, uploadFromFile } from '@/lib/integrations/storage';
+import { Workspace } from '@/lib/models/workspace';
 import { log } from '@/lib/log';
 import { Assessment } from '@/lib/models/assessment';
 import { Course } from '@/lib/models/course';
@@ -31,6 +32,9 @@ import { workspaceInScope } from '@/lib/tenancy';
 import {
   contentWidth,
   drawCertificate,
+  type Issuer,
+  issuerOf,
+  logoAt,
   facts,
   footer,
   INK,
@@ -96,18 +100,16 @@ async function peopleOf(ids: Types.ObjectId[]): Promise<Map<string, Person>> {
 // --- PDF pieces ---
 
 // The top of a scorecard or report page: the lockup, what the page is, the test and its course.
-function heading(doc: PDFKit.PDFDocument, what: string, test: Test, context: Context) {
-  doc.image(LOGO, MARGIN, 42, { height: 34 });
+function heading(doc: PDFKit.PDFDocument, what: string, test: Test, context: Context, issuer: Issuer | null) {
+  if (issuer?.logo) logoAt(doc, issuer.logo, MARGIN, 42, 34);
+  if (!issuer) doc.image(LOGO, MARGIN, 42, { height: 34 });
+  const left = issuer && !issuer.logo ? MARGIN : MARGIN + 46;
   doc
     .font('Helvetica-Bold')
     .fontSize(7.5)
     .fillColor(MUTED)
-    .text(BRAND.product.toUpperCase(), MARGIN + 46, 48, { characterSpacing: 0.6 });
-  doc
-    .font('Helvetica-Bold')
-    .fontSize(17)
-    .fillColor(INK)
-    .text(what, MARGIN + 46, 61);
+    .text(pdfSafe(issuer?.name ?? BRAND.product).toUpperCase(), left, 48, { characterSpacing: 0.6 });
+  doc.font('Helvetica-Bold').fontSize(17).fillColor(INK).text(what, left, 61);
   doc
     .moveTo(MARGIN, 104)
     .lineTo(MARGIN + contentWidth(doc), 104)
@@ -186,10 +188,11 @@ function drawScorecard(
     paper,
     person,
     figures,
-  }: { test: Test; context: Context; paper: Paper; person: Person; figures: ResultFigures },
+    issuer,
+  }: { test: Test; context: Context; paper: Paper; person: Person; figures: ResultFigures; issuer: Issuer | null },
 ) {
   const rules = rulesOf(test);
-  heading(doc, 'Scorecard', test, context);
+  heading(doc, 'Scorecard', test, context, issuer);
   facts(doc, [
     ['Name', person.name],
     reachedBy(person),
@@ -236,7 +239,10 @@ function drawScorecard(
       ];
     }),
   );
-  footer(doc, `Made by ${BRAND.product} on ${formatDateTime(new Date())} from the marks on record then.`);
+  footer(
+    doc,
+    `Made ${issuer ? '' : `by ${BRAND.product} `}on ${formatDateTime(new Date())} from the marks on record then.`,
+  );
 }
 
 // What a test's certificate says of its taker, the parts in bold marked.
@@ -272,7 +278,7 @@ async function drawReports(doc: PDFKit.PDFDocument, test: Test, context: Context
     .sort(([a], [b]) => (people.get(a)?.name ?? '').localeCompare(people.get(b)?.name ?? ''))
     .flatMap(([, mine]) => mine.sort((a, b) => a.attemptNo - b.attemptNo));
 
-  heading(doc, 'Attempt reports', test, context);
+  heading(doc, 'Attempt reports', test, context, null);
   facts(doc, [
     ['Hand-ins', String(order.length)],
     ['People', String(byStudent.size)],
@@ -298,7 +304,7 @@ async function drawReports(doc: PDFKit.PDFDocument, test: Test, context: Context
       const person = people.get(String(paper.studentId)) ?? { name: 'Unknown', email: '—' };
       const tries = byStudent.get(String(paper.studentId))?.length ?? 1;
       doc.addPage();
-      heading(doc, 'Attempt report', test, context);
+      heading(doc, 'Attempt report', test, context, null);
       const when = [
         paper.submittedAt ? formatDateTime(paper.submittedAt) : '—',
         ...(paper.late ? ['late'] : []),
@@ -518,32 +524,49 @@ async function build(
   const ownerId = String(paper.studentId);
 
   if (file.kind === 'scorecard') {
-    await writePdf(path, { size: 'A4', margin: MARGIN, title: `Scorecard: ${test.title}` }, async (doc) =>
-      drawScorecard(doc, { test, context, paper, person, figures }),
+    const own = await issuerHere();
+    await writePdf(
+      path,
+      { size: 'A4', margin: MARGIN, title: `Scorecard: ${test.title}`, author: own?.name },
+      async (doc) => drawScorecard(doc, { test, context, paper, person, figures, issuer: own }),
     );
     return { contentType: 'application/pdf', fileName: name('Scorecard', 'pdf', person.name), ownerId };
   }
 
   if (!earnsCertificate(figures.pct, rulesOf(test).certificateFromPct)) return null;
   const code = await certificateCode(paper);
+  const own = await issuerHere();
   const owner = await Membership.findOne({ userId: test.createdBy }, { name: 1, departmentId: 1 }).lean();
   const department = owner?.departmentId ? await Department.findById(owner.departmentId, { name: 1 }).lean() : null;
   await writePdf(
     path,
-    { size: 'A4', layout: 'landscape', margin: 0, title: `Certificate: ${test.title}` },
+    { size: 'A4', layout: 'landscape', margin: 0, title: `Certificate: ${test.title}`, author: own?.name },
     async (doc) =>
       drawCertificate(doc, {
         heading: 'Certificate of achievement',
         name: person.name,
         sentence: achievement({ test, context, figures, takenOn: paper.submittedAt ?? paper.startedAt }),
         signer: {
-          name: owner?.name ?? BRAND.product,
-          line: department ? `Department of ${department.name}` : BRAND.product,
+          name: owner?.name ?? own?.name ?? BRAND.product,
+          line: department ? `Department of ${department.name}` : (own?.name ?? BRAND.product),
         },
         code,
+        issuer: own,
       }),
   );
   return { contentType: 'application/pdf', fileName: name('Certificate', 'pdf', person.name), ownerId };
+}
+
+// Whose scorecard or certificate it is: the workspace's own with the add-on (M25), else ours.
+async function issuerHere(): Promise<Issuer | null> {
+  const workspace = await Workspace.findById(await workspaceInScope(), {
+    name: 1,
+    slug: 1,
+    domain: 1,
+    brand: 1,
+    modules: 1,
+  }).lean();
+  return workspace ? issuerOf(workspace) : null;
 }
 
 // `compute/makeTestFile` (TP-12). Only the request it was queued for may finish it: when the file was asked for

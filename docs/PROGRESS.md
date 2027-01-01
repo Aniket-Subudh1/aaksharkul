@@ -7070,3 +7070,41 @@ Asked once more what is next, the owner was given the open decisions as a form a
 **Open questions** — M25 Q3's second step, the owner's (§3).
 
 **Verification** — the commands above, run on 1 Jan 2027 between 20:08 and 20:21 IST: `git push origin main`; `watch-deploy.sh 56efa9c` for both servers; `systemctl is-active` and `journalctl` on the main server; `curl` on it to `127.0.0.1:3100` and `:3101`; `curl` from the laptop; `sha256sum`, `caddy validate`, `systemctl reload caddy`; `GetBucketCors` and a browser's preflight question before and after `s3-setup.ts`. Not verified: a workspace's own domain end to end, which is AC-M25-07.
+
+### 2027-01-01 · M25/T9, a scorecard and a certificate in the workspace's own name (M25 Q5) · Claude Code
+
+Built as drawn, on the owner's "Build the drawn files" of this evening. Committed, not pushed.
+
+**Created** — nothing.
+
+**Changed**
+
+- `worker/pdf.ts`: `Issuer` (a workspace's name, logo and own address), `issuerOf` (null without the module: the file is ours), `logoAt`; `writePdf` takes the file's author; `drawCertificate` draws the workspace's logo and name at the top, its one signature at the left, and the code at the right with its link at the workspace's own address.
+- `worker/jobs/test-files.ts`: a scorecard's top and foot, and a test's certificate, by the workspace's `Issuer`. A report for the staff keeps our lockup.
+- `worker/jobs/store.ts`: a course's certificate the same way.
+- `lib/data/results.ts`: `getCertificate(code, at?)` says who issued it (`issuedBy`: the workspace with the module, else null for us), and with `at` finds only that workspace's certificates.
+- `app/(auth)/v/[code]/page.tsx`: "Issued by <the workspace>"; at a workspace's address or own domain it passes that workspace as `at`.
+- `scripts/seed.ts` (the browser tests' seed): the student of the workspace with its own domain has finished one course and holds its certificate.
+- Tests: `tests/integration/results.test.ts` (one case new; today's look asserted in the first; its PDF reader skips a JPEG's stream), `store-certificates.test.ts` (one case new; `issuedBy` in two), `isolation.test.ts` (the note), `tests/e2e/sites.spec.ts` (one case new), `tests/e2e/store.spec.ts` (two steps).
+- Documents: `docs/milestones/M25-sites.md` (§8.6a), `docs/03-ENGINEERING.md` (the line on `/v/<code>`), this file.
+
+**Not done**
+
+- **A file already made keeps the look of its day.** A certificate issued before a workspace got the add-on still carries our mark, and its printed link opens at our address as before; a file made after it is the workspace's. Nothing re-makes old files.
+- **A name the built-in fonts cannot print.** Every PDF here prints Windows-1252 only (`pdfSafe`), as a student's name always has; a workspace named in another script now shows that at the top of its own files. Not new, but more in view.
+
+**Assumptions**
+
+- **At any workspace's address the check is of its own certificates alone,** with the module or without. Before, a code of any workspace was found at any address. Every certificate printed so far links to the main site, where every code is still found.
+- **At the main site the page's frame is ours** while the line says the workspace issued it: that is where a certificate of before the add-on leads.
+- **The staff's reports keep our lockup:** AC-M25-05 is about what a student gets.
+
+**Open questions** — none; M25 Q5 is settled (§3).
+
+**Verification**
+
+- **Unit:** `npm test`, 2,306 of 2,306. **Types, lint, format:** `npx tsc --noEmit` clean for the repository's files; `eslint` and `prettier --check` on every changed file clean.
+- **Integration, the whole suite in six parts:** 1,594 of 1,594 (325, 232, 269, 226, 225 and 317), two cases new. With the module and a logo, a test's certificate and scorecard print the workspace's name at the top and the workspace's own address under the code, hold the logo, and name us nowhere, in their text or their bytes; their author is the workspace; a logo a PDF cannot hold gives the name alone; the check says who issued it, and finds nothing of another workspace when asked at one. Without the module both files are ours word for word, which the first case now asserts. A course's certificate the same.
+- **In a browser, on a build of this tree,** four parts at once, none of their servers writing an error: `sites` 7 of 7 (the seeded certificate checked at the workspace's own domain says "Issued by Sahyadri Institute" and no word of us; the same at the main site; at another workspace's address the code is nobody's); `store` 14 of 14 (a course's certificate found at its workspace's address and not at another's); `results` 1 of 1 (without the module: "Issued by Aaksharkul"); the walk of a student of a workspace with its own domain, who now has a course: no screen it reaches says our name.
+- **`npm run check:bundle`:** clean (461 files).
+- **Not verified:** the two files of this commit opened in a reader (the drawing's six pages came from this drawing code before its stand-ins were taken out; the tests read their text, not their look); a PNG logo (the test's is a JPEG); nothing on the live site.

@@ -1480,7 +1480,9 @@ const TABLE: Record<string, Entry> = {
     b: (c) =>
       results.releaseResults({ _id: c.B.assessment._id, offeringId: c.B.offering._id }, id(c.shared), new Date()),
   },
-  'results.getCertificate': { skip: 'the public certificate check: by its code, any workspace (results.test.ts)' },
+  'results.getCertificate': {
+    skip: 'the public certificate check: by its code, any workspace at the main site, one workspace at its own (results.test.ts)',
+  },
   'series.listSeries': { a: () => series.listSeries('own', 1), b: () => series.listSeries('take', 1) },
   'series.getSeries': {
     a: (c) => series.getSeries(id(c.A.series), 1),

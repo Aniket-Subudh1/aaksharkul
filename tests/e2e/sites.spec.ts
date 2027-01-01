@@ -202,3 +202,20 @@ test('the question before a certificate is answered on this machine alone', asyn
     expect(await known(by, 'learn.sahyadri.example')).toBe(404);
   }
 });
+
+test('a certificate of a workspace with its own domain is checked there, in the workspace’s name', async ({
+  page,
+  baseURL,
+}) => {
+  // SIT-06: the seeded student's certificate. The page that checks its code names the workspace as who issued it.
+  await page.goto(`${ownOf(baseURL)}/v/SAHYA-DR234`);
+  await expect(page.getByText('Issued by Sahyadri Institute')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Tara Menon' })).toBeVisible();
+  await expect(page.getByText('Spoken English')).toBeVisible();
+  await expect(page.getByText('Aaksharkul')).toHaveCount(0);
+  // At the main site the code says the same. At another workspace's address it is nobody's.
+  await page.goto(`http://localhost:${portOf(baseURL)}/v/SAHYA-DR234`);
+  await expect(page.getByText('Issued by Sahyadri Institute')).toBeVisible();
+  await page.goto(`http://kaveri-coaching-centre.localhost:${portOf(baseURL)}/v/SAHYA-DR234`);
+  await expect(page.getByRole('heading', { name: 'No certificate has this code' })).toBeVisible();
+});

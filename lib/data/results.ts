@@ -236,7 +236,8 @@ export async function releaseResults(
 
 // What a certificate's public check states: of a test, what its taker scored; of a course (M21, STO-12), that its
 // learner finished it.
-export type CertificateCheck = TestCertificate | CourseCertificate;
+// `issuedBy` (M25, SIT-06): the workspace, when it has the own-domain add-on and so issues in its own name; null: we do.
+export type CertificateCheck = (TestCertificate | CourseCertificate) & { issuedBy: string | null };
 
 export type CourseCertificate = {
   of: 'course';
@@ -267,16 +268,23 @@ export type TestCertificate = {
 
 // TP-12: the public check of a certificate (/v/<code>) for whoever holds one — no session. It states what the
 // certificate states, read from the record as it is now.
-export async function getCertificate(code: string): Promise<CertificateCheck | null> {
+// `at`: the workspace whose address or own domain the check was opened on, if it was. There only that workspace's
+// certificates are found (M25): nothing on a workspace's pages speaks for another, or for us.
+export async function getCertificate(code: string, at?: string): Promise<CertificateCheck | null> {
   await db();
   // M19: a certificate code is unique on the platform and checked signed out; its paper names the workspace.
-  const found = await acrossWorkspaces(() => Submission.findOne({ certificateCode: code }, { workspaceId: 1 }).lean());
-  if (found) return withWorkspace(String(found.workspaceId), () => certificateIn(code));
+  const paper = await acrossWorkspaces(() => Submission.findOne({ certificateCode: code }, { workspaceId: 1 }).lean());
   // M21 (STO-12): then a course's certificate of completion, whose code is unique on the platform too.
-  const finished = await acrossWorkspaces(() =>
-    Enrollment.findOne({ 'certificate.code': code }, { workspaceId: 1 }).lean(),
+  const finished = paper
+    ? null
+    : await acrossWorkspaces(() => Enrollment.findOne({ 'certificate.code': code }, { workspaceId: 1 }).lean());
+  const workspaceId = paper?.workspaceId ?? finished?.workspaceId;
+  const workspace = workspaceId && (await Workspace.findById(workspaceId, { name: 1, slug: 1, modules: 1 }).lean());
+  if (!workspace || (at !== undefined && workspace.slug !== at)) return null;
+  const stated = await withWorkspace(String(workspace._id), (): Promise<TestCertificate | CourseCertificate | null> =>
+    paper ? certificateIn(code) : completionIn(code),
   );
-  return finished ? withWorkspace(String(finished.workspaceId), () => completionIn(code)) : null;
+  return stated && { ...stated, issuedBy: workspace.modules.includes('site') ? workspace.name : null };
 }
 
 async function completionIn(code: string): Promise<CourseCertificate | null> {

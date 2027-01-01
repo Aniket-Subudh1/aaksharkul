@@ -587,7 +587,7 @@ Staff sending a password link (`sendResetLink`, admin and support) is not limite
 - Pictures are JPEG, PNG or WebP, never SVG, which can carry script; the browser re-encodes them as JPEG and the server still accepts only picture types.
 - Downloads send `Content-Disposition: inline; filename="<ASCII>"; filename*=UTF-8''<encoded name>`. User files are never served from the app's own origin.
 - M20b: `/api/files` and `/api/beacon` answer 404 for what belongs to a module the workspace does not have, as its page does: a syllabus, a cover and a lesson's files need `courses`; an answer's file, a camera snapshot and a results file need their assessment's module (`assessmentModule`: `assessments` for a course's, `tests` for a test on its own); a recording needs `live`; a lesson's beacon `courses` and a class's `live`. The public check of a certificate, `/v/<code>`, asks no module (M20b Q7).
-- Only the worker writes `test-file/…`, `export/…`, `invoice/…`, `payout-file/…` and `certificate/…` objects. A certificate code is 10 characters from 32 (50 bits); `/v/<code>` shows only what the certificate prints.
+- Only the worker writes `test-file/…`, `export/…`, `invoice/…`, `payout-file/…` and `certificate/…` objects. A certificate code is 10 characters from 32 (50 bits); `/v/<code>` shows only what the certificate prints, and at a workspace's address or own domain only that workspace's certificates (M25).
 
 ### 5.5 Audit log — `lib/audit.ts`
 

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createUpload } from '@/app/(app)/actions';
 import { GET as download } from '@/app/api/files/[...key]/route';
 import { completeLesson } from '@/app/(app)/courses/[offeringId]/content/actions';
+import { workspaceUrl } from '@/lib/auth/address';
 import { signIn } from '@/lib/auth/session';
 import { recomputeCompletion, settleCompletion } from '@/lib/data/completion';
 import { refundOrder } from '@/lib/data/orders';
@@ -21,6 +22,7 @@ import { Offering } from '@/lib/models/offering';
 import { Order } from '@/lib/models/order';
 import { Workspace } from '@/lib/models/workspace';
 import { computeQueue, mailQueue } from '@/lib/queue';
+import { BRAND } from '@/lib/schemas/common';
 import { KIND_MODULES } from '@/lib/schemas/modules';
 import { withWorkspace } from '@/lib/tenancy';
 import { runInWorkspace } from '@/worker/gate';
@@ -294,6 +296,28 @@ describe('the certificate is made once', () => {
     expect(await mailQueue().getJob(`mail-cert-${dropped.id}`)).toBeUndefined();
   });
 
+  it('is the workspace’s own with the own-domain add-on: its name at the top, its link, no word of us (SIT-06)', async () => {
+    const c = await course('Physics Basics');
+    const { id } = await finished(c);
+    const before = await Workspace.findById(TEST_WORKSPACE_ID, { modules: 1 }).lean();
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $addToSet: { modules: 'site' } });
+    try {
+      await courseCertificate({ enrollmentId: id }, NOW);
+      const certificate = await certificateOf(id);
+      const pdf = objects.get(certificate?.fileKey ?? '') ?? Buffer.alloc(0);
+      const printed = pdfText(pdf);
+      expect(printed).toContain(`${workspaceName.toUpperCase()}CERTIFICATE OF COMPLETION`);
+      expect(printed).toContain(`Verify: ${new URL(workspaceUrl({ slug }, '')).host}/v/${certificate?.code}`);
+      expect(printed).toContain(c.teacher.name);
+      expect(printed).not.toContain('Issuing platform');
+      expect(pdf.toString('latin1')).not.toMatch(new RegExp(BRAND.product, 'i'));
+      // The check of its code names the workspace as who issued it.
+      expect(await getCertificate(certificate?.code ?? '')).toMatchObject({ valid: true, issuedBy: workspaceName });
+    } finally {
+      await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: before?.modules ?? [] } });
+    }
+  });
+
   it('tells a student who has no e-mail in the app only, and prints the workspace where no teacher is named', async () => {
     const c = await course();
     await Offering.updateOne({ _id: c.offering._id }, { $set: { facultyIds: [] } });
@@ -323,6 +347,7 @@ describe('anyone checks a certificate by its code', () => {
       workspace: workspaceName,
       completedOn: DONE,
       valid: true,
+      issuedBy: null,
     });
     expect(await getCertificate('AAAAA-AAAAA')).toBeNull();
     // Renamed since, it states the name it has now.
@@ -352,6 +377,7 @@ describe('anyone checks a certificate by its code', () => {
       workspace: 'Far School',
       completedOn: NOW,
       valid: true,
+      issuedBy: null,
     });
   });
 

@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { connection } from 'next/server';
 import { SealCheckIcon, WarningCircleIcon } from '@phosphor-icons/react/ssr';
+import { requestHost } from '@/lib/auth/host';
 import { getCertificate } from '@/lib/data/results';
 import { formatDate, formatPct, ordinal } from '@/lib/format';
 import { certificateCode } from '@/lib/schemas/assessment';
@@ -17,16 +18,19 @@ export default function CertificatePage({ params }: PageProps<'/v/[code]'>) {
   );
 }
 
-// TP-12, M21 (STO-12): what anyone scanning a certificate's QR code, or typing its link, sees: whether the LMS issued
-// it, and what it states, from the record as it is now, for a test's certificate and for a course's. No sign-in, and
-// nothing the certificate does not already print.
+// TP-12, M21 (STO-12): what anyone scanning a certificate's QR code, or typing its link, sees: who issued it (M25: the
+// workspace itself, when it has the own-domain add-on), and what it states, from the record as it is now, for a test's
+// certificate and for a course's. No sign-in, and nothing the certificate does not already print.
 async function Check({ params }: { params: PageProps<'/v/[code]'>['params'] }) {
   await connection();
   const { code } = await params;
   // The record is read as it is now, on every visit.
   await connection();
   const parsed = certificateCode.safeParse(code.trim().toUpperCase());
-  const found = parsed.success ? await getCertificate(parsed.data) : null;
+  // At a workspace's address or own domain the check is of that workspace's certificates alone.
+  const place = await requestHost();
+  const at = place?.kind.at === 'address' ? place.kind.slug : undefined;
+  const found = parsed.success ? await getCertificate(parsed.data, at) : null;
   if (!found) {
     return (
       <div className="grid gap-3">
@@ -45,7 +49,7 @@ async function Check({ params }: { params: PageProps<'/v/[code]'>['params'] }) {
     <div className="grid gap-6">
       {found.valid ? (
         <span className="bg-success/10 text-success inline-flex w-fit items-center gap-1.5 rounded-sm px-2 py-0.5 text-xs font-medium">
-          <SealCheckIcon className="size-3.5" /> Issued by {BRAND.product}
+          <SealCheckIcon className="size-3.5" /> Issued by {found.issuedBy ?? BRAND.product}
         </span>
       ) : (
         <span className="bg-destructive/10 text-destructive inline-flex w-fit items-center gap-1.5 rounded-sm px-2 py-0.5 text-xs font-medium">

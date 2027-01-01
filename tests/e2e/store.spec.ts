@@ -430,6 +430,11 @@ test('J10 and J11: the buyer rates the course, finishes it and gets a certificat
   await anyone.goto(`/v/${code ?? ''}`);
   await expect(anyone.getByText('Meera Joshi')).toBeVisible();
   await expect(anyone.getByText('Physics Basics')).toBeVisible();
+  // M25: at a workspace's address the check is of that workspace's certificates alone.
+  await anyone.goto(`${SHOP}/v/${code ?? ''}`);
+  await expect(anyone.getByText('Meera Joshi')).toBeVisible();
+  await anyone.goto(`${MOCKS}/v/${code ?? ''}`);
+  await expect(anyone.getByRole('heading', { name: 'No certificate has this code' })).toBeVisible();
 });
 
 test('J6: a learner asks for the money back inside the window; the course goes and a credit note comes', async ({

@@ -53,6 +53,7 @@ import { acrossWorkspaces, withWorkspace, workspaceInScope } from '@/lib/tenancy
 import {
   contentWidth,
   drawCertificate,
+  issuerOf,
   facts,
   footer,
   INK,
@@ -633,12 +634,13 @@ export async function courseCertificate({ enrollmentId }: CourseCertificateJob, 
   if (!enrolment.certificate.fileKey) {
     const [first] = course.facultyIds;
     const teacher = first ? await Membership.findOne({ userId: first }, { name: 1 }).lean() : null;
+    const own = await issuerOf(workspace);
     const dir = await mkdtemp(join(tmpdir(), 'lms-certificate-'));
     try {
       const path = join(dir, 'certificate.pdf');
       await writePdf(
         path,
-        { size: 'A4', layout: 'landscape', margin: 0, title: `Certificate: ${course.title}` },
+        { size: 'A4', layout: 'landscape', margin: 0, title: `Certificate: ${course.title}`, author: own?.name },
         async (doc) =>
           drawCertificate(doc, {
             heading: 'Certificate of completion',
@@ -654,6 +656,7 @@ export async function courseCertificate({ enrollmentId }: CourseCertificateJob, 
               ? { name: teacher.name, line: workspace.name }
               : { name: workspace.name, line: 'Course provider' },
             code: enrolment.certificate?.code ?? '',
+            issuer: own,
           }),
       );
       const key = buildKey(

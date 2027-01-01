@@ -16,6 +16,7 @@ import {
 } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
 import { GET as download } from '@/app/api/files/[...key]/route';
 import { getAssessmentPage, getTestResults } from '@/lib/data/assessments';
+import { workspaceUrl } from '@/lib/auth/address';
 import { getCertificate } from '@/lib/data/results';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
@@ -28,7 +29,9 @@ import { Offering } from '@/lib/models/offering';
 import { Submission } from '@/lib/models/submission';
 import { TestFile } from '@/lib/models/test-file';
 import { TestStats } from '@/lib/models/test-stats';
+import { Workspace } from '@/lib/models/workspace';
 import type { TestFileKind } from '@/lib/schemas/assessment';
+import { BRAND } from '@/lib/schemas/common';
 import { computeQueue, mailQueue, redis } from '@/lib/queue';
 import { startComputeWorker } from '@/worker/jobs/compute';
 import {
@@ -44,8 +47,15 @@ import {
   TEST_WORKSPACE_ID,
 } from '../factories';
 
-// TP-12: the worker's files land here instead of storage.
-const { objects, deleted } = vi.hoisted(() => ({ objects: new Map<string, Buffer>(), deleted: [] as string[] }));
+// TP-12: the worker's files land here instead of storage. M25: a workspace's logo is read from it, a small JPEG here.
+const { objects, deleted, logo } = vi.hoisted(() => ({
+  objects: new Map<string, Buffer>(),
+  deleted: [] as string[],
+  logo: Buffer.from(
+    '/9j/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wAARCAAIAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAgT/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCIACR//9k=',
+    'base64',
+  ),
+}));
 vi.mock('@/lib/integrations/storage', () => ({
   uploadFromFile: async (key: string, path: string) => {
     const { readFile } = await import('node:fs/promises');
@@ -55,6 +65,7 @@ vi.mock('@/lib/integrations/storage', () => ({
     deleted.push(...keys);
   },
   presignDownload: async (key: string) => `https://storage.test/get/${key}`,
+  readObject: async () => logo,
 }));
 
 const NOT_FOUND = 'NEXT_HTTP_ERROR_FALLBACK;404';
@@ -385,11 +396,13 @@ describe('published results (TP-11)', () => {
   });
 });
 
-// The text a PDF prints: pdfkit writes it as hex strings inside its compressed content streams.
+// The text a PDF prints: pdfkit writes it as hex strings inside its compressed content streams. A JPEG's stream is
+// the picture as it is, not compressed text.
 function pdfText(pdf: Buffer): string {
   const parts: string[] = [];
   for (let at = pdf.indexOf('stream\n'); at !== -1; at = pdf.indexOf('stream\n', at + 1)) {
     if (pdf.subarray(at - 3, at).toString() === 'end') continue;
+    if (pdf.subarray(pdf.lastIndexOf('<<', at), at).includes('/DCTDecode')) continue;
     const body = inflateSync(pdf.subarray(at + 7, pdf.indexOf('\nendstream', at))).toString('latin1');
     for (const match of body.matchAll(/<([\da-f]+)>/g)) parts.push(Buffer.from(match[1], 'hex').toString('latin1'));
   }
@@ -477,8 +490,12 @@ describe('files made from the results (TP-12)', () => {
     expect(printed).toContain('and scored 100%, ranking 1st of 2 students, with the rating');
     expect(printed).toContain('Recommended.');
     expect(printed).toContain(`/v/${code}`);
+    // Ours, as every workspace's files are without the own-domain add-on.
+    expect(printed).toContain(`Verify: ${new URL(env().APP_URL).host}/v/${code}`);
+    expect(printed).toContain(`${BRAND.product}Issuing platform`);
     const scored = pdfText(card.bytes);
-    expect(scored).toContain('Scorecard');
+    expect(scored).toContain(`${BRAND.product.toUpperCase()}Scorecard`);
+    expect(scored).toContain(`Made by ${BRAND.product} on `);
     expect(scored).toContain('6 / 6');
     expect(scored).toContain('Which traversal sorts a BST?');
     // The rules hide the right answers, so the scorecard does too.
@@ -495,6 +512,7 @@ describe('files made from the results (TP-12)', () => {
       band: 'Recommended',
       standing: { rank: 1, of: 2 },
       valid: true,
+      issuedBy: null,
     });
 
     // The person and the test's staff download it; another taker does not.
@@ -523,6 +541,78 @@ describe('files made from the results (TP-12)', () => {
     expect(await requestTestFile(form(certificate))).toMatchObject({ code: 'FORBIDDEN' });
     expect(await getCertificate(code)).toMatchObject({ pct: 66.67, valid: false });
     expect(await getCertificate('AAAAA-AAAAA')).toBeNull();
+  }, 60_000);
+
+  it('are the workspace’s own with the own-domain add-on: its name, logo and link, and no word of us (SIT-06)', async () => {
+    const w = await world();
+    const school = await Workspace.findById(TEST_WORKSPACE_ID, { name: 1, slug: 1, modules: 1, brand: 1 }).lean();
+    if (!school) throw new Error('The test workspace is missing.');
+    const ours = new RegExp(BRAND.product, 'i');
+    try {
+      await Workspace.updateOne(
+        { _id: TEST_WORKSPACE_ID },
+        {
+          $addToSet: { modules: 'site' },
+          $set: { 'brand.logoKey': `${TEST_WORKSPACE_ID}/workspace-logo/a/b/logo.jpg` },
+        },
+      );
+      await signInAs(w.faculty);
+      await saveResultRules(rules(w, { certificateFrom: '75' }));
+      const [a, b] = w.students;
+      const sid = await take(w, a, { q1: w.o.right1, q2: w.o.right2, text: ESSAY }, 2);
+      await take(w, b, { q1: w.o.wrong1, q2: w.o.right2, text: 'A tree.' }, 1);
+      await Assessment.updateOne({ _id: w.aid }, { $set: { closesAt: new Date(Date.now() - MIN) } });
+      await signInAs(w.faculty);
+      await publishResults({ assessmentId: w.aid });
+      await statsFor(w.aid);
+      await signInAs(a);
+      expect(await requestTestFile(form({ assessmentId: w.aid, kind: 'certificate' }))).toMatchObject({ ok: true });
+      expect(await requestTestFile(form({ assessmentId: w.aid, kind: 'scorecard' }))).toMatchObject({ ok: true });
+      const cert = await madeFile({ assessmentId: w.aid, kind: 'certificate', submissionId: sid });
+      const card = await madeFile({ assessmentId: w.aid, kind: 'scorecard', submissionId: sid });
+      const code = (await Submission.findById(sid).lean())?.certificateCode ?? '';
+
+      // The certificate: the workspace's name under its logo, one signature, and the check at its own address.
+      const printed = pdfText(cert.bytes);
+      expect(printed).toContain(`${school.name.toUpperCase()}CERTIFICATE OF ACHIEVEMENT`);
+      expect(printed).toContain(`Verify: ${new URL(workspaceUrl(school, '')).host}/v/${code}`);
+      expect(printed).not.toContain('Issuing platform');
+      expect(printed).not.toMatch(ours);
+      expect(cert.bytes.includes('/DCTDecode')).toBe(true);
+      // The scorecard: the same two at its top, and a foot that names nobody.
+      const scored = pdfText(card.bytes);
+      expect(scored).toContain(`${school.name.toUpperCase()}Scorecard`);
+      expect(scored).toContain('Made on ');
+      expect(scored).not.toMatch(ours);
+      expect(card.bytes.includes('/DCTDecode')).toBe(true);
+      // Nor does either name us where a reader does not look: its author, the link behind the code.
+      for (const file of [cert, card]) {
+        expect(file.bytes.toString('latin1')).not.toMatch(ours);
+        // pdfkit keeps the author as an object of its own: the name between brackets.
+        expect(file.bytes.toString('latin1')).toContain(`\n(${school.name})\nendobj`);
+      }
+
+      // The check of the code says who issued it, and on the workspace's own pages finds no other workspace's.
+      expect(await getCertificate(code)).toMatchObject({ name: a.name, valid: true, issuedBy: school.name });
+      expect(await getCertificate(code, school.slug)).toMatchObject({ issuedBy: school.name });
+      expect(await getCertificate(code, 'another-workspace')).toBeNull();
+
+      // A logo that a PDF cannot hold gives the name alone.
+      await Workspace.updateOne(
+        { _id: TEST_WORKSPACE_ID },
+        { $set: { 'brand.logoKey': `${TEST_WORKSPACE_ID}/workspace-logo/a/b/logo.webp` } },
+      );
+      const before = new Date();
+      expect(await requestTestFile(form({ assessmentId: w.aid, kind: 'scorecard' }))).toMatchObject({ ok: true });
+      const plain = await madeFile({ assessmentId: w.aid, kind: 'scorecard', submissionId: sid }, before);
+      expect(pdfText(plain.bytes)).toContain(`${school.name.toUpperCase()}Scorecard`);
+      expect(plain.bytes.includes('/DCTDecode')).toBe(false);
+    } finally {
+      await Workspace.updateOne(
+        { _id: TEST_WORKSPACE_ID },
+        { $set: { modules: school.modules, brand: school.brand ?? {} } },
+      );
+    }
   }, 60_000);
 
   it('give the staff every result in Excel and every hand-in in one PDF, made anew on request', async () => {
