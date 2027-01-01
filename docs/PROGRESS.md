@@ -38,6 +38,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M24 University pack | In progress: T0 to T13 built and live | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). Part 1, T0 to T5, is live since 31 Dec 2026 (`dcd9164`), its screens as the owner approved them; the walk of the milestone's §17 is his. Part 2, T6 to T9, is live since the same day (`5bc22f0`), its screens as he approved them too, and its part of that walk is his. Part 3, T10 to T13, is live since that evening (`61e5cdd`), its screens as he approved them (§3, M24 T13), and its part of the walk is his |
 | M25 Own domain and site builder | In progress | Started 31 Dec 2026 on a plan the owner approved that evening (D40), after the milestone of mid-December was read against the code: everything comes straight from our own server, and nothing goes through Cloudflare. Three parts, each live by itself: shared and found, for every workspace (T1 to T4), live since 31 Dec 2026 (`4ff2958`); a workspace's own domain (T5 to T11): its data, its looks and its screens (T6 to T11) live since 1 Jan 2027 (`3f0a5bf`, then `56efa9c` that evening with what the one review found) with the add-on off everywhere; since that evening the main server lets other names in and the bucket answers a page of any origin (T5's first step; M25 Q3, Q4). Open in this part: one certificate for every address (T5's second step) and a real domain connected on the live site (AC-M25-07); a scorecard and a certificate in the workspace's own name (M25 Q5) are live since `6b181bf`; the landing page (T12 to T15), three templates and a full-screen editor, is live since 1 Jan 2027, 22:14 IST (`6b181bf`). All of the milestone's code is built; the owner's walk of §17 is open. Mail from a workspace's own domain waits for the mail service of M26 |
 | M26 Hardening and launch | In progress: part 1 | Split in two by the owner on 29 Dec 2026 (D35). Part 1, ready to sell (M26 §3.4), comes before M24: P0, P2 and P4 to P8 done and live that day (`ac177ce`). P1 and P3 (copies) wait for the first real customer, on the owner's word; P9 (mail from our domain) and the monitor for his consoles; P10 (the load night) for his word and a larger database plan; P11 is the walk of Gate A |
+| M27 Exams | In progress: part 1 | Started 2 Jan 2027 on the owner's answers of the evening before (D41): seven parts, each live by itself. Part 1 first (answers made without a connection, and twelve smaller faults found while the whole of tests was read), then a drawing of the question sheet for his approval. Nothing is bought, rented or load-tested at 50,000 before customers come |
 
 ## 3. Open questions
 
@@ -133,6 +134,12 @@ Write it to help the person who walks the checklist, not to look complete.
 | M24 Q23 | A student without an e-mail who was removed and is added again starts anew: nothing but the roll number ties them to their marks and attendance here. Offer the old record by it? | @owner | Yes, offered at their row and never taken by itself: a college may give a roll number again | — |
 | M24 Q24 | What a term's SGPA counts. Of the five rule books read, two count every course, with 0 points for one that is failed or missed; two leave out those the student did not sit; one gives none until every course is passed | @owner | Settled 31 Dec 2026 with the mock-ups of Part 2 (M24 T9): every course, as until now and as the UGC's formula has it, until a university asks for another | — |
 | M24 Q25 | Two things UNI-09 did not have, found in the rule books: a marking policy for single courses (four of the five mark an internship, a mini-project or a seminar in a way of its own), and an exam's paper marked out of another number than it counts for (100 that count 50) | @owner | Settled 31 Dec 2026 with the mock-ups of Part 2 (M24 T9): both stay. Without them those universities cannot be marked here | — |
+| M27 scope | What the owner allowed for tests and exams, in a form shown with the findings on 1 Jan 2027. It asked what to start with, what may be used in exams, which extras join the plan, and which small costs he approves. It settles EXM-08 (a Could) and what D24 had left out | @owner | Settled 1 Jan 2027, in his words: "Fix it, then draw the page (Recommended)" · "Camera, file, code tests, AI reads question papers, AI trial on answer pages, Face counting, adults only, if possible find more better and required thing that can be added and first make a very detailed milestone with all the research in it" · "Practise own mistakes, Report to parents, Phone-read answer sheets, Codes for books and seats, find other if any" · "first built it we will test it later when the user will come" (D41) | — |
+| M27 Q1 | Which of the features marked ° in 01 §12.9 (found by the research, beyond his list) shall be struck? | @owner | Keep them; each is asked about once more when its part begins | nothing now |
+| M27 Q2 | Pages read by a model: 300 a month for each workspace with AI help, or at a price? (₹3 to ₹9 for a paper of twelve pages with a small model) | @owner | 300 a month, a number of the platform's settings | T17 |
+| M27 Q3 | Who marks for a living and will look at the drawings of the marking desk, and which five to eight teachers will be timed with a stopwatch? | @owner | One examiner before Part 5, five to eight teachers at the end of Part 2 | T19, T36 |
+| M27 Q4 | A landline and a mobile number for customer care and for grievances, and the officer's name: asked of every online seller since 1 Jan 2027 (Consumer Protection (E-Commerce) Amendment Rules, 2026) | @owner | Before selling is opened | T62, the shop |
+| M27 Q5 | The lawyer's seven questions and the accountant's three (M27 §19): first whether a coaching institute is an "educational institution" in the law's sense, and how long pictures are kept | @owner | The lawyer before Part 6, the accountant before the first paid sale (with Q-P1) | T46, T62 |
 
 ## 4. Assumptions
 
@@ -7323,3 +7330,23 @@ On the owner's "yes build the screens as drawn, push it and deploy both" of this
 **Assumptions** — none. **Open questions** — M25 Q3's second step, the owner's (§3).
 
 **Verification** — `git push origin 6b181bf:main`; `watch-deploy.sh 6b181bf` for both servers; `systemctl is-active` and `journalctl` on both; `curl` from the laptop and, on the main server, to `127.0.0.1:3100`. Not verified: any screen of this release in a browser on the live site.
+
+### 2027-01-02 · M27/T0, the milestone for exams · Claude Code
+
+On the owner's answers of 1 Jan 2027 (D41; §3, "M27 scope"): "first make a very detailed milestone with all the research in it", then "Fix it, then draw the page".
+
+**Created** — `docs/milestones/M27-exams.md`: seven parts, 53 requirements (EXM-08 among them), 63 tasks, 37 acceptance criteria; the findings with their public sources (§2); the rules with worked examples (§10), among them the 39 settings of how an exam is marked; costs (§12); what waits until customers come (§14, its tail); questions for the owner, the lawyer and the accountant (§19).
+
+**Changed** — `docs/01-PRODUCT.md` (D41; §10.2: practising mistakes, parents' reports and paper tests come into scope, reading behaviour and a bank of past papers are written down as out; §11; EXM-08 from Could to Must; the register §12.9), `docs/00-START-HERE.md` (§2), `docs/05-CASES.md` (T15, T16 to T32, M12, M13), this file.
+
+**Not done** — the documents a later task changes with its code: 02 §12.5, 03 §1, §4.4, §5.10, §5.11 and §6.4, 04-UX §1 and §6.
+
+**Assumptions**
+
+- M27 begins before M26's second part, as he asked for it now; that part is wanted by the law by 13 May 2027 and goes between two parts of M27.
+- The start values of the 39 settings, the limits of §11 and the numbers of §12.3 are proposals, marked as such in the milestone.
+- Features the research found beyond his list are in the plan, as he asked ("find other if any"), and marked so that he can strike them (M27 Q1).
+
+**Open questions** — M27 Q1 to Q5 (§3); those for whoever builds are in the milestone's §19.
+
+**Verification** — a script over the milestone: 139 links, each one read in the research behind it; every § it names exists; each of its 53 ids has a task, each criterion is named by a task, each table has whole rows. The examples of §10 were worked out by hand or by a short script. Not verified: whatever the milestone marks as unverified or as a model, above all the teachers' times and anything above 5,000 students.

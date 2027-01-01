@@ -108,7 +108,24 @@ One person may be several of these at once. The door decides which: on a workspa
 | T12 | 5,000 students start in the same minute | Load-tested before it is promised | TST-08, M20b; LCH-02, M26 |
 | T13 | Questions in Hindi and English | Both on one question, with a switch | INS-07, M23 |
 | T14 | A hiring test whose result the candidate must not see | Results stay with the teacher until published | Built (TP-11) |
-| T15 | Paper tests marked by machine | Not planned until an institute asks; marks can be uploaded by CSV | – |
+| T15 | Paper tests marked by machine | The teacher's phone reads bubble sheets we print; whoever sat it on paper and online stand in one rank list | HAL-01, M27 |
+| T16 | A phone has no connection when time runs out | Its answers stay on the phone, go to the teacher as late answers when it is back, and the student is told. The teacher decides, or the test counts them | EXM-09, M27 |
+| T17 | A phone dies, or is lost, in mid-test | The answers that were saved are with us. On another phone: signing in, or the ID and the PIN of the hall ticket | Built for signing in; EXM-14, M27 |
+| T18 | The teacher already has the paper, in Word, as a PDF, on paper or in WhatsApp | It becomes cards, read on the teacher's own computer, or by a model from photographs; each is looked at once | QST-03, QST-04, QST-07, M27 |
+| T19 | The paper is typed in an old Hindi font | Noticed and turned into letters phones can show; what does not come out right is photographed | QST-06, M27 |
+| T20 | A question holds a formula, a picture or a table | All three, in the question, its options and its explanation | QST-01, M27 |
+| T21 | "Answer any 5 of 7", a cut-off in each section, a pass mark | Settings of a section and of the test | QST-05, M27 |
+| T22 | A question is corrected after it was used | The past paper stays as its students saw it; the facts go on or begin anew, as the teacher says | BNK-01, M27 |
+| T23 | Students object to the key | Within the days the test allows; answered once for all of them | BNK-06, M27 |
+| T24 | Written answers from home | Each page photographed as it is written; one clock to write, one to send; a late page is kept and a person decides | WRT-01, WRT-02, M27 |
+| T25 | Answer books of a hall exam | Printed with a code on every page and sorted by it after scanning | WRT-03, M27 |
+| T26 | Two markers differ, or a third is called | By the institute's own rule: 39 settings, three ready-made sets | WRT-06, M27 |
+| T27 | A student asks to see the marked script, or for a new marking | The copy, a check, a new marking where the institute allows it | WRT-08, M27 |
+| T28 | A student under 18 takes a test that uses the camera | Nothing watches them, whatever the test says, unless the workspace is flagged as an educational institution | HON-07, M27 |
+| T29 | A student says no to the camera | They sit the test and the result says "Not proctored", or they come to a centre | HON-05, M27 |
+| T30 | Two answer sheets are alike | Found after the test in plain numbers, for a person to look at | HON-04, M27 |
+| T31 | An exam in several shifts | NTA's percentile by name, with its two warnings | RES-01, M27 |
+| T32 | The exam service itself is down on the day | More minutes for everyone, as today; a second way in outside Cloudflare for an exam that cannot be held again | Built (EXM-04); EXM-15, M27's tail |
 
 ## 6. Money
 
@@ -125,7 +142,8 @@ One person may be several of these at once. The door decides which: on a workspa
 | M9 | A student takes every test of a series, then asks for a refund | Proposed: no refund once a paid test has been started. For counsel | STO-18, M21 |
 | M10 | A bank reverses a payment | Shown under Needs attention; the earning is reversed | M21 Q27 |
 | M11 | The teacher wants money straight into their own account | Not at launch: our company is the seller (D12). Planned as an option for paid plans | M21 Q29 |
-| M12 | A school buys 50 places | Not planned until one asks; 100 %-coupons do it by hand | – |
+| M12 | A school buys 50 places, or a publisher prints codes in a book | Codes with a number of seats and a last day | SEL-04, M27 |
+| M13 | A test of a series does not open on the day that was promised | The seller is told the morning after; after three days the buyers are, with more time or their money back | SEL-02, M27 |
 
 ## 7. Branding
 

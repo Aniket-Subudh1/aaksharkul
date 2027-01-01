@@ -60,7 +60,7 @@ Taken by the owner on 16 Dec 2026 (D18 to D30: 17 Dec; D31: 19 Dec; D32: 27 Dec;
 | D21 | Who is the seller on a teacher's own-brand site? | **"Our company for now"** | D12 stands. "Sold by Devsomeware Private Limited" shows where a student pays and on the invoice; the workspace's brand everywhere else. The teacher's own payment account is a later option for paid plans |
 | D22 | Students a teacher adds by hand after taking the money elsewhere? | **"Free up to 100 by hand"** | Students who buy here never count. Above 100 added by hand, a small monthly price per student, set later (Q-P5) |
 | D23 | May a teacher see their students' phone numbers? | **"Yes, if the student agrees"** | A tick when buying or joining shares the number with that workspace only |
-| D24 | Which student features get a place in the plan? | **"Ask a question under a lesson"** | Questions and answers under a lesson (M20). Offered and not chosen: practising mistakes, a report for parents, an Android app of the teacher's own |
+| D24 | Which student features get a place in the plan? | **"Ask a question under a lesson"** | Questions and answers under a lesson (M20). Offered and not chosen: practising mistakes, a report for parents, an Android app of the teacher's own. **Changed by D41:** the first two are built in M27 |
 | D25 | Where does the low cost come from? | "I want it to be reliable technically not by using some cheap cloud provider" | From how the system is built, on mainstream platforms that stay up. No bargain hosts. D4 stands among those platforms: cost at high load decides the technology |
 | D26 | Who runs the database? | "Self host will be problematic I guess I am using mongo db atlas free on rightnow" | MongoDB stays on Atlas, managed, and moves up a plan only when a limit is near (`02-ARCHITECTURE.md` §15.4). Running our own is looked at again when Atlas's large plans are needed, not before |
 | D27 | Is live teaching part of the base product? | "live class and meeting is premium feature which not every body will have so mostly recorded lectures is gonna be there" | Live classes and meetings are a paid extra: `live` is off until the superadmin turns it on, priced above its measured cost (Q-P11), and outside the base cost. Recorded lessons are the normal case Existing workspaces lose it too until the superadmin turns it on for them; nothing is deleted (asked on 18 Dec 2026, "Off for everyone") |
@@ -77,6 +77,7 @@ Taken by the owner on 16 Dec 2026 (D18 to D30: 17 Dec; D31: 19 Dec; D32: 27 Dec;
 | D38 | What does the university pack hold beyond its text of December? | "plan next", "follow all research and rules"; the plan approved on 30 Dec 2026, after the milestone was read against the code and against the rule books of five universities and colleges | Three parts, each live by itself: a university and its term set up, marks by its own rules, then outcomes, the survey and files. Added: least marks to pass (today full internal marks and nothing in the exam is a pass), several marking policies by starting year and programme, the best of a part's tests, a term's classes made in one go with their teachers, and a file of grade sheets (UNI-07, UNI-09, UNI-10). A new university starts from 40 + 60 for theory, 50 + 50 for practical and project, 35 % in the exam to pass, no minimum attendance, NBA's 11 outcomes at 80/20. The students' survey starts with nothing chosen, an exception to `04-UX.md` §3. Second sittings, CGPA across terms, grace marks and barring from an exam stay with the exam section's own system |
 | D39 | How does a university bring its lists: departments, programmes, courses, people, who teaches what? | "Make sure to follow all ui ux rules especially the input fields once it should be easy to understand and fill no third party reliance" (30 Dec 2026, while part 1 of M24 was being drawn; the plan he had approved that day said pasted lists). The drawings made after it, shown with six points, approved the same day: "Yes continue" | Every list is filled in on the page, in rows: one fact to a box, a dropdown for what is here already, a new row by itself, and what is wrong said under its own box. Nobody needs a spreadsheet or any other tool; pasting from one fills the rows and an Excel file is read as it is, both only as shortcuts. Teachers are chosen batch by batch. Adding never changes what is here: that is each record's own Edit. The six points: the menu shows Academic structure and Classes in place of five items; a long list may scroll in its own box (`04-UX.md` §6); the set-up list goes once its seven steps are done; people are short cards on a phone, in every workspace; every place that takes a list as a file has the same file box; a class is marked No teacher, Not open yet, No students, No course plan, Ready or Closed |
 | D40 | How do a school's own domain and its landing page reach a visitor, and in what order is the add-on built? | "DO WHATEVER IS MUCH EFFECTIVE AND BUDGET FRIENDLY AND OPTIMAL"; of the three parts he took "Share previews first" (31 Dec 2026; the plan approved that evening, after the milestone of mid-December was read against the code) | Straight from our own server, as every page since D32. An own domain is one more name our server fetches a free certificate for, and the landing page is a page of the app, built from what the school published, with its pictures in R2. No Cloudflare product, no second bucket and no cost for each domain. At its domain provider a school adds one record, which both proves the domain is its own and leads it to us. Three parts, each live by itself: a shared link shows a title, a description and a picture, and search engines are let in once selling is open (for every workspace, paying or not); then the own domain, with our name taken off; then the landing page from three templates. Mail from a school's own domain waits for the mail service of M26. One certificate serves every address, as the certificate service gives one domain 50 new ones a week |
+| D41 | What becomes of tests and exams? | "much, faster optimal and very very affordable"; "the question creation flow … very very optimal"; "how can we make the written exam more feasible and logical"; "highly scalable and cheap as cdn". After the findings, in a form on 1 Jan 2027: "Fix it, then draw the page"; "Camera, file, code tests, AI reads question papers, AI trial on answer pages, Face counting, adults only, if possible find more better and required thing that can be added and first make a very detailed milestone with all the research in it"; "Practise own mistakes, Report to parents, Phone-read answer sheets, Codes for books and seats, find other if any"; on money: "first built it we will test it later when the user will come" | M27, in seven parts, each live by itself. First nothing a student wrote is lost: answers made without a connection reach the teacher, who decides. Then a test is written on one page, or read from the paper a teacher already has. Then a bank with fixed versions and facts, one road on the exam service for every test (EXM-08), photographed written answers with a marking desk whose rules are settings, honest exams without verdicts (nobody under 18 is watched unless the school is an educational institution in the law's sense), and practice, parents' reports, paper sheets and codes. Practising mistakes and the parents' report change D24. AI reads papers and is tried on answer pages without names; it never marks. Nothing is bought or rented before customers come |
 
 ## 4. Who it is for, and what the research says each needs
 
@@ -377,18 +378,19 @@ Nothing here is built without the owner's approval recorded in `PROGRESS.md`.
 | SSO and student-information-system links; admissions, institutional fees, hostel, library, timetable generation | Not asked for |
 | A user interface in languages other than English | Content may be in any language; the interface is English for now |
 | Native apps beyond the existing student app's API; offline viewing | Not asked for. An Android app under the teacher's own name was offered on 17 Dec 2026 and not chosen (D24) |
-| Practising one's mistakes after a test; a progress report for parents | Offered on 17 Dec 2026 and not chosen (D24) |
 | Signing in with Google; sign-in codes by SMS | E-mail codes, and IDs with PINs, cover every student (D19). Either may come later |
-| Branches as a thing of their own; moving a course between workspaces; paper tests read by machine | Nobody asked; a membership limited to batches covers a branch (`05-CASES.md`) |
+| Branches as a thing of their own; moving a course between workspaces | Nobody asked; a membership limited to batches covers a branch (`05-CASES.md`) |
 | WhatsApp and SMS sent by the platform | E-mail and in-app notices are the default; one marketing WhatsApp per learner would cost more than all infrastructure (`video-live-and-hosting-cost.md` §5). A workspace's own WhatsApp is its own cost |
 | AI that writes a mark, an attendance record or a grade; AI verdicts of cheating | Marks are sacred (AGENTS.md law 7) |
+| Reading gaze, emotion, voice or typing rhythm; face recognition; a cheating score; continuous video of an exam | Little use, measured unfairness, and the law on children (D41; `milestones/M27-exams.md` §2.10, §2.11) |
+| A bank of past papers of ours; tests that adapt to the student | Others' work; and a measured bank must come first (`milestones/M27-exams.md` §3) |
 | Learners' code run in the student's browser, or sent to a code-running service | Marks must come from a runner of ours, and learners' code stays with us (D31; `milestones/M20d-runner.md` §2.1) |
 | A server from a bargain host; a database we run ourselves | D25, D26. Our own database is looked at again only when Atlas's large plans are needed (`02-ARCHITECTURE.md` §15.4) |
 | The web application on Cloudflare Workers, or any other serverless rewrite | The adapter does not yet support `proxy.ts` and Cache Components fully, and a Worker opens a new database connection for every request (`02-ARCHITECTURE.md` §17, ADR-38). One small service at the edge takes the bursts instead (D28) |
 
 ## 11. Roadmap
 
-Built in this order (D11), but for M26, whose first part comes before M24 (D35). Each milestone has its own file in `milestones/`.
+Built in this order (D11), but for M26: its first part came before M24 (D35), and its second, which the law wants by 13 May 2027, goes between the parts of M27. Each milestone has its own file in `milestones/`.
 
 | # | Milestone | What exists at the end |
 |---|---|---|
@@ -406,6 +408,7 @@ Built in this order (D11), but for M26, whose first part comes before M24 (D35).
 | M24 | **University pack** | A university set up in rows filled in on the page, its people also from one file; a term's classes in one go; marking policies with least marks to pass; programme outcomes configurable (11 by default); 80/20 attainment and a survey; the attendance rule as a setting; the APAAR id; exports that assume no format |
 | M25 | **Own domain and site builder** | For every workspace, a shared link that shows its title and picture. Then the paid add-on: the workspace's own domain, a landing page from templates, our name removed, all from our own server (D40) |
 | M26 | **Hardening and launch** | Part 1, ready to sell: load and isolation proved, copies of the database and alerts, mail that stops when it bounces. Part 2: DPDP duties in place before 13 May 2027; support and payout commitments published |
+| M27 | **Exams** | Nothing a student wrote is lost; a test written on one page, or read from a paper the teacher has; a bank with fixed versions and facts; one road for every test; photographed written answers and a marking desk; honest exams; practice, parents' reports, paper sheets, codes. In seven parts, each live by itself (D41) |
 
 ## 12. Requirement register
 
@@ -519,7 +522,7 @@ One line per requirement; the milestone file holds the detail and the acceptance
 | EXM-05 | Hand-ins reach the database in batches through a queue, and are marked by the same pure functions | Must |
 | EXM-06 | The teacher sees how many have started and handed in while the test runs | Must |
 | EXM-07 | 50,000 students start in one second, under load test, and a sitting costs under Rs 0.01 | Must |
-| EXM-08 | Coding questions and proctoring events are taken through the service too | Could |
+| EXM-08 | Coding questions and proctoring events are taken through the service too, and with them tests that take files and course tests without a time limit (M27; the owner's yes: D41) | Must |
 
 ### 12.2d The code runner (M20d)
 
@@ -631,6 +634,73 @@ One line per requirement; the milestone file holds the detail and the acceptance
 | LCH-07 | The cost of each workspace (storage, video, live) visible to the superadmin | Should |
 | LCH-08 | The Owner exports everything in the workspace and can close it, with 30 days to change their mind | Must |
 | LCH-09 | Mail that bounces is shown and stops; each workspace has its own sender record, so one bad list never stops another's mail | Must |
+
+### 12.9 Exams (M27)
+
+Allowed by the owner on 1 Jan 2027 (D41). ° marks what the research found beyond his list: he may strike any of them before its part begins. EXM-08 (§12.2c) is built here too. Which part builds what: `milestones/M27-exams.md` §3.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| | **Exam service** | |
+| EXM-09 | Late answers. Nothing a student wrote is dropped. What the service had not received at the end is kept on the device until the service names it, goes to the teacher as late answers, and the student is told how many and what happens. The test says whether they count by themselves or the teacher is asked | Must |
+| EXM-10 | A small paper. A paper is compressed before it is locked; the teacher is told when pictures make it heavy | Must |
+| EXM-11 | Ready before the bell. What a device needs is made when the test is published and given on any visit before; a student's bank questions are drawn in the lobby, not at the start | Must |
+| EXM-12 | Hand-ins side by side. 200 a second into the database instead of 20 | Must |
+| EXM-13 | Results as private files for very large tests, given by the exam service | Should |
+| EXM-14° | A borrowed phone. A roll number and a PIN from the hall ticket open a test when the student's own phone is dead | Should |
+| EXM-15° | A second way in, outside Cloudflare, for an exam that cannot be held again | Could |
+| | **Questions** | |
+| QST-01 | What a question can hold. Formulas, chemistry, pictures with a description, tables; a passage shared by several questions; an unfinished question can be stored and cannot be published | Must |
+| QST-02 | The sheet. One full-screen page with an open card at its foot; values kept from the last question; the letter picks the right option; saved as it is typed; Undo; several cards changed at once | Must |
+| QST-03 | The paper a teacher has, read for nothing on the teacher's own device: pasted text, a Word file, a typed PDF. Each card is Ready or Please look, with its remedy, and the original beside it | Must |
+| QST-04 | Photographs, scans and Hindi PDFs, read by a model; every card looked at by a person before the test is published | Must |
+| QST-05° | Exam patterns. Sections, marks and time of a named exam with its year and source, or the teacher's own. Marking schemes as data, several-answer tiers included; "answer any 5 of 7", a cut-off for a section, a pass mark | Must |
+| QST-06 | Old Hindi fonts noticed and turned into the Hindi phones can show, with a check | Should |
+| QST-07 | Shared from WhatsApp or Files into Aaksharkul, on Android | Should |
+| QST-08° | On paper. The question paper and its key as a PDF, in sets A to D, with a bubble sheet | Should |
+| | **Bank** | |
+| BNK-01 | Fixed versions. A question that was used is never changed: an edit makes the next version, and a past paper keeps its own | Must |
+| BNK-02 | States. Draft, In review, Approved, Retired, with who wrote and who checked. AI drafts begin as drafts, and a second call solves each without the key | Must |
+| BNK-03 | Facts from real use in plain words, with "Too early to tell" under 30 students | Must |
+| BNK-04 | A paper from a plan: how many, how hard, from which chapters; gaps in the bank are named | Must |
+| BNK-05 | Sets and repeats. Sets A to D of the same difficulty; a warning for twins and for a question used too recently | Should |
+| BNK-06° | Report a mistake, object to a key. A student reports a question during the test or objects to a published key within the days the test allows; the teacher answers once for all, and the third of NTA's remedies joins the two we have | Must |
+| | **Written exams** | |
+| WRT-01 | Pages. "Photograph this page" under each written answer; straightened, made small and checked on the phone; sent one by one, straight to storage; a laptop's student scans a code and uses the phone | Must |
+| WRT-02 | Two clocks: one to write, one to send. A late page is kept, marked late, and a person decides | Must |
+| WRT-03 | Hall booklets with a code on every page, scanned in bulk and matched by it | Must |
+| WRT-04 | The marking desk. One question across all students; marking points whose value can change for everyone; the scheme and the model answer beside the page; every page seen, every question marked | Must |
+| WRT-05 | Marks are added, never replaced: one line for each script, question, marker and round | Must |
+| WRT-06 | Who marks is a setting: one or two markers, when a third is called, which marks count, what happens after the result. 39 settings, three ready-made sets | Must |
+| WRT-07 | Markers are checked: practice, a test, hidden scripts already marked, a senior who opens some again | Should |
+| WRT-08 | After the result: the student's marked copy; a check of totals; a new marking where the institute allows it | Must |
+| WRT-09 | The AI trial on answer pages: 150 scripts with names removed, its pass marks set before it starts, its suggestions never shown to a marker | Should |
+| | **Honest exams** | |
+| HON-01 | Three levels with plain names; the first is for everyone, children too, and needs no camera | Must |
+| HON-02 | Faces counted on the adult student's own device, one small picture a minute | Must |
+| HON-03 | The review list: as many students as the teacher can look at, the strongest facts and a random share, unmarked | Must |
+| HON-04 | Answer sheets too alike, found after the test, in plain numbers | Must |
+| HON-05 | Asked first, and another way: notice and agreement before the first picture and before payment; "Not proctored" or a centre for who says no | Must |
+| HON-06 | Kept a year, then erased; locked once the appeal time is over | Must |
+| HON-07 | Under 18: nothing watches them unless the workspace is a flagged institution | Must |
+| HON-08° | Who sat it. The start photo beside the enrolment photo, for a person; a short oral check for a sample; "Supervised at the centre" for shared computers | Should |
+| | **Results and practice** | |
+| RES-01° | Results are final at one clear moment; equal marks share a rank; NTA's percentile by name, when asked for | Must |
+| RES-02 | Practise my mistakes: a student's own wrong and skipped questions, until each was right twice | Must |
+| RES-03 | The report for a parent, by a link or e-mail, sent by the student or the school | Must |
+| RES-04° | Where my time and marks went: by topic and by question, for the learner | Should |
+| RES-05 | Indian scripts on paper. Hindi and the other scripts on every scorecard, certificate and PDF | Must |
+| RES-06 | Honest files: the Excel holds drawn questions; a phone is told of its certificate; likeness by whole letters in every script | Must |
+| | **Paper in the same list** | |
+| HAL-01 | Paper answer sheets read by the teacher's phone; doubtful bubbles shown; one rank list with those who sat it online | Must |
+| HAL-02 | Marks of a hall exam entered in rows of boxes, the same list | Should |
+| | **Selling** | |
+| SEL-01° | A free sample test in every series | Must |
+| SEL-02° | The calendar: which test opens when; a date published is a promise | Must |
+| SEL-03 | The series page: pattern, languages, syllabus, sample questions, whether a camera is needed | Must |
+| SEL-04 | Codes for books and for bulk seats | Must |
+| SEL-05 | The seller rules of 1 Jan 2027 on our pages, invoices and complaints | Must |
+| SEL-06° | The result by WhatsApp from the school's own number (with INS-06) | Should |
 
 ## 13. The first build's requirement ids
 
