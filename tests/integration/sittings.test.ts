@@ -51,6 +51,7 @@ import { drawSections } from '@/lib/domain/papers';
 import { renderRichText } from '@/lib/domain/rich-text';
 import {
   applySave,
+  attemptId,
   deadlineOf,
   handedInAt,
   newSheet,
@@ -131,6 +132,7 @@ vi.mock('@/lib/integrations/storage', () => ({
 const EDGE = {
   EDGE_URL: 'https://edge.test',
   EDGE_TICKET_KEY: 'a-key-both-sides-hold-for-these-tests',
+  EDGE_PAPER_KEY: 'a-key-only-our-server-holds-in-tests',
   EDGE_QUEUE_ID: 'queue-1',
   CLOUDFLARE_ACCOUNT_ID: 'account-1',
   CLOUDFLARE_API_TOKEN: 'token-1',
@@ -480,7 +482,7 @@ describe('the ticket to a sitting', () => {
     const { ticket, order, pack } = await ticketFor(aid);
     const locked = new Uint8Array(Buffer.from(order, 'base64'));
     expect(Buffer.from(locked).toString('latin1')).not.toContain(String(bank[0]._id).slice(0, 8));
-    const text = await unlock(locked, await packKey(aid, pack.sha256, EDGE.EDGE_TICKET_KEY));
+    const text = await unlock(locked, await packKey(aid, pack.sha256, EDGE.EDGE_PAPER_KEY));
     const told: { id: string; order: string | null }[] = JSON.parse(text);
     expect(told).toHaveLength(items.length + 2);
 
@@ -498,7 +500,7 @@ describe('the ticket to a sitting', () => {
     // What the device puts together is what our own server's page shows for the same attempt.
     const file = (name: string, kind: 'pack' | 'pool') =>
       files.get(paperFile({ workspaceId: TEST_WORKSPACE_ID, assessmentId: aid }, name, kind)) ?? '';
-    const packKeyHex = await packKey(aid, pack.sha256, EDGE.EDGE_TICKET_KEY);
+    const packKeyHex = await packKey(aid, pack.sha256, EDGE.EDGE_PAPER_KEY);
     const packed = Pack.parse(
       JSON.parse(await unlock(Uint8Array.from(Buffer.from(file(pack.sha256, 'pack'))), packKeyHex)),
     );
@@ -524,6 +526,36 @@ describe('the ticket to a sitting', () => {
     expect(itemsOf(packed, given, PaperOrder.parse(told), ticket.submissionId)).toEqual(shown);
     expect(shown.some((item) => item.pairs && item.second)).toBe(true);
     expect(shown[0].prompt).toMatch(/^<p>/);
+  });
+
+  // M27: papers and ids were made with the tickets' key until our server had one of its own.
+  it('is the same sitting after the change of keys, for a test packed before it', async () => {
+    const { student, aid } = await standalone(objective(), { shuffleItems: true, shuffleOptions: true });
+    Object.assign(env(), { EDGE_PAPER_KEY: EDGE.EDGE_TICKET_KEY });
+    await packPaper({ assessmentId: aid });
+    await Assessment.updateOne({ _id: aid }, { $unset: { 'pack.keyName': 1 } });
+    await signInAs(student);
+    const before = await ticketFor(aid);
+    const orderOf = async ({ order, pack }: typeof before) =>
+      unlock(new Uint8Array(Buffer.from(order, 'base64')), await packKey(aid, pack.sha256, EDGE.EDGE_TICKET_KEY));
+
+    Object.assign(env(), EDGE);
+    const after = await ticketFor(aid);
+    expect(after.submissionId).toBe(before.submissionId);
+    expect(await orderOf(after)).toBe(await orderOf(before));
+    seal({ aid, studentId: String(student._id), submissionId: before.submissionId });
+    await ingestSittings(new Date());
+    expect((await attemptsAt(aid)).map(({ _id }) => String(_id))).toEqual([before.submissionId]);
+
+    // A test packed since then is another matter: the service could work neither out.
+    const newer = await standalone([choice('One')]);
+    await packPaper({ assessmentId: newer.aid });
+    await signInAs(newer.student);
+    const { ticket } = await ticketFor(newer.aid);
+    const { assessmentId, studentId, attemptNo, chanceId } = ticket;
+    const who = { assessmentId, studentId, attemptNo, chanceId };
+    expect(ticket.submissionId).toBe(await attemptId(who, EDGE.EDGE_PAPER_KEY));
+    expect(ticket.submissionId).not.toBe(await attemptId(who, EDGE.EDGE_TICKET_KEY));
   });
 
   it('is refused as a start is: not given, closed, no attempt left, or for the teacher', async () => {

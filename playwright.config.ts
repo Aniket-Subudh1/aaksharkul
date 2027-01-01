@@ -10,6 +10,7 @@ process.env.CODE_RUNNER_TOKEN = 'a-token-for-the-fake-runner';
 Object.assign(process.env, {
   EDGE_URL: 'http://localhost:2360',
   EDGE_TICKET_KEY: 'a-key-of-the-browser-tests-and-nothing-else',
+  EDGE_PAPER_KEY: 'another-key-of-the-browser-tests-and-nothing-else',
   EDGE_QUEUE_ID: 'hand-ins',
   EDGE_QUEUE_API: 'http://localhost:2360/accounts',
   CLOUDFLARE_ACCOUNT_ID: 'browser-tests',

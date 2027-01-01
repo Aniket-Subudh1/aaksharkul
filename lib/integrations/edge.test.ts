@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isOurCall, readTicket } from '@/lib/domain/sitting';
+import { attemptId, isOurCall, packKey, readTicket } from '@/lib/domain/sitting';
 import type { HandIn, RoomPeople, Ticket } from '@/lib/schemas/sitting';
 
 const KEY = 'a-key-both-sides-hold-for-these-tests';
+const PAPER_KEY = 'a-key-only-our-server-holds-in-tests';
 const whole = {
   EDGE_URL: 'https://edge.example' as string | undefined,
   EDGE_TICKET_KEY: KEY,
+  EDGE_PAPER_KEY: PAPER_KEY,
   EDGE_QUEUE_ID: 'queue-1',
   CLOUDFLARE_ACCOUNT_ID: 'account-1',
   CLOUDFLARE_API_TOKEN: 'token-1',
@@ -14,7 +16,8 @@ const EDGE_QUEUE_API = 'https://queues.example/accounts';
 const settings = vi.hoisted(() => ({ now: {} }));
 vi.mock('@/lib/env', () => ({ env: () => settings.now }));
 
-const { ackHandIns, hasEdge, pullHandIns, roomCounts, takeOut, ticketOf } = await import('./edge');
+const edge = await import('./edge');
+const { ackHandIns, attemptIdOf, hasEdge, packKeyOf, paperKeyName, pullHandIns, roomCounts, takeOut, ticketOf } = edge;
 
 settings.now = { ...whole, EDGE_QUEUE_API };
 const answer = (status: number, body: unknown) =>
@@ -87,6 +90,30 @@ describe('the edge service, from our side', () => {
       notAfter: 200,
     };
     expect(await readTicket(await ticketOf(ticket), KEY, 150)).toEqual(ticket);
+  });
+
+  // M27: the service, which holds the tickets' key, can make neither.
+  it('makes papers and attempts with a key the service does not have', async () => {
+    const who = { assessmentId: test, studentId: 'd'.repeat(24), attemptNo: 1, chanceId: null };
+    const pack = 'e'.repeat(64);
+    const name = await paperKeyName();
+    expect(await attemptIdOf(who, name)).toBe(await attemptId(who, PAPER_KEY));
+    expect(await packKeyOf(test, pack, name)).toBe(await packKey(test, pack, PAPER_KEY));
+    // A test packed before there were two goes on with the one there was.
+    expect(await attemptIdOf(who, null)).toBe(await attemptId(who, KEY));
+    expect(await packKeyOf(test, pack, undefined)).toBe(await packKey(test, pack, KEY));
+
+    // Both changed: new tests get the new key, and those packed before keep theirs.
+    settings.now = {
+      ...whole,
+      EDGE_TICKET_KEY: `a-new-ticket-key ${KEY}`,
+      EDGE_PAPER_KEY: `a-new-paper-key ${PAPER_KEY}`,
+    };
+    expect(await attemptIdOf(who, await paperKeyName())).toBe(await attemptId(who, 'a-new-paper-key'));
+    expect(await attemptIdOf(who, name)).toBe(await attemptId(who, PAPER_KEY));
+    expect(await attemptIdOf(who, null)).toBe(await attemptId(who, KEY));
+    settings.now = { ...whole, EDGE_PAPER_KEY: 'a-new-paper-key' };
+    await expect(attemptIdOf(who, name)).rejects.toThrow('EDGE_PAPER_KEY');
   });
 
   it('signs what it tells a room', async () => {

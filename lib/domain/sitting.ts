@@ -19,18 +19,26 @@ import {
 
 // --- Signatures (HMAC-SHA-256, by the key both sides hold) ---
 
+// While a key is being changed its setting holds the new one and the old, with a space between (M27): the first makes
+// and signs, and what either signed is accepted.
+export const keysOf = (setting: string) => setting.split(' ');
+
 const bytes = (text: string) => new TextEncoder().encode(text);
 const keyOf = (key: string) =>
   crypto.subtle.importKey('raw', bytes(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
 
 export const hex = (buffer: ArrayBuffer) =>
   [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-const sign = async (key: string, text: string) => hex(await crypto.subtle.sign('HMAC', await keyOf(key), bytes(text)));
+const sign = async (setting: string, text: string) =>
+  hex(await crypto.subtle.sign('HMAC', await keyOf(keysOf(setting)[0]), bytes(text)));
 
-async function signedBy(key: string, text: string, signature: string): Promise<boolean> {
+async function signedBy(setting: string, text: string, signature: string): Promise<boolean> {
   if (!/^[a-f\d]{64}$/.test(signature)) return false;
   const given = Uint8Array.from({ length: 32 }, (_, i) => Number.parseInt(signature.slice(i * 2, i * 2 + 2), 16));
-  return crypto.subtle.verify('HMAC', await keyOf(key), given, bytes(text));
+  for (const key of keysOf(setting)) {
+    if (await crypto.subtle.verify('HMAC', await keyOf(key), given, bytes(text))) return true;
+  }
+  return false;
 }
 
 // A ticket and a call are signed as different things, so neither passes for the other.
@@ -52,8 +60,11 @@ export async function readTicket(token: string, key: string, now: number): Promi
   return now >= givenAt - SITTING_LIMITS.callMs && now < notAfter ? ticket.data : null;
 }
 
-// What opens a packed paper: worked out from the key both sides hold, so it is stored nowhere of ours. The room gives
-// it to a sitting that begins.
+// A key's name, kept with what was made with it. It says nothing of the key.
+export const keyName = async (key: string) => (await sign(key, 'name')).slice(0, 8);
+
+// What opens a packed paper: worked out from a key only our server holds (M27), so it is stored nowhere of ours. The
+// room is told it, and gives it to a sitting that begins.
 export const packKey = (assessmentId: string, pack: string, key: string) => sign(key, `pack.${assessmentId}.${pack}`);
 
 export type Call = { at: number; method: string; path: string; body: string };

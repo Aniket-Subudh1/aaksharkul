@@ -10,6 +10,7 @@ const SECRET_VARS = [
   'S3_SECRET_ACCESS_KEY',
   'LIVEKIT_API_SECRET',
   'EDGE_TICKET_KEY',
+  'EDGE_PAPER_KEY',
   'CLOUDFLARE_API_TOKEN',
   'PAYMENTS_KEY_SECRET',
   'PAYMENTS_WEBHOOK_SECRET',
@@ -21,14 +22,16 @@ const FORBIDDEN_NAMES = [
   'PRIVATE_KEY',
   'OPENAI_API_KEY',
   'EDGE_TICKET_KEY',
+  'EDGE_PAPER_KEY',
   'PAYMENTS_KEY_SECRET',
   'PAYMENTS_WEBHOOK_SECRET',
   'PAYOUT_DETAILS_PASSWORD',
 ];
 
 const values = SECRET_VARS.flatMap((name) => {
-  const value = process.env[name];
-  return value && value.length >= 8 ? [{ name, value }] : [];
+  // A setting may hold two keys while one is being changed.
+  const values = process.env[name]?.split(' ') ?? [];
+  return values.flatMap((value) => (value.length >= 8 ? [{ name, value }] : []));
 });
 const entries = await readdir('.next/static', { recursive: true, withFileTypes: true });
 const files = entries.filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));

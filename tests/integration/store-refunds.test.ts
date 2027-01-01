@@ -78,6 +78,7 @@ const gateway = {
 const EDGE = {
   EDGE_URL: 'https://edge.test',
   EDGE_TICKET_KEY: 'a-key-both-sides-hold-for-these-tests',
+  EDGE_PAPER_KEY: 'a-key-only-our-server-holds-in-tests',
   EDGE_QUEUE_ID: 'queue-1',
   CLOUDFLARE_ACCOUNT_ID: 'account-1',
   CLOUDFLARE_API_TOKEN: 'token-1',

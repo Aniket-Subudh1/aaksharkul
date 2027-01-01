@@ -9,6 +9,7 @@ import {
   packKey,
   isOurCall,
   isOver,
+  keyName,
   lateAnswers,
   newSheet,
   newest,
@@ -77,6 +78,30 @@ describe('a ticket', () => {
       expect(await readTicket(token, KEY, at('10:00'))).toBeNull();
     }
     expect(await readTicket(`${payload}.${signature}`, 'another key', at('10:00'))).toBeNull();
+  });
+});
+
+// M27: a setting that holds two keys while one is changed, the new one first.
+describe('a key being changed', () => {
+  const NEW = 'the-key-that-takes-its-place';
+
+  it('signs with the new one and accepts both', async () => {
+    const call = { at: at('10:00'), method: 'GET', path: `/sit/room/${id(101)}/counts`, body: '' };
+    const both = `${NEW} ${KEY}`;
+    const [before, after] = [await signTicket(ticket, KEY), await signTicket(ticket, both)];
+    expect(after).toBe(await signTicket(ticket, NEW));
+    expect(await readTicket(before, both, at('10:00'))).toEqual(ticket);
+    expect(await readTicket(after, both, at('10:00'))).toEqual(ticket);
+    expect(await isOurCall(call, await signCall(call, KEY), both, at('10:00'))).toBe(true);
+    // The old one taken away.
+    expect(await readTicket(before, NEW, at('10:00'))).toBeNull();
+    expect(await isOurCall(call, await signCall(call, KEY), NEW, at('10:00'))).toBe(false);
+  });
+
+  it('has a name that says which it is', async () => {
+    expect(await keyName(KEY)).toMatch(/^[a-f\d]{8}$/);
+    expect(await keyName(KEY)).toBe(await keyName(KEY));
+    expect(await keyName(NEW)).not.toBe(await keyName(KEY));
   });
 });
 

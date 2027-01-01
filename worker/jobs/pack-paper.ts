@@ -4,7 +4,7 @@ import { packContents } from '@/lib/data/papers';
 import { endedIn } from '@/lib/domain/attempts';
 import { lock, sitsAtEdge } from '@/lib/domain/pack';
 import { paperFile } from '@/lib/domain/sitting';
-import { packKeyOf, tellRoom } from '@/lib/integrations/edge';
+import { packKeyOf, paperKeyName, tellRoom } from '@/lib/integrations/edge';
 import { putObject } from '@/lib/integrations/storage';
 import { log } from '@/lib/log';
 import { Assessment } from '@/lib/models/assessment';
@@ -31,16 +31,19 @@ async function store(test: Test): Promise<Packed | null> {
   const file = { workspaceId: String(test.workspaceId), assessmentId: String(test._id) };
   const text = JSON.stringify(contents.pack);
   const name = sha256(text);
+  // Packed again, a test keeps its key: who has opened its page holds a paper and an attempt's id made with it.
+  const keyName = test.pack ? (test.pack.keyName ?? null) : await paperKeyName();
   let bytes = test.pack?.sha256 === name ? test.pack.bytes : null;
   if (bytes === null) {
-    const locked = await lock(text, await packKeyOf(file.assessmentId, name), new Uint8Array(randomBytes(12)));
+    const key = await packKeyOf(file.assessmentId, name, keyName);
+    const locked = await lock(text, key, new Uint8Array(randomBytes(12)));
     await putObject(paperFile(file, name, 'pack'), locked, 'application/octet-stream');
     bytes = locked.byteLength;
   }
   const drawn = contents.pool && JSON.stringify(contents.pool);
   const pool = drawn && sha256(drawn);
   if (pool && pool !== test.pack?.pool) await putObject(paperFile(file, pool, 'pool'), drawn, 'application/json');
-  return { sha256: name, bytes, pool, packedAt: new Date(), settledAt: null };
+  return { sha256: name, bytes, pool, keyName, packedAt: new Date(), settledAt: null };
 }
 
 const windowsOf = (test: Test): RoomOpening['windows'] =>
@@ -82,7 +85,11 @@ export async function packPaper({ assessmentId }: PackPaperJob): Promise<void> {
   await tellRoom(assessmentId, {
     t: 'open',
     at,
-    paper: { pack: paper.sha256, pool: paper.pool ?? null, key: await packKeyOf(assessmentId, paper.sha256) },
+    paper: {
+      pack: paper.sha256,
+      pool: paper.pool ?? null,
+      key: await packKeyOf(assessmentId, paper.sha256, paper.keyName),
+    },
     // A test the edge no longer takes: nobody starts there, whatever ticket they hold.
     windows: next ? windows : windows.map((window) => ({ ...window, endedAt: window.endedAt ?? at })),
     durationMin: test.durationMin ?? null,

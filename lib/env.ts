@@ -1,6 +1,9 @@
 import 'server-only';
 import { z } from 'zod';
 
+// One key, or while it is being changed the new one and the old, with a space between.
+const keys = z.string().regex(/^\S{32,}( \S{32,})*$/, 'a key of 32 characters or more');
+
 const Env = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -96,12 +99,19 @@ const Env = z
     // M26 (LCH-03): what the monitor outside asks `/api/health/platform` with. Without it that address does not exist.
     HEALTH_KEY: z.string().min(32).optional(),
     EDGE_URL: z.url().optional(),
-    EDGE_TICKET_KEY: z.string().min(32).optional(),
+    EDGE_TICKET_KEY: keys.optional(),
+    // M27: what papers are locked and attempts are named with. Ours alone: the service is never given it.
+    EDGE_PAPER_KEY: keys.optional(),
     EDGE_QUEUE_ID: z.string().min(1).optional(),
     // Cloudflare's own, unless a test stands in for it.
     EDGE_QUEUE_API: z.url().default('https://api.cloudflare.com/client/v4/accounts'),
     CLOUDFLARE_ACCOUNT_ID: z.string().min(1).optional(),
     LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+  })
+  // Without it, tests that are being taken would be taken to have nothing at the edge, and their hand-ins stay there.
+  .refine((vars) => !vars.EDGE_TICKET_KEY || (vars.EDGE_PAPER_KEY && vars.EDGE_PAPER_KEY !== vars.EDGE_TICKET_KEY), {
+    path: ['EDGE_PAPER_KEY'],
+    message: 'EDGE_TICKET_KEY needs this beside it, another key than that one (infra/README.md, The edge service)',
   })
   .transform((vars) => ({ ...vars, SITE_DOMAIN: vars.SITE_DOMAIN ?? new URL(vars.APP_URL).hostname }));
 

@@ -10,7 +10,7 @@
 | Collections | Changed: `assessments` (`pack`, one index), `submissions` (`sheetKey`, `via`) |
 | Routes | New: `/take`, the page such a test is taken on. Changed: a test's page, the app's attempt routes under `app/api/mobile/v1/` (one new: `…/assessments/[assessmentId]/ticket`). New, on Cloudflare and not in `app/`: `/sit/*` on the main site's host |
 | Packages | `wrangler` and `@cloudflare/workers-types`, development only, pinned in T2's commit with their reason in `03-ENGINEERING.md` §1.2 |
-| Env vars | `EDGE_URL` (the service's address), `EDGE_TICKET_KEY` (signs tickets; the service holds the same secret), `EDGE_QUEUE_ID`, `CLOUDFLARE_ACCOUNT_ID`; `CLOUDFLARE_API_TOKEN` gains the right to pull the queue. `EDGE_QUEUE_API` only where a test stands in for Cloudflare |
+| Env vars | `EDGE_URL` (the service's address), `EDGE_TICKET_KEY` (signs tickets; the service holds the same secret), `EDGE_PAPER_KEY` (M27; locks papers and names attempts; our server's alone), `EDGE_QUEUE_ID`, `CLOUDFLARE_ACCOUNT_ID`; `CLOUDFLARE_API_TOKEN` gains the right to pull the queue. `EDGE_QUEUE_API` only where a test stands in for Cloudflare |
 | Components | `edge-sitting` (client): getting ready, and the lobby's Start; `forget-tests` (client): a sign-in screen clears what was kept. `assessment-runner` gives out `Runner`, the screen both ways of saving share |
 
 ## 1. Goal
@@ -94,7 +94,7 @@ A student removed from the test after opening its page holds a ticket. The test'
 
 ## 5. Data model
 
-**`assessments.pack`** (T4; null unless packed): `{ sha256, bytes, pool, packedAt, settledAt }`. `sha256` is the hash of what the pack holds and names its file; `bytes` is the file's size, for the student's page; `pool` is the hash that names the file of bank questions, null when no section draws. `settledAt` (T5) is when the test was over and every sheet handed in was an attempt here; until then its results wait. Null for a test that keeps today's path, and until the test's room is open. The index `pack_awaited` (`pack.settledAt`, `opensAt`, only where there is a pack) finds the tests whose hand-ins are awaited.
+**`assessments.pack`** (T4; null unless packed): `{ sha256, bytes, pool, keyName, packedAt, settledAt }`. `sha256` is the hash of what the pack holds and names its file; `bytes` is the file's size, for the student's page; `pool` is the hash that names the file of bank questions, null when no section draws. `keyName` (M27) says which of our keys its papers and attempt ids are made with. `settledAt` (T5) is when the test was over and every sheet handed in was an attempt here; until then its results wait. Null for a test that keeps today's path, and until the test's room is open. The index `pack_awaited` (`pack.settledAt`, `opensAt`, only where there is a pack) finds the tests whose hand-ins are awaited.
 
 **`assessments`** gain (T7) `minutes` (extra minutes everyone has in all, 0 to 600), `endedAt` (when its teacher last ended it for everyone; null) and `messages` (`[{ text, at }]`, what was written to everyone, the last 20). `extraTime` stays what one person has besides. A window is ended while its closing time is not after `endedAt` (`endedIn`, `lib/domain/attempts.ts`), so opening the test again with a later closing time, or a second chance still to come, needs nothing more.
 
@@ -104,7 +104,7 @@ A student removed from the test after opening its page holds a ticket. The test'
 
 | Key | Holds |
 |---|---|
-| `<workspaceId>/packs/<assessmentId>/<sha256>.pack` | The test's own questions (`Pack`, `lib/schemas/sitting.ts`), locked. Its key is worked out from `EDGE_TICKET_KEY`, the test and the hash; it is stored nowhere of ours, and the test's room is told it |
+| `<workspaceId>/packs/<assessmentId>/<sha256>.pack` | The test's own questions (`Pack`, `lib/schemas/sitting.ts`), locked. Its key is worked out from `EDGE_PAPER_KEY` (M27; from `EDGE_TICKET_KEY` before), the test and the hash; it is stored nowhere of ours, and the test's room is told it |
 | `<workspaceId>/packs/<assessmentId>/<sha256>.pool` | The bank questions its sections may draw, with the rules of the draw (`Pool`). Not locked: no device is given it, and it holds no answer |
 | `<workspaceId>/sheets/<assessmentId>/<submissionId>-<sha256>.json` | A sealed sheet, which names the pack and the pool it was answered on |
 
@@ -287,7 +287,8 @@ Marking is not here: it is M20b's `lib/domain/{grading,corrections}.ts`, called 
 - **A ticket cannot be withdrawn**, so it begins nothing outside the test's window, and the room keeps who was taken out and when (J4).
 - **One sitting, one object:** a student cannot write to another's sheet, because the object is found by the ticket's attempt id.
 - **Abuse.** A sitting refuses more than one message a second (five at once after a lost connection) and a sheet or a message over 2 million characters. The Worker refuses a ticket it cannot verify before any object is woken.
-- **The ticket key stays the same from a test's publishing until its hand-ins are in.** Attempt ids and the papers' locks are worked out from it: with another key, a second device would be given another sitting, and a paper packed before would not open.
+- **Two keys** (M27). `EDGE_TICKET_KEY`, which the service holds too, signs tickets and our calls and makes nothing else. Attempt ids and the papers' locks are worked out from `EDGE_PAPER_KEY`, which never leaves our server, so the service can open only the papers whose key a room was told.
+- **A test keeps the key it was first packed with** (`pack.keyName`; none for a test packed before M27, which goes on with the tickets' key): with another, a second device would be given another sitting, and a paper a phone holds would not open. Either key can be changed while tests run: its setting then holds the new one and the old (`infra/README.md`).
 - **Answers that came late** (M27) are kept apart from the sheet and never count by themselves unless the test's own rule says so. A sitting keeps at most 200 of them and 2 million characters with the sheet, and delivers them once a minute at most.
 - **What Cloudflare holds:** answers and attempt ids for the length of the test and 30 days after, then the object deletes itself. No name, e-mail or phone number is in a ticket or a sheet.
 

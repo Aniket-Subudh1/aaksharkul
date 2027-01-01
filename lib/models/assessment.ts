@@ -357,6 +357,8 @@ const assessmentSchema = new Schema(
           sha256: { type: String, required: true },
           bytes: { type: Number, required: true },
           pool: { type: String, default: null },
+          // M27: the name of the key its papers and attempts' ids are made with (`paperKeyName`); none before M27.
+          keyName: { type: String, default: null },
           packedAt: { type: Date, required: true },
           settledAt: { type: Date, default: null },
         },

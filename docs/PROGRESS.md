@@ -7508,3 +7508,32 @@ What a reader of an English file may notice: the figures at the top of a scoreca
 - In a browser, on a build of this code: `bank`, `assessments`, `two-languages`, `exams`, `results`, `tests`, `simple-course`, `batches`, `proctoring`: 17 pass, and the server wrote no error.
 - "Create with AI", both steps, the checks above the questions and the question before publishing, looked at and measured at 1366 × 768 and 360 × 800: no window scrolls on the laptop, nothing goes sideways.
 - Not verified: what the AI itself writes for a class or in a language. No key is set where this was built; the requests were read instead. To be looked at on the owner's walk, with one topic for Class 8 in Hindi and one for JEE in English.
+
+### 2027-01-02 · M27/T7, the papers' key stays with our server · Claude Code
+
+**Created** — `lib/env.test.ts`.
+
+**Changed**
+
+- `lib/env.ts`: `EDGE_PAPER_KEY`, which only our server holds. With `EDGE_TICKET_KEY` and without it, or with the same value in both, the server does not start: taken as "no exam service", running tests would leave their hand-ins on Cloudflare.
+- `lib/domain/sitting.ts`, `lib/integrations/edge.ts`: papers are locked and attempts named with the new key; the one the service shares signs tickets and calls, and nothing else. A setting may hold the new key and the old one while it is changed.
+- `lib/models/assessment.ts` (`pack.keyName`), `worker/jobs/pack-paper.ts`, `lib/data/sittings.ts`: a test remembers which key it was first packed with and keeps it. One packed before today goes on with the tickets' key.
+- `scripts/check-bundle.ts` looks for the new key too, and for each of two; `playwright.config.ts` and `.env.example` name it.
+- Their tests: `lib/domain/sitting.test.ts`, `lib/integrations/edge.test.ts`, `tests/edge/sitting.test.ts`, `tests/integration/{pack,sittings,store-refunds}.test.ts`.
+- Documents: `infra/README.md` (making and changing a key), M20c §1, §5 and §11, 03 §5.6 and §8.2, M27 §9.2 and §13; this file.
+
+**Different from the milestone's first text** — it wanted the old key gone after 31 days. A lesson's quiz stays open as long as its course, and a phone holds a paper and an attempt's id made with the old key, so each test names its key instead and no date is needed. The service itself did not have to change: what checks a signature is the shared `lib/domain/sitting.ts`.
+
+**Not done** — booklet codes and hall PINs (§9.2) come with the parts that need them.
+
+**Assumptions** — none.
+
+**Open questions** — none. **For the deploy** (`infra/README.md`, "The first `EDGE_PAPER_KEY`"): the key is made on the main server and put into its `app.env` before the push, and into the live server's and the laptop's `.env.local` only where `EDGE_TICKET_KEY` stands there: the same value, as they share the database. No test is published while that deploy runs.
+
+**Verification**
+
+- `npx vitest run --project unit lib/domain/sitting.test.ts lib/integrations/edge.test.ts lib/env.test.ts`: 66 pass; `--project integration pack sittings store-refunds`: 94 pass; `npm run test:edge`: 29 pass, with the service holding a new key and the old one. The new tests failed before.
+- A paper packed before the change opens after it, for the same attempt, in the same order, and its hand-in is brought in. The key the service holds opens no paper packed since.
+- In a browser, on a build of this code with the real service on Cloudflare's local runtime: `sitting`, `tests`, `tests-only`, `two-languages`, `exams`: 12 pass, and the server wrote no error.
+- `npm run check`: lint, types and 2,361 unit tests pass. `npm run check:bundle`: clean.
+- Not verified: the change of a key on the live service.

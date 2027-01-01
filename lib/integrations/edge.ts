@@ -1,6 +1,6 @@
 import 'server-only';
 import { z } from 'zod';
-import { attemptId, packKey, signCall, signTicket } from '@/lib/domain/sitting';
+import { attemptId, keyName, keysOf, packKey, signCall, signTicket } from '@/lib/domain/sitting';
 import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 import { log } from '@/lib/log';
@@ -17,8 +17,8 @@ const WAIT_MS = 15_000;
 
 function settings() {
   const { EDGE_URL: url, EDGE_TICKET_KEY: key, EDGE_QUEUE_ID: queue, CLOUDFLARE_ACCOUNT_ID: account } = env();
-  const { CLOUDFLARE_API_TOKEN: token } = env();
-  return url && key && queue && account && token ? { url, key, queue, account, token } : null;
+  const { EDGE_PAPER_KEY: paperKey, CLOUDFLARE_API_TOKEN: token } = env();
+  return url && key && paperKey && queue && account && token ? { url, key, paperKey, queue, account, token } : null;
 }
 
 // Without every one of its settings there is no service, and a test is taken through our own server.
@@ -39,8 +39,28 @@ function failed(operation: string, fields: Record<string, unknown>): never {
 export const sittingAddress = () => new URL('/sit/ws', service().url.replace(/^http/, 'ws')).href;
 
 export const ticketOf = (ticket: Ticket) => signTicket(ticket, service().key);
-export const attemptIdOf = (who: Parameters<typeof attemptId>[0]) => attemptId(who, service().key);
-export const packKeyOf = (assessmentId: string, pack: string) => packKey(assessmentId, pack, service().key);
+
+// M27: papers and attempts' ids are made with a key the service does not have. A test says by its name which key that is
+// (`pack.keyName`), and keeps it, since devices hold ids and papers made with it. One packed before M27 names none: it
+// goes on with the key its tickets had then.
+type KeyName = string | null | undefined;
+export const paperKeyName = () => keyName(keysOf(service().paperKey)[0]);
+
+async function paperKey(name: KeyName): Promise<string> {
+  const { key, paperKey: setting } = service();
+  if (!name) return keysOf(key).at(-1) ?? key;
+  for (const one of keysOf(setting)) if ((await keyName(one)) === name) return one;
+  throw new Error(`EDGE_PAPER_KEY no longer holds the key named ${name}, which a test was packed with.`);
+}
+export const attemptIdOf = async (who: Parameters<typeof attemptId>[0], name: KeyName) =>
+  attemptId(who, await paperKey(name));
+export const packKeyOf = async (assessmentId: string, pack: string, name: KeyName) =>
+  packKey(assessmentId, pack, await paperKey(name));
+// A paper a hand-in names, which may be from before its test was packed again: each key it can have been locked with.
+export async function packKeysOf(assessmentId: string, pack: string): Promise<string[]> {
+  const { key, paperKey: setting } = service();
+  return Promise.all([...keysOf(setting), ...keysOf(key)].map((one) => packKey(assessmentId, pack, one)));
+}
 
 async function call(method: 'GET' | 'POST', path: string, body = '', waitMs = WAIT_MS): Promise<Response> {
   const { url, key } = service();

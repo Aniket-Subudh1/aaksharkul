@@ -47,6 +47,7 @@ vi.mock('@/lib/integrations/storage', () => ({ putObject }));
 const EDGE = {
   EDGE_URL: 'https://edge.test',
   EDGE_TICKET_KEY: 'a-key-both-sides-hold-for-these-tests',
+  EDGE_PAPER_KEY: 'a-key-only-our-server-holds-in-tests',
   EDGE_QUEUE_ID: 'queue-1',
   CLOUDFLARE_ACCOUNT_ID: 'account-1',
   CLOUDFLARE_API_TOKEN: 'token-1',
@@ -282,7 +283,7 @@ describe('a paper packed for the edge', () => {
     expect(first).toEqual({ chanceId: null, opensAt: opensAt.getTime(), closesAt: lateUntil.getTime(), endedAt: null });
     expect(second).toMatchObject({ chanceId: String(chanceId) });
     expect(lastTold()).toMatchObject({
-      paper: { pack: name, pool: null, key: await packKey(aid, name, EDGE.EDGE_TICKET_KEY) },
+      paper: { pack: name, pool: null, key: await packKey(aid, name, EDGE.EDGE_PAPER_KEY) },
       durationMin: 30,
       sections: [{ id: String(sectionId), durationMin: 20, locked: true }],
       minutes: 0,
@@ -309,6 +310,31 @@ describe('a paper packed for the edge', () => {
     expect((await opened(aid)).text).toContain('After');
     // The first one stays: someone may hold it.
     expect(files.size).toBe(2);
+  });
+
+  // M27: the service holds the key of the tickets, and with it can open no paper.
+  it('is locked with a key only our server holds, which a test keeps from its first pack on', async () => {
+    const [aid, older] = [await test([choice('Before')]), await test([choice('Before')])];
+    await packPaper({ assessmentId: aid });
+    const name = (await packOf(aid))?.sha256 ?? '';
+    const file = new Uint8Array(Buffer.from(fileOf(aid, name, 'pack') ?? ''));
+    await expect(unlock(file, await packKey(aid, name, EDGE.EDGE_TICKET_KEY))).rejects.toThrow();
+
+    // One packed before there were two keys: whoever has opened its page holds a paper and an id made with the old one.
+    Object.assign(env(), { EDGE_PAPER_KEY: EDGE.EDGE_TICKET_KEY });
+    await packPaper({ assessmentId: older });
+    await Assessment.updateOne({ _id: older }, { $unset: { 'pack.keyName': 1 } });
+    Object.assign(env(), EDGE);
+    await Assessment.updateMany({ _id: { $in: [aid, older] } }, { $set: { 'items.0.prompt': doc('After') } });
+    for (const [assessmentId, key] of [
+      [aid, EDGE.EDGE_PAPER_KEY],
+      [older, EDGE.EDGE_TICKET_KEY],
+    ]) {
+      await packPaper({ assessmentId });
+      const { pack, key: toldKey } = lastTold().paper;
+      expect(toldKey).toBe(await packKey(assessmentId, pack, key));
+      expect((await opened(assessmentId)).text).toContain('After');
+    }
   });
 
   it('is not said to be there before a student could sit it', async () => {

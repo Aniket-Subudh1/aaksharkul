@@ -119,12 +119,28 @@ environment:
    the service closes every connection for a moment, and a page that was open goes on as it was built.
 4. The key it shares with our server, 32 characters or more, typed or piped and never printed: `npx wrangler secret put
    EDGE_TICKET_KEY --config edge/wrangler.jsonc`. For some seconds after it is set, a call may still be refused.
-   The attempts' ids and the papers' locks are worked out from it, and a paper already packed is not locked again by
-   itself. So change it, in both places, only while no published test is open, still to open, or waiting for hand-ins.
-5. In the server's `app.env`: `EDGE_URL` (that address), `EDGE_TICKET_KEY`, `EDGE_QUEUE_ID` (the id, not the name), and
-   `CLOUDFLARE_ACCOUNT_ID`; `CLOUDFLARE_API_TOKEN` there needs Queues: Edit and nothing else of the three. Then the
-   worker and each web process are restarted in turn. With `CLOUDFLARE_ZONE_ID` set as well, the same token must be
-   allowed to clear the cache (Zone: Cache Purge), or every clearing fails.
+5. In the server's `app.env`: `EDGE_URL` (that address), `EDGE_TICKET_KEY`, `EDGE_PAPER_KEY`, `EDGE_QUEUE_ID` (the id, not
+   the name), and `CLOUDFLARE_ACCOUNT_ID`; `CLOUDFLARE_API_TOKEN` there needs Queues: Edit and nothing else of the three.
+   `EDGE_PAPER_KEY` is another key, of 32 characters or more, made on the server (`openssl rand -hex 32`) and given to
+   nobody, the service least of all: papers are locked with it, so the service can open none by itself. A server with
+   `EDGE_TICKET_KEY` and without it does not start. Then the worker and each web process are restarted in turn. With
+   `CLOUDFLARE_ZONE_ID` set as well, the same token must be allowed to clear the cache (Zone: Cache Purge), or every
+   clearing fails.
+
+**Changing a key**, also while tests run (M27). Each setting may hold the new key and the old one, in that order, in quotes
+and with a space between: the new one signs, and what the old one made still holds.
+
+- `EDGE_TICKET_KEY`: first in the service, then in every `app.env` that has it, and the processes restarted in turn. The
+  service may forget the old one when no ticket made with it is good any more, seven days after the last test that was
+  open then has closed. Our server keeps it, last in its setting, as long as tests packed before M27 are kept: their
+  papers and attempts were made with it.
+- `EDGE_PAPER_KEY`: in every `app.env` that has it. Each test remembers by a name which key it was first packed with
+  (`pack.keyName`) and keeps it, so an old one stays in the setting as long as a test names it. Tests published from then
+  on get the new one.
+
+**The first `EDGE_PAPER_KEY`** is put into `app.env` before the push that brings M27: without it the new release stops at
+its index sync, and the running one goes on. Publish no test while that deploy runs: for about a minute the worker already
+locks with the new key and a web process may still name attempts with the old one.
 
 **A copy for a load run** (`tests/load/exam-start.js`) is the same steps with other names: a queue, a bucket and a key of
 its own, and a copy of `edge/wrangler.jsonc` in the git-ignored `edge/.wrangler/` with those names, `workers_dev` on and

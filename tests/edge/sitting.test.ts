@@ -23,10 +23,13 @@ import {
 // M20c T2: the service on Cloudflare's local runtime, with nothing of Cloudflare's reached. Each test has a test of
 // its own to sit, so they run side by side.
 const KEY = 'a-key-for-these-tests';
+// M27: the service while that key is being changed: its setting holds the new one, and this one for a while yet.
+const NEW_KEY = 'the-key-that-takes-its-place';
 // Our server's settings, for the adapter it calls the service with.
 const settings = vi.hoisted(() => ({
   EDGE_URL: '',
   EDGE_TICKET_KEY: 'a-key-for-these-tests',
+  EDGE_PAPER_KEY: 'a-key-the-service-does-not-have',
   EDGE_QUEUE_ID: 'q',
   CLOUDFLARE_ACCOUNT_ID: 'a',
   CLOUDFLARE_API_TOKEN: 't',
@@ -45,7 +48,11 @@ const consumer = {
 const service = (KEEP_DAYS: number) =>
   createTestHarness({
     workers: [
-      { configPath: './edge/wrangler.jsonc', vars: { PARTS, KEEP_DAYS }, secrets: { EDGE_TICKET_KEY: KEY } },
+      {
+        configPath: './edge/wrangler.jsonc',
+        vars: { PARTS, KEEP_DAYS },
+        secrets: { EDGE_TICKET_KEY: `${NEW_KEY} ${KEY}` },
+      },
       consumer,
     ],
   });
@@ -826,6 +833,7 @@ describe.concurrent('the door', () => {
     await expect(Device.connect(kept, '')).rejects.toThrow('refused');
     await expect(Device.connect(kept, `${token.slice(0, -1)}x`)).rejects.toThrow('refused');
     await expect(Device.connect(kept, await signTicket(ticket, 'another key'))).rejects.toThrow('refused');
+    await (await Device.connect(kept, await signTicket(ticket, NEW_KEY))).start();
     await expect(Device.connect(kept, await signTicket({ ...ticket, notAfter: Date.now() }, KEY))).rejects.toThrow();
     expect((await kept.fetch(`/sit/ws?ticket=${token}`)).status).toBe(426);
   });

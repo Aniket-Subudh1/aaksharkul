@@ -9,6 +9,7 @@ import {
   attemptIdOf,
   hasEdge,
   packKeyOf,
+  packKeysOf,
   roomCounts,
   sittingAddress,
   takeOut,
@@ -48,7 +49,9 @@ export async function readPack(test: InWorkspace, names: PaperNames): Promise<Pa
     readObject(paperFile(test, names.pack, 'pack')),
     names.pool ? readObject(paperFile(test, names.pool, 'pool')) : null,
   ]);
-  const head = PackHead.parse(JSON.parse(await unlock(locked, await packKeyOf(test.assessmentId, names.pack))));
+  // Its seal says which key is the one.
+  const keys = await packKeysOf(test.assessmentId, names.pack);
+  const head = PackHead.parse(JSON.parse(await Promise.any(keys.map((key) => unlock(locked, key)))));
   const pool = drawn && PoolHead.parse(JSON.parse(new TextDecoder().decode(drawn)));
   return {
     ...head,
@@ -81,7 +84,7 @@ export async function giveTicket(
   if (!pack || !hasEdge()) return null;
   const { closesAt, ...person } = who;
   const names = { pack: pack.sha256, pool: pack.pool ?? null };
-  const submissionId = await attemptIdOf({ assessmentId, ...person });
+  const submissionId = await attemptIdOf({ assessmentId, ...person }, pack.keyName);
   const { paper } = await paperFromPack(await planOf({ workspaceId, assessmentId }, names), submissionId, read);
   const order = JSON.stringify(
     paper.map(({ _id, order }) => ({ id: String(_id), order: order ?? null })) satisfies PaperOrder,
@@ -98,7 +101,7 @@ export async function giveTicket(
       notAfter,
     }),
     presignDownload(paperFile({ workspaceId, assessmentId }, names.pack, 'pack'), 'paper'),
-    lock(order, await packKeyOf(assessmentId, names.pack), new Uint8Array(randomBytes(12))),
+    lock(order, await packKeyOf(assessmentId, names.pack, pack.keyName), new Uint8Array(randomBytes(12))),
   ]);
   return {
     ...about,

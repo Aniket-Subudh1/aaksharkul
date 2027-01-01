@@ -620,7 +620,7 @@ From M19: a superadmin's entry into a workspace, with its reason, and every chan
 
 - Secrets live only in server environment variables (§8.2), never in settings. There are no `NEXT_PUBLIC_` variables; `lib/env.ts` is server-only, and a client component receives only what a Server Component passes it.
 - `lib/log.ts` writes JSON lines and redacts nothing: never give it a secret, password, cookie, token or answer. Log ids, not content.
-- `npm run check:bundle` scans `.next/static` after a build. It fails on the names `SESSION_PASSWORD`, `S3_SECRET`, `PRIVATE_KEY`, `OPENAI_API_KEY`, `EDGE_TICKET_KEY`, `PAYMENTS_KEY_SECRET`, `PAYMENTS_WEBHOOK_SECRET`, `PAYOUT_DETAILS_PASSWORD`, and, when set, on the values of `SESSION_PASSWORD`, `SMTP_PASSWORD`, `MONGODB_URI`, `REDIS_URL`, `S3_SECRET_ACCESS_KEY`, `LIVEKIT_API_SECRET`, `EDGE_TICKET_KEY`, `CLOUDFLARE_API_TOKEN`, `PAYMENTS_KEY_SECRET`, `PAYMENTS_WEBHOOK_SECRET`, `PAYOUT_DETAILS_PASSWORD`.
+- `npm run check:bundle` scans `.next/static` after a build. It fails on the names `SESSION_PASSWORD`, `S3_SECRET`, `PRIVATE_KEY`, `OPENAI_API_KEY`, `EDGE_TICKET_KEY`, `EDGE_PAPER_KEY`, `PAYMENTS_KEY_SECRET`, `PAYMENTS_WEBHOOK_SECRET`, `PAYOUT_DETAILS_PASSWORD`, and, when set, on the values of `SESSION_PASSWORD`, `SMTP_PASSWORD`, `MONGODB_URI`, `REDIS_URL`, `S3_SECRET_ACCESS_KEY`, `LIVEKIT_API_SECRET`, `EDGE_TICKET_KEY`, `EDGE_PAPER_KEY`, `CLOUDFLARE_API_TOKEN`, `PAYMENTS_KEY_SECRET`, `PAYMENTS_WEBHOOK_SECRET`, `PAYOUT_DETAILS_PASSWORD`.
 - `.env*` files are git-ignored except `.env.example`, and so are `*.pem` files and Firebase admin keys. `SESSION_PASSWORD` seals sessions and tokens and keys the code and meeting-link HMACs: rotating it signs everyone out and voids every emailed link.
 
 ### 5.7 HTTP headers — `next.config.ts`
@@ -961,7 +961,7 @@ One schema, `lib/env.ts`, for the web process, the worker and scripts. A new var
 | `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_WEBHOOK_SECRET` | no | | All six, or GitHub is "not set up"; the key may use `\n` escapes |
 | `EXPO_ACCESS_TOKEN` | no | | Push notices to the student app |
 | `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_API_TOKEN` | no | | M19b: clearing the CDN; both, or nothing is cleared |
-| `EDGE_URL`, `EDGE_TICKET_KEY`, `EDGE_QUEUE_ID`, `CLOUDFLARE_ACCOUNT_ID` | no | | M20c: the edge service, with `CLOUDFLARE_API_TOKEN` (Queues: Edit). All five, or every test is taken through the origin. The key has at least 32 characters and is the service's own secret too; each environment has its own service and queue (`infra/README.md`) |
+| `EDGE_URL`, `EDGE_TICKET_KEY`, `EDGE_PAPER_KEY`, `EDGE_QUEUE_ID`, `CLOUDFLARE_ACCOUNT_ID` | no | | M20c: the edge service, with `CLOUDFLARE_API_TOKEN` (Queues: Edit). All six, or every test is taken through the origin. `EDGE_TICKET_KEY` is the service's own secret too; `EDGE_PAPER_KEY` (M27) is ours alone, and the server does not start with the first and without the second. Each has at least 32 characters, and may be the new key and the old with a space between while it is changed; each environment has its own service and queue (`infra/README.md`) |
 | `EDGE_QUEUE_API` | no | Cloudflare's | Only the browser tests set it, to stand in for the queue |
 | `PAYMENTS_API` | no | the gateway's | Only the browser tests set it, to `tests/e2e/fake-gateway.ts`, which stands in for the payment gateway (M21 T21) |
 | `LOG_LEVEL` | no | `info` | `debug`, `info`, `warn`, `error` |
