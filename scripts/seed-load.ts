@@ -7,6 +7,7 @@ import { recomputeInternalMarks } from '@/lib/data/internal-marks';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { ADDRESS_SESSION_SEC, MOBILE_SESSION_SEC } from '@/lib/domain/session-age';
+import { defaultSiteConfig } from '@/lib/domain/sites';
 import { intakeName } from '@/lib/domain/setup';
 import { istDayKey } from '@/lib/domain/time';
 import { env } from '@/lib/env';
@@ -25,6 +26,7 @@ import { Lesson } from '@/lib/models/lesson';
 import { Listing } from '@/lib/models/listing';
 import { PlatformSetting } from '@/lib/models/platform-setting';
 import { Review } from '@/lib/models/review';
+import { Site } from '@/lib/models/site';
 import { LessonProgress } from '@/lib/models/lesson-progress';
 import { LiveSession } from '@/lib/models/live-session';
 import { MarkingPolicy } from '@/lib/models/marking-policy';
@@ -68,7 +70,8 @@ import { packPaper } from '@/worker/jobs/pack-paper';
 //
 // M21 T21 (§12.6): `--store` puts ten courses on sale in each of the 200 teachers' workspaces, each with eight lessons
 // and three reviews, opens the store (the platform's settings; the gateway's keys are the server's), and writes their
-// addresses to tests/load/.store.json for tests/load/store.js.
+// addresses to tests/load/.store.json for tests/load/store.js. M25: every second of them has the own-domain add-on and
+// a landing page published as a workspace starts with one, which its address then shows.
 //
 // M23 T14 (§15.4): `--batch <n>` gives the first Institute a course with one batch of n students: 40 lessons, of which
 // each student has begun four, and three tests given to the batch. It writes tests/load/.batch.json for
@@ -846,13 +849,16 @@ if (STORE) {
     await PlatformSetting.updateOne({ _id: key }, { $set: { value, updatedBy: by, updatedAt: now } }, { upsert: true });
   }
   const SUBJECTS = ['Physics', 'Organic chemistry', 'Biology', 'Maths', 'English', 'Economics', 'Python', 'History'];
-  const pages: { host: string; slug: string }[] = [];
+  const pages: { host: string; slug: string; site: boolean }[] = [];
   const places = await Workspace.find({ kind: 'individual', name: /^Load / }, { slug: 1, ownerId: 1 })
     .sort({ _id: 1 })
     .lean();
   for (const [w, place] of places.entries()) {
     const id = String(place._id);
-    await Workspace.updateOne({ _id: id }, { $addToSet: { modules: 'store' } });
+    await Workspace.updateOne(
+      { _id: id },
+      { $addToSet: { modules: { $each: w % 2 === 0 ? ['store', 'site'] : ['store'] } } },
+    );
     await withWorkspace(id, async () => {
       const slugs = Array.from({ length: ON_SALE }, (_, i) => `course-${i + 1}`);
       if (!(await Listing.exists({}))) {
@@ -931,7 +937,18 @@ if (STORE) {
           updatedAt: now,
         }));
       }
-      for (const slug of slugs) pages.push({ host: `${place.slug}.${new URL(env().APP_URL).hostname}`, slug });
+      const site = w % 2 === 0;
+      if (site && !(await Site.exists({}))) {
+        const newest = await Listing.find({}, { _id: 1 }).sort({ publishedAt: -1, _id: -1 }).lean();
+        const config = defaultSiteConfig(
+          `Load teacher ${w + 1}`,
+          newest.map(({ _id }) => String(_id)),
+        );
+        await Site.create({ draft: config, published: config, on: true, publishedAt: now, updatedBy: place.ownerId });
+      }
+      for (const slug of slugs) {
+        pages.push({ host: `${place.slug}.${new URL(env().APP_URL).hostname}`, slug, site });
+      }
     });
   }
   writeFileSync('tests/load/.store.json', JSON.stringify(pages));

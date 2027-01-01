@@ -13,7 +13,8 @@ import { SharedArray } from 'k6/data';
 //      values: without them the store is closed and the marketplace shows nothing.
 //   3. k6 run -e BASE_URLS=http://localhost:3200,http://localhost:3201 -e SITE_PORT=3100 tests/load/store.js
 //
-// RATE and DURATION shorten or scale a run (-e RATE=150 -e DURATION=1m).
+// RATE and DURATION shorten or scale a run (-e RATE=150 -e DURATION=1m). M25 (AC-M25-18): every second workspace of
+// the seed has a landing page published, which its address shows; with -e SITES=1 half of all requests ask for one.
 const pages = new SharedArray('pages', () => JSON.parse(open('./.store.json')));
 const bases = (__ENV.BASE_URLS || 'http://localhost:3100').split(',');
 const port = __ENV.SITE_PORT || '3100';
@@ -36,16 +37,20 @@ export const options = {
 };
 
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
+const landing = pages.filter((page) => page.site);
 
 export default function look() {
-  const { host, slug } = pick(pages);
+  const { host, slug, site } = pick(__ENV.SITES ? landing : pages);
   const own = `${host}:${port}`;
+  // A workspace's own address shows its landing page where it has published one, else what it sells.
+  const front = site ? ['landing page', own, '/', 'data-site="simple"'] : ['own page', own, '/', '/c/course-'];
   // Most people come by a teacher's link; a third look round the marketplace.
   const [name, at, path, holds] = pick([
     ['page on sale', own, `/c/${slug}`, 'What you will learn'],
     ['page on sale', own, `/c/${slug}`, 'What you will learn'],
     ['page on sale', own, `/c/${slug}`, 'What you will learn'],
-    ['own page', own, '/', '/c/course-'],
+    front,
+    ...(__ENV.SITES ? [front, front, front, front] : []),
     ['marketplace', main, `/explore?page=${1 + Math.floor(Math.random() * 40)}`, '/explore/go/'],
     ['search', main, `/explore?q=${encodeURIComponent(pick(words))}`, '/explore/go/'],
   ]);

@@ -27,6 +27,8 @@ const ALLOWED: { rule: string; at: RegExp; what?: RegExp }[] = [
   // or is the sign-in until someone signs in.
   { rule: 'UX-01', at: /^\/courses\/:id\/assessments\/:id\/preview( |$)/ },
   { rule: 'UX-01', at: /^\/(login|signup|forgot-password|learning|report|c\/[\w-]+\/buy)(\?|$| )/ },
+  // M25: the editor of a workspace's landing page (UX-06): its boxes are what it is for.
+  { rule: 'UX-01', at: /^\/site( |$)/ },
 ];
 const SKIP = /^\/(api|switch|hop|logout)|\.(xlsx|csv|pdf|png)$|\/(room|print|sheet)$/;
 const MOCKS = 'http://sunday-mock-tests.localhost:3100';
@@ -766,6 +768,20 @@ const ROLES: [string, (page: Page) => Promise<string>, Unsaid | null, string?, R
     null,
     undefined,
     /^\/settings/,
+  ],
+  // M25 (AC-M25-20): the owner of the seed's Sahyadri Institute at the editor of its landing page, opened from the
+  // section of Settings it lives in.
+  [
+    'the owner of a school at the editor of its site',
+    async (page) => {
+      await byPassword('domains@seed.example.test', /home/, '/home')(page);
+      await page.goto('/switch?w=sahyadri-institute&next=/home');
+      await page.waitForURL(/\/home$/);
+      return '/settings?section=site';
+    },
+    null,
+    undefined,
+    /^\/(settings\?section=site|site)/,
   ],
   // M25 (AC-M25-05): a student of the seed's Sahyadri Institute, signed in at its own domain.
   [

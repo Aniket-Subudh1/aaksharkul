@@ -7273,3 +7273,30 @@ Of what the review could not prove: two first saves at the same moment are handl
 - **Integration, the whole suite in six parts:** 1,601 of 1,601 (331, 232, 270, 226, 225 and 317).
 - **In a browser, on a build of this tree,** no server writing an error: `sites` 8 of 8, `store` 14 of 14, the walk of a student of a workspace with its own domain, and the walk of the editor (the entry of T15).
 - **`npm run check:bundle`** clean; **`build-clean.sh`** on the commit before the push.
+
+### 2027-01-01 · M25/T15, the editor and the published page in a browser, the UX walk, the load · Claude Code
+
+**Created** — nothing in the repository. On the laptop: `~/.config/aaksharkul/run/load-sites.sh` (the load run below, from its seed to stopping what it started).
+
+**Changed**
+
+- `tests/e2e/sites.spec.ts`: one case new, J5 whole; an older case names its link exactly, since "Open site editor" begins with the same word.
+- `tests/e2e/ux.spec.ts`: the owner of a workspace at its site's editor, from the Settings section it opens from; the editor's boxes are an exception to UX-01 by name (UX-06).
+- `scripts/seed-load.ts`: with `--store`, every second workspace has the add-on and a landing page published as a workspace starts with one. `tests/load/store.js`: its address then shows that page, and with `-e SITES=1` half of all requests ask for one.
+- Documents: `docs/milestones/M25-sites.md` (§15, Part 3's tests), this file.
+
+**Not done**
+
+- **The load ran for two minutes, not the ten the script's head names:** 36,000 requests are enough to read a 95th percentile from, and the instruction of this session is to keep a measurement to about a minute where that is reliable. The ten-minute run is part of the load night (M26).
+- **A real phone.** The editor was walked at 360 × 800 in a laptop's browser.
+
+**Assumptions** — none.
+
+**Open questions** — none.
+
+**Verification**
+
+- **End to end, on a build of the commit before this one,** its server writing no error: `sites` 8 of 8. The new case opens the editor from Settings; reads the page a workspace that sells nothing starts from; types a headline and sees it in the preview; sends a picture, which the browser cuts to 1600 × 900; takes another template; adds a question in its window, removes it and takes it back with Undo; moves a section up; finds the domain still on its sign-in; publishes; opens the domain signed out and finds the headline, the template, the question, the picture at 1600 pixels, the workspace's name as the tab's title and no word of us; follows the free address to the domain; changes a word and reads "Changes not published"; takes the site offline and finds the sign-in again. `store` 14 of 14; the walk of a student of a workspace with its own domain 1 of 1.
+- **The UX walk of the editor:** 1 of 1, at 1366 × 768 and 360 × 800: the Settings section and the editor keep the rules, with the one named exception.
+- **Load, on the laptop** (`load-sites.sh 2m`: the load database with 2,000 pages on sale over 200 workspaces, 100 of them with a landing page; the build on two ports): 300 requests a second for two minutes, 36,000 in all, half of them for a landing page, three in ten for a page on sale, two in ten for the marketplace. None failed; every one was the page asked for (72,000 checks); the 95th percentile was 52 ms and the slowest 579 ms, against a limit of 800 ms; the servers wrote no error. A first run without the store's three settings showed the marketplace empty, as the script's head says it is then: 20 % of its checks failed for that reason alone, and the landing pages answered in 13 ms at the 95th percentile.
+- **Not verified:** anything on the live site.

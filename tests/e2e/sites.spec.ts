@@ -177,7 +177,7 @@ test('a domain that waits shows its record and what the last look found, to its 
   // A connected one says so, with the way to it.
   await inSettings(page, 'sahyadri-institute', 'site');
   await expect(section.getByText('Connected', { exact: true })).toBeVisible();
-  await expect(section.getByRole('link', { name: 'Open' })).toHaveAttribute(
+  await expect(section.getByRole('link', { name: 'Open', exact: true })).toHaveAttribute(
     'href',
     /^http:\/\/learn\.sahyadri\.example/,
   );
@@ -218,4 +218,109 @@ test('a certificate of a workspace with its own domain is checked there, in the 
   await expect(page.getByText('Issued by Sahyadri Institute')).toBeVisible();
   await page.goto(`http://kaveri-coaching-centre.localhost:${portOf(baseURL)}/v/SAHYA-DR234`);
   await expect(page.getByRole('heading', { name: 'No certificate has this code' })).toBeVisible();
+});
+
+// A picture to choose: one white dot, which the browser cuts to the page's frame.
+const DOT = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+test('the Owner builds a landing page, publishes it, and takes it offline again', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  const own = ownOf(baseURL);
+  await signInWithPassword(page, OWNER);
+  await inSettings(page, 'sahyadri-institute', 'site');
+  await expect(page.getByRole('main').getByText('Not published')).toBeVisible();
+  await page.getByRole('link', { name: 'Open site editor' }).click();
+  await expect(page).toHaveURL(/\/site$/);
+  const state = page.locator('header [role=status]');
+  const draft = page.frameLocator('iframe[title="Your site as it would look"]');
+  const parts = page.getByRole('navigation', { name: 'Parts of your site' });
+  const all = page.getByRole('button', { name: 'All parts' });
+  // J5 step 2: it opens on a page that needs nothing typed. This workspace sells nothing, so it welcomes.
+  await expect(draft.getByRole('heading', { level: 1, name: 'Sahyadri Institute' })).toBeVisible();
+  await expect(draft.getByText('Welcome to Sahyadri Institute')).toBeVisible();
+  await expect(state).toHaveText('Saved · Not published');
+
+  // Step 3: a change is saved as a draft, and the page beside it shows it.
+  await parts.getByRole('button', { name: /^Welcome/ }).click();
+  await page.getByLabel(/^Headline/).fill('Seats for 2027 are open');
+  await expect(draft.getByRole('heading', { level: 1, name: 'Seats for 2027 are open' })).toBeVisible();
+  await expect(state).toHaveText('Saved · Not published');
+  // A picture is cut in the browser, sent to storage, and part of the draft.
+  await page.getByLabel('Picture (optional)').setInputFiles({ name: 'hall.png', mimeType: 'image/png', buffer: DOT });
+  await expect(page.getByRole('button', { name: 'Change picture' })).toBeVisible({ timeout: 20_000 });
+  await expect(draft.locator('img[src^="/api/files/"]')).toBeVisible();
+  await all.click();
+
+  // Another template, a question added in its window, and a section moved up.
+  await parts.getByRole('button', { name: /^Template/ }).click();
+  await page.getByRole('radio', { name: /^Academy/ }).check();
+  await all.click();
+  await parts.getByRole('button', { name: /^Questions/ }).click();
+  await page.getByRole('switch', { name: 'Show this section' }).check();
+  await page.getByRole('button', { name: 'Add a question' }).click();
+  const ask = page.getByRole('dialog', { name: 'Add a question' });
+  await ask.getByLabel('Question', { exact: true }).fill('When are the classes?');
+  await ask.getByLabel('Answer', { exact: true }).fill('On weekday evenings from 6.30.');
+  await ask.getByRole('button', { name: 'Add question' }).click();
+  await expect(ask).toBeHidden();
+  await expect(draft.getByText('When are the classes?')).toBeVisible();
+  // What is removed comes back with Undo.
+  await page.getByRole('button', { name: 'Remove When are the classes?' }).click();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByText('When are the classes?', { exact: true })).toBeVisible();
+  await all.click();
+  await parts.getByRole('button', { name: 'Move Questions up' }).click();
+  await expect(
+    parts
+      .getByRole('listitem')
+      .filter({ hasText: /Shown|Hidden/ })
+      .nth(4),
+  ).toContainText('Questions');
+
+  // Nobody sees a draft: the domain still opens on the sign-in.
+  const visitor = await (await browser.newContext()).newPage();
+  await visitor.goto(`${own}/`);
+  await expect(visitor).toHaveURL(`${own}/login`);
+
+  // Step 4: Publish site. A visitor at the domain gets the page, in the workspace's name and with its picture.
+  await expect(state).toHaveText('Saved · Not published');
+  await page.getByRole('button', { name: 'Publish site' }).click();
+  await expect(state).toHaveText(/^Published /);
+  await visitor.goto(`${own}/`);
+  await expect(visitor).toHaveURL(`${own}/`);
+  await expect(visitor.getByRole('heading', { level: 1, name: 'Seats for 2027 are open' })).toBeVisible();
+  await expect(visitor.locator('[data-site=academy]')).toBeVisible();
+  await expect(visitor.getByText('When are the classes?')).toBeVisible();
+  await expect(visitor.getByText('Aaksharkul')).toHaveCount(0);
+  await expect(visitor).toHaveTitle('Sahyadri Institute');
+  const shown = visitor.locator('img[src^="/api/address/picture/"]');
+  await expect(shown).toBeVisible();
+  expect(await shown.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(1600);
+  // Its free address leads to the domain, and Sign in is one press away.
+  await visitor.goto(`http://sahyadri-institute.localhost:${portOf(baseURL)}/`);
+  await expect(visitor).toHaveURL(`${own}/`);
+  await visitor.getByRole('banner').getByRole('link', { name: 'Sign in' }).click();
+  await expect(visitor).toHaveURL(`${own}/login`);
+
+  // Step 5: a later change is a draft again; and the site is taken offline from the menu.
+  await parts.getByRole('button', { name: /^Welcome/ }).click();
+  await page.getByLabel(/^Button text/).fill('Join us');
+  await expect(state).toHaveText('Saved · Changes not published');
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Take site offline' }).click();
+  const question = page.getByRole('alertdialog', { name: 'Take your site offline?' });
+  await question.getByRole('button', { name: 'Take site offline' }).click();
+  await expect(state).toHaveText('Saved · Not published');
+  await visitor.goto(`${own}/`);
+  await expect(visitor).toHaveURL(`${own}/login`);
+  // The row in Settings says how it stands.
+  await page.getByRole('link', { name: 'Settings' }).click();
+  await expect(page.getByRole('main').getByText('Not published')).toBeVisible();
 });
