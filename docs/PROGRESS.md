@@ -38,7 +38,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M24 University pack | In progress: T0 to T13 built and live | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). Part 1, T0 to T5, is live since 31 Dec 2026 (`dcd9164`), its screens as the owner approved them; the walk of the milestone's §17 is his. Part 2, T6 to T9, is live since the same day (`5bc22f0`), its screens as he approved them too, and its part of that walk is his. Part 3, T10 to T13, is live since that evening (`61e5cdd`), its screens as he approved them (§3, M24 T13), and its part of the walk is his |
 | M25 Own domain and site builder | In progress | Started 31 Dec 2026 on a plan the owner approved that evening (D40), after the milestone of mid-December was read against the code: everything comes straight from our own server, and nothing goes through Cloudflare. Three parts, each live by itself: shared and found, for every workspace (T1 to T4), live since 31 Dec 2026 (`4ff2958`); a workspace's own domain (T5 to T11): its data, its looks and its screens (T6 to T11) live since 1 Jan 2027 (`3f0a5bf`, then `56efa9c` that evening with what the one review found) with the add-on off everywhere; since that evening the main server lets other names in and the bucket answers a page of any origin (T5's first step; M25 Q3, Q4). Open in this part: one certificate for every address (T5's second step) and a real domain connected on the live site (AC-M25-07); a scorecard and a certificate in the workspace's own name (M25 Q5) are live since `6b181bf`; the landing page (T12 to T15), three templates and a full-screen editor, is live since 1 Jan 2027, 22:14 IST (`6b181bf`). All of the milestone's code is built; the owner's walk of §17 is open. Mail from a workspace's own domain waits for the mail service of M26 |
 | M26 Hardening and launch | In progress: part 1 | Split in two by the owner on 29 Dec 2026 (D35). Part 1, ready to sell (M26 §3.4), comes before M24: P0, P2 and P4 to P8 done and live that day (`ac177ce`). P1 and P3 (copies) wait for the first real customer, on the owner's word; P9 (mail from our domain) and the monitor for his consoles; P10 (the load night) for his word and a larger database plan; P11 is the walk of Gate A |
-| M27 Exams | In progress: part 1 | Started 2 Jan 2027 on the owner's answers of the evening before (D41): seven parts, each live by itself. Part 1 first (answers made without a connection, and twelve smaller faults found while the whole of tests was read), then a drawing of the question sheet for his approval. Nothing is bought, rented or load-tested at 50,000 before customers come |
+| M27 Exams | In progress: T0 done, no code yet | Started 2 Jan 2027 on the owner's answers of the evening before (D41): seven parts, each live by itself. The milestone is complete, and the work stops there on his word of 2 Jan 2027. Next, when he says so: part 1 (answers made without a connection, and twelve smaller faults found while the whole of tests was read), then a drawing of the question sheet for his approval. Nothing is bought, rented or load-tested at 50,000 before customers come |
 
 ## 3. Open questions
 
@@ -7351,3 +7351,21 @@ On the owner's answers of 1 Jan 2027 (D41; §3, "M27 scope"): "first make a very
 **Open questions** — M27 Q1 to Q5 (§3); those for whoever builds are in the milestone's §19.
 
 **Verification** — a script over the milestone: 139 links, each one read in the research behind it; every § it names exists; each of its 53 ids has a task, each criterion is named by a task, each table has whole rows. The examples of §10 were worked out by hand or by a short script. Not verified: whatever the milestone marks as unverified or as a model, above all the teachers' times and anything above 5,000 students.
+
+### 2027-01-02 · M27/T0, late answers as they will be built, and the milestone complete · Claude Code
+
+**Changed** — `docs/milestones/M27-exams.md`: T1's design, after the code it touches was read (J1, J2, §5.1, §7.1, §8.1, §10.1, §11, §12.2, §13 to §17); this file. What is different from the first draft:
+
+- The device crosses off what the service took by the number of its message. Naming each question again was not needed: the function for it exists (`saved`).
+- Answers still on a device are sent from whatever page is open there. No button.
+- A phone that was away gets its questions back when minutes were given meanwhile. Today it hands in as soon as it is back.
+- **End for everyone** lets each device send its last seconds of typing first. Today they are lost.
+- **Count all** and **Leave all out** ask first and have no Undo, since the students are told at once.
+- The queue is read for eight days after a test has settled, and the test's folder is looked through once a day, or a late answer could wait for the next test.
+- The teacher decides on the page of the hand-in, which is a page today and not a side panel.
+
+**Not done** — T1 itself and all that follows. No line of the app, the service or the tests was changed: the owner asked on 2 Jan 2027 to stop once the milestone is completely drafted.
+
+**Assumptions** — none new. **Open questions** — none new (M27 Q1 to Q5, §3).
+
+**Verification** — the fault, in a real browser on the exam service run locally, by a script that is not in the repository: a test of three questions and one minute, the second and third answered without a connection. While it was away the browser held both. Afterwards the page says "Handed in at …" and no more, the browser holds none, and the attempt in the local test database has question 1 alone, `graded`, with 2 marks. The script over the milestone, once more: every link, id, task and criterion as in the entry before this one. Not verified: the design itself, which is what T1's tests are for.
