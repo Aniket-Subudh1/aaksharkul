@@ -7182,3 +7182,40 @@ A draft is saved, published and taken offline, and the page an address shows can
 - **Unit:** `npm test`, 2,315 of 2,315. **Types, lint, format:** `next typegen` and `npx tsc --noEmit` clean for the repository's files; `eslint` and `prettier --check` on every changed file clean.
 - **Integration, the whole suite in six parts:** 1,600 of 1,600 (330, 232, 270, 226, 225 and 317), six new. The editor opens on the page a workspace starts from and writes nothing by opening; a change is a draft nobody else sees; a picture of another workspace or of another kind, a page on sale elsewhere and a page that is none are refused, as is someone without `site.manage`, and where the add-on is off it is not found; Publish site with nothing typed shows Welcome and the newest of what is on sale at the address and at the connected domain; a changed order shows only after the next Publish; the Reviews section takes the newest of four and five stars and none that is held; a page off sale leaves with its reviews; Take site offline, then again (refused); no page for a workspace without the add-on or suspended, and each workspace its own; a draft's picture for its builder alone, a published page's for anyone at its address, at no other address, and no other file by a made-up id.
 - **Not verified:** anything in a browser (there is no screen); the index of `sites` on a database that held none (the tests' database makes it with the collection).
+
+### 2027-01-01 · M25/T14, the three templates and the editor, drawn for the owner · Claude Code
+
+The landing page's look, shown before it is built (04-UX). **Nothing of it is committed:** the code the pictures were made from is in the working tree of the owner's laptop, and changes with what he says.
+
+**Created** — nothing in the repository. For the owner, a canvas of 21 boards: https://claude.ai/artifact/8XwedT18w4VvYLk1ZuDy6V. Nine are the three templates, each the real page photographed whole at 1440, 834 and 390; twelve are the editor on a laptop and a phone, and the row of Settings it opens from. On the laptop: `~/.config/aaksharkul/run/m25-t14-as-drawn.tgz`, a copy of the fourteen files of the working tree the pictures came from.
+
+**Changed** — this file.
+
+**What is drawn, and the real design each part follows**
+
+- **Simple:** the workspace's own public page as approved on 27 Dec 2026 (the welcome block with its building, the cards of what is on sale), in the order of Budiarti R., "Online Course Landing Page" (dribbble.com/shots/26497165).
+- **Bold:** Afif Bimantara for Agensip, "Naranja - Online Course Landing Page" (dribbble.com/shots/26386769): large words on the workspace's colour, a tilted block behind the picture, a statement on a tint, a band in the second colour.
+- **Academy:** Gagandeep, "Coaching Institute Website Design for Kalam Academy" (dribbble.com/shots/27971234): the words in the middle under a small label, the picture under them, headings with a dot and a line.
+- **The editor:** D&D Associates, "Website Builder — Editor Experience" (dribbble.com/shots/27594889): a bar at the top with the device switch and Publish, the parts as a list at the left, the page beside it.
+
+**In the working tree, not committed:** `components/site-page.tsx` (the three templates as one component; the workspace's two colours set on the page), `components/site-editor.tsx`, `app/(site-editor)/site/page.tsx` and `preview/page.tsx`, the address showing a published page (`app/(public)/school/[workspace]/[[...page]]/page.tsx`, `layout.tsx`), the row "Your site" and the section's name "Own domain and site" in Settings, `listOnSale`, `getSitePreview`, `findSiteListings`, `searchSiteListings`, the one header rule that lets `/site/preview` stand in a frame of the same site (`next.config.ts`), and the tests that follow the changed shapes.
+
+**Not done**
+
+- The owner's look at the canvas.
+- T14's documents (03 §6.4's inventory for the two components, the milestone's §7.3 and §7.6 as built, the header rule in 03) and its commit; T15 (the editor and the published page in a browser, the UX checks, the load).
+
+**Assumptions**, each of them what the drawing shows, and the owner's to change
+
+- **The three templates are one page with three looks,** in `components/`, used by the address and by the editor's preview: the plan's `lib/sites/templates/` was for pages made into files.
+- **The preview is the real page in a frame,** reloaded a moment after each change is saved: it cannot differ from what a visitor gets.
+- **The pictures on the boards are the app's own artwork,** standing in for a workspace's photos; the three workspaces are made up.
+- **A workspace that sells more than its page shows** gets "See all N on sale" under its courses, which leads to the list as it is today (`/?page=1`).
+
+**Open questions** — none recorded; the owner's look is asked for in the session.
+
+**Verification**
+
+- **On a look server** (a build of the working tree, a throwaway local database seeded with three made-up workspaces): each template at 1440, 834 and 390 has no sideways scrolling, no cut text, no picture that failed and nothing in the console; the editor's twelve states the same, with no request that failed; the server wrote no error. Every board was opened and looked at, which found and put right: teachers' names cut on a phone, a hidden picture that still loaded, the phone's top bar cutting its title, the phone's preview showing the computer's layout, and the window that adds courses saying nothing when all are on the page.
+- **In the repository, with the working tree:** `npm test` 2,315 of 2,315; `tsc` and `eslint` clean on the changed files; `isolation`, `isolation-routes`, `permissions` and `sites` 71 of 71.
+- **Not verified:** the whole integration suite and any browser test on this tree; the UX checker's own measurements on the editor (T15); saving, publishing and a picture's upload through the editor in a browser (the pictures show a seeded page).
