@@ -22,6 +22,7 @@ import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 import { Assessment, type AssessmentDoc } from '@/lib/models/assessment';
 import { AuditLog } from '@/lib/models/audit-log';
+import { BankItem } from '@/lib/models/bank-item';
 import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Membership } from '@/lib/models/membership';
@@ -414,6 +415,26 @@ function unzip(zip: Buffer): string {
   return texts.join('\n');
 }
 
+// The rows of an .xlsx file's first sheet, each cell by the heading of its column.
+function sheetRows(zip: Buffer): Record<string, string>[] {
+  const files = unzip(zip);
+  const shared = [...(files.match(/<sst[^]*?<\/sst>/)?.[0] ?? '').matchAll(/<si>([^]*?)<\/si>/g)].map(([, si]) =>
+    [...si.matchAll(/<t[^>]*>([^<]*)<\/t>/g)].map(([, text]) => text).join(''),
+  );
+  const rows = [...(files.match(/<sheetData>[^]*?<\/sheetData>/)?.[0] ?? '').matchAll(/<row [^]*?<\/row>/g)].map(
+    ([row]) =>
+      new Map(
+        [...row.matchAll(/<c r="([A-Z]+)\d+"([^>]*)>(?:<f>[^<]*<\/f>)?(?:<v>([^<]*)<\/v>)?/g)].map(
+          ([, column, kind, value = '']) => [column, kind.includes('t="s"') ? shared[Number(value)] : value] as const,
+        ),
+      ),
+  );
+  const [header, ...rest] = rows;
+  return rest.map((row) =>
+    Object.fromEntries([...(header ?? [])].map(([column, heading]) => [heading, row.get(column) ?? ''])),
+  );
+}
+
 const get = (key: string) =>
   download(new Request(`http://localhost:3000/api/files/${key}`), { params: Promise.resolve({ key: key.split('/') }) });
 
@@ -649,6 +670,70 @@ describe('files made from the results (TP-12)', () => {
         { _id: TEST_WORKSPACE_ID },
         { $set: { modules: school.modules, brand: school.brand ?? {} } },
       );
+    }
+  }, 60_000);
+
+  it('hold in Excel the questions each person was given when the test draws from a bank (RES-06)', async () => {
+    const w = await world({ maxMarks: 10 });
+    const draw = { count: 2, marksEach: 2, negativeEach: 0.5 };
+    await Assessment.updateOne({ _id: w.aid }, { $set: { sections: [{ _id: newId(), title: 'Aptitude', draw }] } });
+    const course = await Offering.findById(w.offering._id, { courseId: 1 }).lean();
+    const bank = Array.from({ length: 8 }, (_, n) => ({
+      id: newId(),
+      yes: newId(),
+      no: newId(),
+      text: `प्रश्न ${n + 1}`,
+    }));
+    for (const { id, yes, no, text } of bank) {
+      await BankItem.create({
+        _id: id,
+        courseId: course?.courseId,
+        type: 'mcq',
+        prompt: doc(text),
+        maxMarks: 1,
+        options: [
+          { _id: yes, text: 'Yes' },
+          { _id: no, text: 'No' },
+        ],
+        answer: { optionId: yes },
+        createdBy: w.faculty._id,
+      });
+    }
+    const given = new Map<string, string[]>();
+    for (const who of w.students.slice(0, 2)) {
+      await signInAs(who);
+      expect(await startAttempt({ assessmentId: w.aid, agree: 'true' })).toMatchObject({ ok: true });
+      const attempt = await Submission.findOne({ assessmentId: w.aid, studentId: who._id }).lean();
+      const sid = String(attempt?._id);
+      const mine = (attempt?.paper ?? []).flatMap((ref) => bank.find((item) => item.id.equals(ref._id)) ?? []);
+      expect(mine).toHaveLength(2);
+      given.set(
+        who.name,
+        mine.map((item) => item.text),
+      );
+      // The first right, the second wrong.
+      for (const [item, optionId] of [
+        [mine[0], mine[0].yes],
+        [mine[1], mine[1].no],
+      ] as const) {
+        const answer = { type: 'mcq' as const, optionId: String(optionId) };
+        expect(await saveAnswer({ submissionId: sid, itemId: String(item.id), answer })).toMatchObject({ ok: true });
+      }
+      await expect(submitAttempt({ submissionId: sid })).rejects.toMatchObject({ digest: expect.any(String) });
+    }
+    await signInAs(w.faculty);
+    const xlsx = { assessmentId: w.aid, kind: 'results_xlsx' } as const;
+    expect(await requestTestFile(form(xlsx))).toMatchObject({ ok: true });
+    const rows = sheetRows((await madeFile({ ...xlsx, submissionId: null })).bytes);
+    expect(rows).toHaveLength(2);
+    for (const [name, [one, two]] of given) {
+      expect(rows.find((row) => row.Name === name)).toMatchObject({
+        'Q1 (2)': '0',
+        'Aptitude 1: question': one,
+        'Aptitude 1 (2)': '2',
+        'Aptitude 2: question': two,
+        'Aptitude 2 (2)': '-0.5',
+      });
     }
   }, 60_000);
 

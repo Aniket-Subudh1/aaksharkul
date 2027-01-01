@@ -403,6 +403,32 @@ describe('an assessment (M16d)', () => {
     expect((await Submission.findById(submissionId).lean())?.status).not.toBe('in_progress');
   });
 
+  it('gives the result once it is out, with the code of a certificate that was earned (RES-06)', async () => {
+    const attempt = await Submission.findOne({ assessmentId: w.aid, studentId: w.studentId }).lean();
+    if (!attempt) throw new Error('The test before this one handed nothing in.');
+    await Assessment.updateOne(
+      { _id: w.aid },
+      { $set: { status: 'results_published', results: { release: 'manual', certificateFromPct: 60, bands: [] } } },
+    );
+    const resultNow = async (total: number, certificateCode: string | null) => {
+      await Submission.updateOne({ _id: attempt._id }, { $set: { status: 'graded', total, certificateCode } });
+      return (await results(call(token), params({ assessmentId: w.aid }))).json();
+    };
+    // Earned and not made yet: the app asks for it, and then has its code.
+    expect(await resultNow(2, null)).toMatchObject({
+      pct: 100,
+      certificateCode: null,
+      files: { certificate: { state: 'ask' } },
+    });
+    expect(await resultNow(2, 'ABCDE-FGHJK')).toMatchObject({ certificateCode: 'ABCDE-FGHJK' });
+    // A later change of marks took it below the threshold: no certificate, and no code to show.
+    expect(await resultNow(1, 'ABCDE-FGHJK')).toMatchObject({
+      pct: 50,
+      certificateCode: null,
+      files: { certificate: null },
+    });
+  });
+
   it('asks for an answer-file upload by attempt, and refuses another person’s attempt', async () => {
     const other = await makeAssessment({
       offeringId: new Types.ObjectId(w.offeringId),

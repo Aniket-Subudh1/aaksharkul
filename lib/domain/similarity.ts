@@ -4,12 +4,16 @@
 export const MIN_TOKENS = 20;
 export const SIMILAR = 0.85;
 
+// Words whole in every script: the signs on a letter are a part of its word, and the same word typed in two ways (with a
+// joiner or without, its dot apart or not) is one.
 export function tokens(text: string): string[] {
   return text
+    .normalize('NFC')
+    .replace(/[\u200c\u200d]/g, '')
     .replace(/\/\*[\s\S]*?\*\//g, ' ')
     .replace(/(\/\/|#)[^\n]*/g, ' ')
     .toLowerCase()
-    .split(/[^\p{L}\p{N}_]+/u)
+    .split(/[^\p{L}\p{M}\p{N}_]+/u)
     .filter(Boolean);
 }
 

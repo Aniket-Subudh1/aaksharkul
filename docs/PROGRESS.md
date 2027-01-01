@@ -7442,3 +7442,26 @@ What a reader of an English file may notice: the figures at the top of a scoreca
 - By eye: those files; a sheet of hard joined letters in the nine scripts, regular and bold, each line beside the same line set by Chrome, where no letter differed; a certificate with a name of two lines and five scripts on it; an answer of 700 words over four pages, all of them there; an English report beside the same one from the code before.
 - 800 pages of reports: 1.3 s where it took 1.9 s, and half the size; in Hindi 1.7 s.
 - Not verified: a file made on the server, and paper out of a printer.
+
+### 2027-01-02 · M27/T5, honest files · Claude Code
+
+**Changed**
+
+- `worker/jobs/test-files.ts`: the results' Excel has two columns for each place a section draws a question for, "Aptitude 1: question" and "Aptitude 1 (2)": which question this person was given there, and its marks. Questions drawn from a bank were missing from it.
+- `lib/domain/similarity.ts`: a word is whole in every script. Hindi, Odia and Tamil words were cut at each vowel sign, so a pair of short answers could be flagged as alike. The same word typed with or without a joiner, or with its dot apart, is one word.
+- `lib/data/assessments.ts` (`certificateCode` in a student's result) and the student app's results route: the route looked for the code in a result that never had it, so the app was always told "none". It now has the code once the certificate is made, and none when a later change of marks took the result below the threshold.
+- Their tests: `lib/domain/similarity.test.ts`, `tests/integration/results.test.ts`, `tests/integration/mobile-routes.test.ts`; this file.
+
+**Not done** — flags already stored from the old likeness check stay until a test's analysis runs again (a correction, a changed mark or a late hand-in does that).
+
+**Assumptions** — two columns for each place, and not one for each question of the bank: a bank may hold 5,000, and a row then reads as the paper that person had.
+
+**Open questions** — none.
+
+**Verification**
+
+- `npx vitest run --project unit lib/domain/similarity.test.ts`: 8 failed before, 11 pass. Two alike Hindi answers score 1; two different ones are not paired; twenty words that differ in a vowel sign alone share nothing.
+- `npx vitest run --project integration` for `results`, `mobile-routes` and `build`: 11, 15 and 16 pass; the two new tests failed before.
+- `npm run check`: lint, types and the unit tests pass.
+- An Excel of 50,000 people with 30 own and 30 drawn questions: 5.7 s and 1.2 GB of memory at its peak, against 3.7 s and 0.8 GB with 60 own ones (a script, made-up rows).
+- Not verified: the student app itself, which is another project.

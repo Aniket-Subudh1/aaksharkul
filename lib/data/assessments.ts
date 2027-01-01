@@ -1105,6 +1105,8 @@ const putRight = (
 export type MyResult = ResultFigures & {
   // TP-12: the scorecard, and the certificate when the result earns one.
   files: { scorecard: TestFileState; certificate: TestFileState | null };
+  // The code anyone checks that certificate by, once it is made (the student app shows it).
+  certificateCode: string | null;
   // When the test shows one and its results are out: the first places, and whether each is this person.
   leaderboard: { rank: number; name: string; total: number; you: boolean }[] | null;
   items: (Omit<StudentItem, 'second'> & {
@@ -1229,12 +1231,11 @@ export async function getAssessmentPage(assessmentId: string): Promise<Assessmen
           now,
           changedAt,
         );
+      const earned = earnsCertificate(figures.pct, rules.certificateFromPct);
       result = {
         ...figures,
-        files: {
-          scorecard: fileOf('scorecard'),
-          certificate: earnsCertificate(figures.pct, rules.certificateFromPct) ? fileOf('certificate') : null,
-        },
+        files: { scorecard: fileOf('scorecard'), certificate: earned ? fileOf('certificate') : null },
+        certificateCode: earned ? (paper.certificateCode ?? null) : null,
         leaderboard:
           rules.leaderboard && stats
             ? stats.leaderboard.map((row) => ({

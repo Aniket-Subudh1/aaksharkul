@@ -10,7 +10,6 @@ export const GET = studentRoute(async (_session, _request, { assessmentId = '' }
   const { files, ...result } = p.result;
   return Response.json({
     ...result,
-    certificateCode: 'certificateCode' in result ? result.certificateCode : null,
     files: {
       scorecard: fileStateOf(files.scorecard),
       certificate: files.certificate && fileStateOf(files.certificate),

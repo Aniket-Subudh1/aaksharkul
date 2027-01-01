@@ -370,6 +370,16 @@ async function writeResults(path: string, test: Test, context: Context): Promise
       ),
   );
 
+  // M27 (RES-06): a question drawn from a bank differs from person to person, so each place a section draws for has two
+  // columns: the question this person was given there, and its marks.
+  const places = test.sections.flatMap(({ _id, title, draw }) =>
+    Array.from({ length: draw?.count ?? 0 }, (_, n) => ({
+      sectionId: String(_id),
+      n,
+      name: `${title} ${n + 1}`,
+      maxMarks: draw?.marksEach,
+    })),
+  );
   const bold = (value: string) => ({ value, fontWeight: 'bold' as const });
   const header: Row = [
     ...[
@@ -388,10 +398,17 @@ async function writeResults(path: string, test: Test, context: Context): Promise
     ...['Percentage', 'Rating', 'Percentile', 'Serious warnings', 'Marks off'],
     ...test.sections.map((section) => section.title),
     ...test.items.map((item, i) => `Q${i + 1} (${item.maxMarks})`),
+    ...places.flatMap(({ name, maxMarks }) => [`${name}: question`, `${name} (${maxMarks})`]),
   ].map(bold);
   const data: Row[] = [header];
-  // The figures need each question's section, outcomes and marks, not its words.
-  const read = readOnce(true);
+  // The figures need each question's section, outcomes and marks; its words only when it is named here.
+  const read = readOnce(places.length === 0);
+  const named = new Map<unknown, string>();
+  const nameOf = (prompt: unknown) => {
+    const name = named.get(prompt) ?? promptOf(prompt);
+    named.set(prompt, name);
+    return name;
+  };
   for (let at = 0; at < rows.length; at += BATCH) {
     const batch = rows.slice(at, at + BATCH);
     const papers = await withPapers(
@@ -409,6 +426,11 @@ async function writeResults(path: string, test: Test, context: Context): Promise
       const rank = ranks.get(String(shown._id));
       const figures = counted ? figuresOf(test, paper, counted.total, { takers: null, cos: [] }) : null;
       const bySection = new Map(figures?.sections.map((section) => [section.title, section.marks]));
+      const marksOf = (id: Types.ObjectId) => paper.scores?.[String(id)]?.marks ?? null;
+      const drawn = Map.groupBy(
+        paper.paper.filter((item) => item.bankItemId),
+        (item) => String(item.sectionId),
+      );
       data.push([
         rank?.rank ?? null,
         person?.name ?? 'Unknown',
@@ -427,7 +449,11 @@ async function writeResults(path: string, test: Test, context: Context): Promise
         paper.proctor?.hard ?? 0,
         figures?.penalty ?? null,
         ...test.sections.map((section) => bySection.get(section.title) ?? null),
-        ...test.items.map((item) => paper.scores?.[String(item._id)]?.marks ?? null),
+        ...test.items.map((item) => marksOf(item._id)),
+        ...places.flatMap(({ sectionId, n }) => {
+          const item = drawn.get(sectionId)?.[n];
+          return item ? [nameOf(item.prompt), marksOf(item._id)] : [null, null];
+        }),
       ]);
     }
   }
@@ -457,7 +483,11 @@ async function writeResults(path: string, test: Test, context: Context): Promise
       sheet: 'Results',
       data,
       stickyRowsCount: 1,
-      columns: [8, 28, 30, 14, 9, 8, 22, 6, 13, 8, 8, 11, 14, 10, 10, 10].map((width) => ({ width })),
+      columns: [
+        ...[8, 28, 30, 14, 9, 8, 22, 6, 13, 8, 8, 11, 14, 10, 10, 10].map((width) => ({ width })),
+        ...[...test.sections, ...test.items].map(() => ({})),
+        ...places.flatMap(() => [{ width: 40 }, {}]),
+      ],
     },
     ...(stats
       ? [
