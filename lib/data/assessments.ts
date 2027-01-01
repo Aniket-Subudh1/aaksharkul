@@ -64,6 +64,7 @@ import { difficultyLabel, discriminationLabel } from '@/lib/domain/results';
 import { docOf } from '@/lib/domain/rich-text';
 import { languageNames } from '@/lib/domain/runner';
 import { GAP_MS, proctorPenalty } from '@/lib/domain/proctoring';
+import { testProblems, type Problem } from '@/lib/domain/questions';
 import { roundHalfUp } from '@/lib/domain/round';
 import { contactOf } from '@/lib/domain/student-id';
 import { earnsCertificate } from '@/lib/domain/test-files';
@@ -819,6 +820,8 @@ export type Builder = {
   // no teacher has saved yet.
   missingCos: number[];
   aiDrafts: number[];
+  // M27: what else its questions and sections need before it is published, or only ought to have.
+  problems: Problem[];
   counts: { handedIn: number; toGrade: number; inProgress: number };
   // M20b (TST-04): the questions put right, by their id (a drawn one by its bank question's), what was done and why.
   corrections: { itemId: string; kind: CorrectionKind; reason: string; at: Date }[];
@@ -958,6 +961,7 @@ export async function getBuilder(assessmentId: string): Promise<Builder> {
     results: rulesOf(doc),
     missingCos: credit ? items.flatMap((item, i) => (item.coIds.length === 0 ? [i + 1] : [])) : [],
     aiDrafts: doc.items.flatMap((item, i) => (item.aiDraft ? [i + 1] : [])),
+    problems: problemsOf(doc),
     corrections: (doc.corrections ?? []).map((c) => ({
       itemId: String(c.itemId),
       kind: c.kind,
@@ -2440,7 +2444,8 @@ export async function listToGrade(): Promise<ToGradeRow[]> {
   });
 }
 
-// A notice's title, within the 160 characters it allows.
+const problemsOf = (test: AssessmentDoc) => testProblems({ ...test, showExplanations: rulesOf(test).showExplanations });
+
 // M20 (SMP-07): publishing an assessment, from the Assessments tab and for a quiz step from Lessons: every check, the
 // write and its audit, and the course's students told unless asked not to. Callers check who may.
 export async function publishAssessmentRecord(
@@ -2455,6 +2460,8 @@ export async function publishAssessmentRecord(
   // M04b: every draw must be possible from the bank as it is now.
   const short = shortfallMessages(assessment.sections, await sectionPools(assessment));
   if (short.length > 0) throw new AppError('VALIDATION', `${short[0]}.`);
+  const stop = problemsOf(assessment).find((problem) => problem.stops);
+  if (stop) throw new AppError('VALIDATION', `${stop.text}.`);
   const offering = assessment.offeringId
     ? await Offering.findById(assessment.offeringId, { category: 1, title: 1 }).lean()
     : null;

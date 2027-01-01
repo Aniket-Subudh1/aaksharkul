@@ -8,6 +8,7 @@ import type { AutoParseableTextFormat } from 'openai/lib/parser';
 import type { z } from 'zod';
 import { CoMapSuggestion, EngagementExplanation, ItemTagSuggestion, MarkSuggestions } from '@/lib/schemas/ai';
 import { AiDrafts, type AiDraft } from '@/lib/schemas/bank';
+import { LANGUAGES, type Language } from '@/lib/schemas/languages';
 
 // Only this file talks to the AI (OpenAI, Aniket's choice of 18 Oct 2026 for cost). It is sent what a teacher
 // types for it, the course's outcome statements, (M10) a student's engagement numbers under plain labels and (Q-56) the
@@ -42,14 +43,16 @@ const LEVELS = {
   hard: 'all hard',
 } as const;
 
-const SYSTEM = `You draft questions for a university question bank. Each question tests one
-idea, reads clearly to a second-year student, and has exactly the right answers its type says, with no "all of the
-above" or "none of the above". Wrong options are plausible mistakes. Write plain text, without Markdown. Give each
-question its difficulty, its Bloom level, and the codes of the course outcomes it assesses (only from the list given;
-none when no list is given). A teacher reviews every draft before anyone sees it.`;
+const SYSTEM = `You draft questions for a teacher's question bank. Each question tests one idea, stays within what the
+class or exam named is taught, reads clearly to its students, and has exactly the right answers its type says, with no
+"all of the above" or "none of the above". Wrong options are plausible mistakes. Write the question, its options and its
+explanation in the language named, with formulas, units and symbols as its textbooks print them; give \`answer\` in the
+form its type asks, in English letters and digits. Write plain text, without Markdown. Give each question its
+difficulty, its Bloom level, and the codes of the course outcomes it assesses (only from the list given; none when no
+list is given). A teacher reviews every draft before anyone sees it.`;
 
 // M09: the two suggestions' instructions, as the milestone wrote them.
-const ITEM_TAGS = `You help university teachers tag an assessment question with the course outcomes (COs) it assesses and
+const ITEM_TAGS = `You help teachers tag an assessment question with the course outcomes (COs) it assesses and
 its Bloom's taxonomy level (remember, understand, apply, analyse, evaluate, create). Choose only from the CO codes
 provided. Prefer one CO; choose two only when the question clearly assesses both. Base the Bloom level on what the
 student must do. Give a one-sentence rationale.`;
@@ -61,12 +64,16 @@ codes provided.`;
 // AppError when it cannot be reached.
 export async function draftQuestions(input: {
   topic: string;
+  forClass: string;
+  language: Language;
   count: number;
   type: keyof typeof TYPE_RULES;
   level: keyof typeof LEVELS;
   cos: readonly { code: string; statement: string }[];
 }): Promise<AiDraft[] | null> {
   const brief = [
+    `For: ${input.forClass}`,
+    `Language: ${LANGUAGES[input.language]}`,
     `Topic: ${input.topic}`,
     `Write ${input.count} question${input.count === 1 ? '' : 's'} of this type — ${TYPE_RULES[input.type]}`,
     `Difficulty: ${LEVELS[input.level]}.`,
@@ -131,10 +138,11 @@ export async function suggestCoMap(input: {
   return cells.length > 0 ? cells : null;
 }
 
-const MARKS = `You help a university teacher mark one student's written and code answers. For each answer, suggest
+const MARKS = `You help a teacher mark one student's written and code answers. For each answer, suggest
 the marks it earns out of the question's maximum, judged against the question, the model answer and the criteria when
 they are given; with criteria, give marks for each criterion in the order listed. Be fair and consistent: credit what is
-correct and relevant, and do not reward length. Give a one-sentence reason the teacher can check against the answer.
+correct and relevant, and do not reward length. Give a one-sentence reason, in the language of the question, that the
+teacher can check against the answer.
 The teacher decides every mark.`;
 
 // TP-10 (Q-56, Aniket 28 Oct 2026): suggested marks for a hand-in's written and code answers, each with a reason. Told
@@ -170,7 +178,7 @@ export async function suggestMarks(input: {
 }
 
 // M10 T5 (ENG-02, ADR-16): a summary of one student's engagement numbers, as the milestone wrote its instructions.
-const EXPLAIN = `Explain to a university teacher, in at most 120 words and plain language, what these engagement numbers
+const EXPLAIN = `Explain to a teacher, in at most 120 words and plain language, what these engagement numbers
 suggest and which one or two signals most need attention. Do not speculate about causes outside the data. Do not judge
 the student.`;
 

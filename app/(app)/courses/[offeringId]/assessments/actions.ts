@@ -421,6 +421,8 @@ export const draftIntoTest = action({ input: DraftIntoTest, can: 'member', modul
     offeringId: assessment.offeringId ? String(assessment.offeringId) : null,
     requestedBy: viewer.id,
     topic: input.topic,
+    forClass: input.forClass,
+    language: input.language,
     count: input.count,
     type: input.type,
     level: input.level,

@@ -100,7 +100,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20c Q6 | ₹0.01 is the mark for a sitting of 60 saves; a test of 200 questions with a save each costs about ₹0.02. Keep the mark for 60 saves? | @owner | Yes; a longer test costs in proportion | M20c T8 |
 | M20c Q7 | The edge service is on the main site's host, whose traffic goes through Cloudflare only once M19b T8 is done | @owner | T6 and T7 are built and tested on Cloudflare's local runtime; M19b T8 comes before the service goes live. Settled 26 Dec 2026: the main server answers only Cloudflare, and the service is live | — |
 | M20c Q8 | Does a proctored test keep today's path? Its beats and photos are kept on the attempt in the database, which a test at the edge does not have until it is handed in | @owner | Settled 24 Dec 2026: yes, until EXM-08 is asked for | — |
-| M20c Q9 | Ordering and matching questions saved before 24 Dec 2026 keep ids that count up in the order they were written, so their answer can be read from a page's code. Saving a question again gives it new ids. Give every old one new ids with a one-time script? | @owner | Not while the test server holds only trial questions: open and save the few that matter. Before a customer's old questions are brought in, yes | — |
+| M20c Q9 | Ordering and matching questions saved before 24 Dec 2026 keep ids that count up in the order they were written, so their answer can be read from a page's code. Saving a question again gives it new ids. Give every old one new ids with a one-time script? | @owner | The script is written (M27/T6, `scripts/new-question-ids.ts`). Without `--write` it only lists what it would change; that list is shown to the owner, and it runs on his word | M27 T6, before Part 1 is closed |
 | M20c Q10–Q13 | A line in the activity log for each hand-in; what the student app does with a test at the edge until it is updated; a message to those writing; the size of the proof | @owner | Settled 25 Dec 2026: none; it sends the student to the browser; to everyone, with no list of single students; 5,000 first, then 50,000, asked for again | — |
 | M20d Q1–Q5 | The Workers Paid plan and a deploy token; a Docker-compatible engine on the laptop; Python and JavaScript beside C, C++ and Java; stopping a program's remaining tests after two ran out of time; "memory limit" as a result of its own | @owner | Settled 27 Dec 2026: the plan is on and the laptop's token deploys containers; Colima installed; six languages, with SQL ("Add python and other all languages aswell"); no, every test runs. Q5 stays open: later, with the wording on the three screens that show a status | — |
 | M21 Q1–Q11 | The accountant's and counsel's confirmations (invoice format, rounding, place of supply, numbering, learners abroad, zero-amount orders, tax on payouts, the age gate, reverse charge, GST on the gateway fee, marketplace rules) | @owner | Book the review during M21 (with Q-P1) | the first paid sale; Q7 blocks every payout |
@@ -141,6 +141,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M27 Q3 | Who marks for a living and will look at the drawings of the marking desk, and which five to eight teachers will be timed with a stopwatch? | @owner | One examiner before Part 5, five to eight teachers at the end of Part 2 | T19, T36 |
 | M27 Q4 | A landline and a mobile number for customer care and for grievances, and the officer's name: asked of every online seller since 1 Jan 2027 (Consumer Protection (E-Commerce) Amendment Rules, 2026) | @owner | Before selling is opened | T62, the shop |
 | M27 Q5 | The lawyer's seven questions and the accountant's three (M27 §19): first whether a coaching institute is an "educational institution" in the law's sense, and how long pictures are kept | @owner | The lawyer before Part 6, the accountant before the first paid sale (with Q-P1) | T46, T62 |
+| M27 Q6 | A matching question may have two right sides that read the same ("metal" for both iron and copper). A student who swaps the two is marked wrong, as the key names the exact side. Count equal sides as the same answer, or stop publishing such a question? | @owner | Count them as the same: it is fair to the student, and teachers write such questions on purpose. It changes marks of no test already taken | Part 2 (T13) |
 
 ## 4. Assumptions
 
@@ -7465,3 +7466,45 @@ What a reader of an English file may notice: the figures at the top of a scoreca
 - `npm run check`: lint, types and the unit tests pass.
 - An Excel of 50,000 people with 30 own and 30 drawn questions: 5.7 s and 1.2 GB of memory at its peak, against 3.7 s and 0.8 GB with 60 own ones (a script, made-up rows).
 - Not verified: the student app itself, which is another project.
+
+### 2027-01-02 · M27/T6, small faults of questions · Claude Code
+
+**Created**
+
+- `lib/domain/questions.ts` with its test: which options stay last when the others are shuffled (`staying`), and what a test still needs before it is published (`testProblems`).
+- `scripts/new-question-ids.ts` with `tests/integration/question-ids.test.ts`: new ids for the steps and sides of old ordering and matching questions that nobody has answered (M20c Q9). Without `--write` it changes nothing.
+
+**Changed**
+
+- `lib/data/papers.ts`, `lib/models/assessment.ts`: "All of the above", "None of these", "उपरोक्त सभी" and their like stay last when options are shuffled, and a question is not shuffled at all where one option names another by letter. The paper itself says which (`pin`), so the phone and the hand-in work out the same order.
+- `lib/data/assessments.ts`, `components/assessment-builder.tsx`: a test with an empty section, or with two equal options in a question, cannot be published, and says which. Two things are only said, beside the checks and in the question before publishing: questions without an explanation where the results show them, and one letter right far more often than chance gives where the options are not shuffled.
+- `components/ai-draft-dialog.tsx`, `lib/integrations/ai.ts`, `lib/schemas/{bank,jobs}.ts`, `worker/jobs/compute.ts`, the two actions that ask for drafts: "Create with AI" asks for the class or exam and the language, in two steps. Its instructions spoke of a university and a second-year student to everybody; no request does now.
+- Their tests: `lib/integrations/ai.test.ts`, `tests/integration/{ai-drafts,build,isolation}.test.ts`, `tests/e2e/bank.spec.ts`.
+- Documents: 02 (the scripts), 03 §5.9 and §5.11, M27 §10.3; this file (M20c Q9 in §3).
+
+**Not done**
+
+- The script has not run anywhere but on test databases. Its list for the real data needs the owner's yes, as it reads that database.
+- "The same question twice" and the remedy on each question's card come with the sheet (T13, T14).
+- Options are recognised in English and Hindi only. In another language "all of the above" is shuffled as before, until a teacher can say so on the sheet.
+- Bank questions a section draws are not checked for equal options when the test is published: a bank may hold 5,000.
+- A mark suggestion and the engagement summary know no class, so their instructions say "a teacher".
+
+**Assumptions**
+
+- Capitals count when two options are compared (Co is not CO), spaces do not.
+- Two equal steps of an ordering question stop publishing as two equal options do: no student could tell them apart.
+- Options named by number, "(1) and (2)", are not read as names of options: in the papers tried they were nearly always numbers.
+- A paper stored before this keeps its order, also for an attempt not yet handed in.
+
+**Open questions** — M27 Q6 (new, in §3): a matching question whose two right sides read the same marks a student wrong who swaps them.
+
+**Verification**
+
+- `npx vitest run --project unit lib/domain/questions.test.ts lib/integrations/ai.test.ts`: 11 and 7 pass, all written first and failing; they hold the vectors of M27 §10.3 that need no sheet.
+- `staying` was tried on 2,087 real questions of public question sets in English and Hindi, and each question it keeps whole was read by eye. None of them is in the repository.
+- `npm run check`: lint, types and 2,356 unit tests pass. `npm run test:edge`: 29 pass.
+- Every integration file once, as publishing touches most of them: 1,606 of 1,607 pass. The one that failed was `isolation`, whose list of exported functions did not name `randomId`; it is named now and the file passes, 5 of 5. `build`, `ai-drafts` and `question-ids` hold the new tests, each seen failing first.
+- In a browser, on a build of this code: `bank`, `assessments`, `two-languages`, `exams`, `results`, `tests`, `simple-course`, `batches`, `proctoring`: 17 pass, and the server wrote no error.
+- "Create with AI", both steps, the checks above the questions and the question before publishing, looked at and measured at 1366 × 768 and 360 × 800: no window scrolls on the laptop, nothing goes sideways.
+- Not verified: what the AI itself writes for a class or in a language. No key is set where this was built; the requests were read instead. To be looked at on the owner's walk, with one topic for Class 8 in Hindi and one for JEE in English.

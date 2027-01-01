@@ -12,6 +12,7 @@ import {
   DatabaseIcon,
   EnvelopeSimpleIcon,
   EyeIcon,
+  InfoIcon,
   LockIcon,
   LockSimpleIcon,
   PaperPlaneTiltIcon,
@@ -76,6 +77,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/cn';
 import { requireViewer } from '@/lib/auth/session';
 import { getBuilder, type Builder, type BuilderSection, type TeacherItem } from '@/lib/data/assessments';
 import { pickFromBank, type BankRow } from '@/lib/data/bank';
@@ -201,7 +203,9 @@ export async function AssessmentBuilder({
       />
     ),
   }));
-  const checks = [
+  // What ought to be looked at stands between what is done and what stops publishing (M27).
+  const notes = b.problems.flatMap(({ text, stops }) => (stops ? [] : [text]));
+  const checks: { ok: boolean; note?: boolean; text: string }[] = [
     {
       ok: a.questions > 0,
       text:
@@ -230,6 +234,7 @@ export async function AssessmentBuilder({
           },
         ]
       : []),
+    ...b.problems.map(({ text, stops }) => ({ ok: false, note: !stops, text })),
     { ok: true, text: `Opens ${formatDateTime(a.opensAt)}` },
   ];
 
@@ -295,9 +300,12 @@ export async function AssessmentBuilder({
                 submitIcon={<PaperPlaneTiltIcon />}
                 confirm={{
                   title: `Publish “${a.title}”?`,
-                  message: course
-                    ? `Enrolled students are told now and can start it from ${formatDateTime(a.opensAt)}.`
-                    : `People with one of its links can start it from ${formatDateTime(a.opensAt)}.`,
+                  message: [
+                    ...notes.map((text) => `${text}.`),
+                    course
+                      ? `Enrolled students are told now and can start it from ${formatDateTime(a.opensAt)}.`
+                      : `People with one of its links can start it from ${formatDateTime(a.opensAt)}.`,
+                  ].join(' '),
                 }}
               >
                 {ref}
@@ -335,10 +343,12 @@ export async function AssessmentBuilder({
             {checks.map((check) => (
               <li
                 key={check.text}
-                className={check.ok ? 'flex items-center gap-2' : 'text-warning flex items-center gap-2 font-medium'}
+                className={cn('flex items-center gap-2', !check.ok && !check.note && 'text-warning font-medium')}
               >
                 {check.ok ? (
                   <CheckCircleIcon weight="fill" className="text-success size-4" />
+                ) : check.note ? (
+                  <InfoIcon weight="fill" className="text-muted-foreground size-4" />
                 ) : (
                   <WarningIcon weight="fill" className="size-4" />
                 )}

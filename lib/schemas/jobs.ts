@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { objectId } from '@/lib/schemas/common';
+import { LANGUAGE_CODES } from '@/lib/schemas/languages';
 import { InviteRow, RUN_INVITE } from '@/lib/schemas/runs';
 import { INVOICE_KINDS } from '@/lib/schemas/store';
 import { MAX_TERM_BATCHES } from '@/lib/schemas/structure';
@@ -368,6 +369,8 @@ export const DraftQuestionsJob = z.object({
   offeringId: objectId.nullable(),
   requestedBy: objectId,
   topic: z.string().min(1).max(60),
+  forClass: z.string().min(1).max(60),
+  language: z.enum(LANGUAGE_CODES),
   count: z.number().int().min(1).max(20),
   type: z.enum(['mcq', 'msq', 'true_false', 'numeric', 'text']),
   level: z.enum(['mixed', 'easy', 'medium', 'hard']),

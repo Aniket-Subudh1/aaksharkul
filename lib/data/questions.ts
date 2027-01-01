@@ -23,7 +23,7 @@ export const TOO_LONG = 'This test has become too long to keep. Shorten a questi
 
 // The ids a student's page names options, steps and sides by. MongoDB's own count up, so they would tell the order the
 // teacher wrote them in, which for steps and pairs is the answer.
-const randomId = () => new Types.ObjectId(randomBytes(12));
+export const randomId = () => new Types.ObjectId(randomBytes(12));
 
 // One question as stored, from its dialog or a CSV row: options, criteria, blanks, pairs and tests get new ids
 // (A-108), the key names options by id, and marks are rounded once. Shared by an assessment's questions and the

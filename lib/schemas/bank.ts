@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { ASSESSMENT_LIMITS, DIFFICULTIES, ItemInput } from '@/lib/schemas/assessment';
 import { blankIsMissing, objectId } from '@/lib/schemas/common';
+import { LANGUAGE_CODES } from '@/lib/schemas/languages';
 import { BLOOM_LEVELS, csvFile } from '@/lib/schemas/structure';
 
 // M04b (TP-05): the question bank. A course's bank is reached through an offering of it (whoever teaches the offering
 // edits its course's bank); without an offering it is the viewer's own bank, for their standalone tests, or with
 // `shared` the workspace's (M20b, TST-03).
-export const BANK_LIMITS = { perBank: 5000, csvRows: 500, pick: 100, draft: 20 } as const;
+export const BANK_LIMITS = { perBank: 5000, csvRows: 500, pick: 100, draft: 20, forClass: 60 } as const;
 
 // A form says `shared=true`; without it, the viewer's own bank.
 const shared = z.preprocess((value) => value === true || value === 'true', z.boolean()).optional();
@@ -44,6 +45,13 @@ export const DraftQuestions = z.object({
     .trim()
     .min(3, 'Name the topic.')
     .max(ASSESSMENT_LIMITS.topic, `Keep the topic under ${ASSESSMENT_LIMITS.topic} characters.`),
+  // M27: for whom, in the teacher's words ("Class 10", "JEE Main"), and in which language.
+  forClass: z
+    .string()
+    .trim()
+    .min(2, 'Say for which class or exam, such as Class 10.')
+    .max(BANK_LIMITS.forClass, `Keep the class or exam under ${BANK_LIMITS.forClass} characters.`),
+  language: z.enum(LANGUAGE_CODES, 'Pick from the languages shown.'),
   count: z.coerce
     .number({ error: 'Enter how many.' })
     .int('Enter a whole number.')

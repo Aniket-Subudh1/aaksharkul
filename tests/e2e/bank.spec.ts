@@ -16,6 +16,8 @@ test('without an AI key, drafting with AI says it is not set up', async ({ page 
   const dialog = page.getByRole('dialog', { name: 'Create questions with AI' });
   await expect(dialog.getByText('AI suggestions are not set up.')).toBeVisible();
   await dialog.getByLabel('Topic').fill('Pointers and dynamic memory in C');
+  await dialog.getByLabel('Class or exam').fill('B.Tech first year');
+  await expect(dialog.getByRole('combobox', { name: 'Language' })).toHaveValue('English');
   await dialog.getByRole('button', { name: 'Next' }).click();
   await expect(dialog.getByText('No student data leaves Aaksharkul.')).toBeVisible();
   await dialog.getByRole('checkbox', { name: /CO1/ }).check();

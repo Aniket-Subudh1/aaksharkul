@@ -874,8 +874,8 @@ async function testStats({ assessmentId }: TestStatsJob): Promise<void> {
 }
 
 // `compute/draftQuestions` (TP-10): the AI's drafts into a bank, each checked as an imported CSV row is (one that
-// fails is dropped) and kept as an AI draft until a teacher reviews it. Only the topic, the chosen outcomes' statements
-// and the level are sent. The teacher is told how it went, a failure included.
+// fails is dropped) and kept as an AI draft until a teacher reviews it. Only the topic, the class, the language, the
+// chosen outcomes' statements and the level are sent. The teacher is told how it went, a failure included.
 // TP-10: drafts into a bank, or straight into a test that is still a draft (each marked until a teacher accepts it).
 async function draftBankQuestions(job: DraftQuestionsJob): Promise<void> {
   const { into } = job;
@@ -911,6 +911,8 @@ async function draftBankQuestions(job: DraftQuestionsJob): Promise<void> {
   try {
     drafts = await draftQuestions({
       topic: job.topic,
+      forClass: job.forClass,
+      language: job.language,
       count: job.count,
       type: job.type,
       level: job.level,

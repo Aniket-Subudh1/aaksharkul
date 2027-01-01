@@ -19,6 +19,8 @@ import { BLOOM_LEVELS } from '@/lib/schemas/structure';
 
 const optionSchema = new Schema({
   text: { type: String, required: true, trim: true, maxlength: ASSESSMENT_LIMITS.optionText },
+  // M27, in a paper's copy of the question: it stays last when the options are shuffled ("None of the above").
+  pin: { type: Boolean },
 });
 
 const criterionSchema = new Schema({

@@ -99,6 +99,8 @@ export const draftWithAi = action({ input: DraftQuestions, can: 'member', module
     offeringId: input.offeringId ?? null,
     requestedBy: viewer.id,
     topic: input.topic,
+    forClass: input.forClass,
+    language: input.language,
     count: input.count,
     type: input.type,
     level: input.level,

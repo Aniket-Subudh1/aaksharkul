@@ -21,7 +21,7 @@ import {
 } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
 import { getAttemptForStudent, getBuilder, getSubmissionForGrading } from '@/lib/data/assessments';
 import { getBank } from '@/lib/data/bank';
-import { readPapers, storeOwnPaper, withPapers } from '@/lib/data/papers';
+import { buildPaper, packContents, paperFromPack, readPapers, storeOwnPaper, withPapers } from '@/lib/data/papers';
 import { fits } from '@/lib/data/questions';
 import { db } from '@/lib/db';
 import { seededShuffle } from '@/lib/domain/shuffle';
@@ -403,6 +403,103 @@ describe('papers drawn per attempt (TP-05)', () => {
       ],
     });
     expect(await publishAssessment({ assessmentId: w.aid })).toEqual({ ok: true, data: undefined });
+  });
+
+  // M27 (§10.3).
+  it('publishes no empty section and no two options that read the same, and says what else it saw', async () => {
+    const w = await world();
+    await signInAs(w.faculty);
+    const choice = (text: string, options: string[], itemId?: string) =>
+      saveItem({
+        assessmentId: w.aid,
+        ...(itemId && { itemId }),
+        type: 'mcq',
+        prompt: prompt(text),
+        maxMarks: '1',
+        'cos[]': [],
+        'option[]': options,
+        correct: '0',
+      });
+    expect(await choice('The pull of the Earth?', ['9.8', '98', ' 9.8 '])).toMatchObject({ ok: true });
+    await saveSection({ assessmentId: w.aid, 'drawCos[]': [], title: 'Section A' });
+    await saveSection({ assessmentId: w.aid, 'drawCos[]': [], title: 'Section B' });
+    await Assessment.updateOne({ _id: w.aid }, { $set: { 'results.showExplanations': true } });
+    const problems = async () => (await getBuilder(w.aid)).problems;
+    expect(await problems()).toEqual([
+      { text: 'Section B is empty', stops: true },
+      { text: 'Options a and c of question 1 are the same', stops: true },
+      { text: '1 question has no explanation', stops: false },
+    ]);
+    const publish = () => publishAssessment({ assessmentId: w.aid });
+    expect(await publish()).toMatchObject({ code: 'VALIDATION', message: 'Section B is empty.' });
+    const test = await Assessment.findById(w.aid).lean();
+    await deleteSection({ assessmentId: w.aid, sectionId: String(test?.sections[1]._id) });
+    expect(await publish()).toMatchObject({
+      code: 'VALIDATION',
+      message: 'Options a and c of question 1 are the same.',
+    });
+    await choice('The pull of the Earth?', ['9.8', '98', '0.98'], String(test?.items[0]._id));
+    expect(await problems()).toEqual([{ text: '1 question has no explanation', stops: false }]);
+    expect(await publish()).toEqual({ ok: true, data: undefined });
+  });
+
+  it('leaves “None of the above” last when it shuffles, in the same order here and from what is packed', async () => {
+    const w = await world();
+    const question = (texts: string[]) => {
+      const options = texts.map((text) => ({ _id: newId(), text }));
+      const answer = { optionId: options[0]._id };
+      return { type: 'mcq' as const, prompt: doc('Which?'), maxMarks: 1, options, answer };
+    };
+    const METALS = ['Iron', 'Copper', 'Zinc'];
+    const drawn = await BankItem.create(
+      [1, 2].map(() => ({
+        ...question([...METALS, 'इनमें से कोई नहीं']),
+        courseId: w.course._id,
+        createdBy: w.faculty._id,
+      })),
+    );
+    const own = newId();
+    const made = await makeAssessment({
+      offeringId: w.offering._id,
+      createdBy: w.faculty._id,
+      shuffleOptions: true,
+      items: [
+        { _id: newId(), sectionId: own, ...question([...METALS, 'None of the above']) },
+        { _id: newId(), sectionId: own, ...question([...METALS, 'Both (a) and (b)']) },
+        { _id: newId(), sectionId: own, ...question([...METALS, 'Tin']) },
+      ],
+      sections: [
+        { _id: own, title: 'Own' },
+        { _id: newId(), title: 'Drawn', draw: { count: 2, marksEach: 1, negativeEach: 0 } },
+      ],
+    });
+    const test = await Assessment.findById(made._id).lean();
+    const packed = test && (await packContents(test));
+    if (!test || !packed?.pool) throw new Error('This test was not packed.');
+    const plan = {
+      ...packed.pack,
+      sections: packed.pack.sections.map((section) => section.id),
+      draws: packed.pool.sections,
+      paperIds: Object.fromEntries(Object.entries(packed.pool.items).map(([id, { paperId }]) => [id, paperId])),
+    };
+    const [stored] = await readPapers([(await storeOwnPaper(String(made._id))) ?? '']);
+    // The order of each question's options, for thirty students.
+    const orders = new Map<string, Set<string | undefined>>();
+    for (let n = 0; n < 30; n++) {
+      const here = await buildPaper(test, stored, `student-${n}`);
+      const { paper } = await paperFromPack(plan, `student-${n}`, readPapers);
+      expect(here).toEqual(paper);
+      for (const { _id, order } of here) {
+        orders.set(String(_id), (orders.get(String(_id)) ?? new Set()).add(order ?? undefined));
+      }
+    }
+    const given = (id: unknown) => [...(orders.get(String(id)) ?? [])].map((order) => order ?? '0123');
+    for (const id of [test.items[0]._id, drawn[0]._id, drawn[1]._id]) {
+      expect(given(id).length).toBeGreaterThan(3);
+      expect(given(id).every((order) => order.endsWith('3'))).toBe(true);
+    }
+    expect(given(test.items[1]._id)).toEqual(['0123']);
+    expect(given(test.items[2]._id).some((order) => !order.endsWith('3'))).toBe(true);
   });
 
   it('keeps a test’s questions once however many start together, and again when they change (TST-05)', async () => {

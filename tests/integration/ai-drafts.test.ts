@@ -76,7 +76,15 @@ async function world() {
 }
 
 const ask = (fields: Record<string, string | string[]>) =>
-  form({ topic: 'Pointers in C', count: '3', type: 'mcq', level: 'mixed', ...fields });
+  form({
+    topic: 'Pointers in C',
+    forClass: 'B.Tech first year',
+    language: 'hi',
+    count: '3',
+    type: 'mcq',
+    level: 'mixed',
+    ...fields,
+  });
 
 async function noticeFor(userId: Types.ObjectId) {
   await expect
@@ -86,7 +94,7 @@ async function noticeFor(userId: Types.ObjectId) {
 }
 
 describe('AI drafts in the question bank (TP-10)', () => {
-  it('are checked as an imported row is and kept for review; only the topic, outcomes and level are sent', async () => {
+  it('are checked as an imported row is and kept for review; only what the teacher chose is sent', async () => {
     const w = await world();
     ai.configured = true;
     ai.draftQuestions.mockResolvedValueOnce([
@@ -108,6 +116,8 @@ describe('AI drafts in the question bank (TP-10)', () => {
     });
     expect(ai.draftQuestions).toHaveBeenLastCalledWith({
       topic: 'Pointers in C',
+      forClass: 'B.Tech first year',
+      language: 'hi',
       count: 3,
       type: 'mcq',
       level: 'mixed',
@@ -227,6 +237,11 @@ describe('AI drafts in the question bank (TP-10)', () => {
       code: 'VALIDATION',
     });
     expect(await draftWithAi(ask({ offeringId: w.offeringId, count: '21' }))).toMatchObject({ code: 'VALIDATION' });
+    // M27: the AI is always told for whom it writes.
+    expect(await draftWithAi(ask({ offeringId: w.offeringId, forClass: ' ' }))).toMatchObject({
+      code: 'VALIDATION',
+      fieldErrors: { forClass: ['Say for which class or exam, such as Class 10.'] },
+    });
     await signInAs(w.reader);
     expect(await draftWithAi(ask({ offeringId: w.offeringId }))).toMatchObject({ code: 'FORBIDDEN' });
     const student = await makeUser();

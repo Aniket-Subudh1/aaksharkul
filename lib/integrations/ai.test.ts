@@ -11,7 +11,7 @@ vi.mock('openai', () => ({
   },
 }));
 
-const { suggestCoMap, suggestItemTags } = await import('./ai');
+const { draftQuestions, explainEngagement, suggestCoMap, suggestItemTags, suggestMarks } = await import('./ai');
 
 const COS = [
   { code: 'CO1', statement: 'Explain pointers.' },
@@ -23,6 +23,45 @@ beforeEach(() => {
   parse.mockReset();
 });
 
+// M27: whoever teaches a class of eight and whoever prepares for an exam get questions for their own students.
+describe('draftQuestions', () => {
+  it('names the class and the language, and nobody else’s students', async () => {
+    parse.mockResolvedValue({ output_parsed: { questions: [] } });
+    await draftQuestions({
+      topic: 'प्रकाश का परावर्तन',
+      forClass: 'Class 8',
+      language: 'hi',
+      count: 5,
+      type: 'mcq',
+      level: 'easy',
+      cos: [],
+    });
+    const { input, instructions } = parse.mock.calls[0][0];
+    expect(input).toContain('For: Class 8\n');
+    expect(input).toContain('Language: Hindi\n');
+    expect(input).toContain('Topic: प्रकाश का परावर्तन\n');
+    expect(instructions).toContain('in the language named');
+  });
+});
+
+it('says of no request that it is for a university', async () => {
+  parse.mockResolvedValue({ output_parsed: null });
+  await draftQuestions({
+    topic: 'Light',
+    forClass: 'NEET',
+    language: 'en',
+    count: 1,
+    type: 'text',
+    level: 'mixed',
+    cos: [],
+  });
+  await suggestItemTags({ promptText: 'q', cos: COS });
+  await suggestMarks({ questions: [] });
+  await explainEngagement({ metrics: {}, band: 'high', trend: 'steady' });
+  for (const [request] of parse.mock.calls) expect(request.instructions).not.toMatch(/university|second-year/);
+  expect(parse).toHaveBeenCalledTimes(4);
+});
+
 describe('suggestItemTags', () => {
   it('asks with the question and the outcomes only, and keeps the course’s codes', async () => {
     parse.mockResolvedValue({
@@ -32,7 +71,7 @@ describe('suggestItemTags', () => {
     expect(answer).toEqual({ coCodes: ['CO2', 'CO1'], bloomLevel: 'apply', rationale: 'Reads a file.' });
     const request = parse.mock.calls[0][0];
     expect(request).toMatchObject({ model: 'gpt-unit', max_output_tokens: 2000 });
-    expect(request.instructions).toMatch(/^You help university teachers tag an assessment question/);
+    expect(request.instructions).toMatch(/^You help teachers tag an assessment question/);
     expect(request.input).toBe(
       'Question:\nRead a file line by line.\n\nCourse outcomes:\nCO1: Explain pointers.\nCO2: Use files.',
     );

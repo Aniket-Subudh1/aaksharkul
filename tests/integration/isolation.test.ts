@@ -1484,6 +1484,7 @@ const TABLE: Record<string, Entry> = {
     b: (c) => projects.getReviewSheet(id(c.B.offering), String(newId()), String(newId())),
   },
   'questions.fits': { skip: pure },
+  'questions.randomId': { skip: pure },
   'questions.storedItem': { skip: pure },
   'questions.questionOf': { skip: pure },
   'questions.tagsOf': { skip: pure },

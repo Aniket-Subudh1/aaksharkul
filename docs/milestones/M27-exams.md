@@ -1095,9 +1095,14 @@ The same function in the browser and on the server. Each problem has its words a
 | A section without questions, or "any 5 of 7" with unequal marks | "Section B is empty." | Sections and marks | yes |
 | No explanation, where the test shows them | "12 questions have no explanation." | goes to the first | no |
 
-**One letter too often.** With four options and keys spread by chance, one letter is right this often in fewer than one paper in a hundred: 12 of 20, 23 of 50, 39 of 100. Vectors: 11 of 20 → silent; 12 of 20 → asks; 22 of 50 → silent; 23 of 50 → asks; fewer than 20 questions → never.
+**One letter too often.** With four options and keys spread by chance, one letter is right this often in fewer than one paper in a hundred: 12 of 20, 23 of 50, 39 of 100. Asked only where the test does not shuffle its options; a question with another number of options counts with its own chance. Vectors: 11 of 20 → silent; 12 of 20 → asks; 22 of 50 → silent; 23 of 50 → asks; fewer than 20 questions → never.
 
-**Options that stay last.** "All of the above", "None of the above", "उपरोक्त सभी", "इनमें से कोई नहीं" and their usual forms get `pin`. Where an option names others by letter ("Both (a) and (b)", "(A) और (B) दोनों सही हैं"), the options of that question are not shuffled at all.
+**Options that stay last** (`staying`, same file; tried on 2,087 real questions in English and Hindi). "All of the above", "None of the above", "उपरोक्त सभी", "इनमें से कोई नहीं" and their usual forms get `pin` when they stand at the end. The options of a question are not shuffled at all where
+
+- an option names another by letter ("Both (a) and (b)", "(अ) और (ब) दोनों"), or says "Both" or "उपरोक्त दोनों";
+- an option about the others is not the last: with "All of the above" third of four, "above" would come to mean the fourth too.
+
+Where every option a letter could mean names letters itself ("केवल A", "केवल B", "A और B दोनों"), the letters are of statements in the question, and the options are shuffled as any others. `pin` is worked out when the paper is stored and stands there, so that an attempt has one order wherever it is worked out. From Part 2 on the question may hold one of its own, set by the teacher.
 
 ### 10.4 The reader — `readPaper(source)`, `lib/domain/paper-reader.ts`
 

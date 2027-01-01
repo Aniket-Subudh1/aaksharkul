@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import { questionOf, toStudentItem, type AnyItem } from '@/lib/data/questions';
 import { isDuplicateKey } from '@/lib/db';
 import { drawSections, inOrder, orderOf, shortfall, type Candidate, type DrawRule } from '@/lib/domain/papers';
+import { staying } from '@/lib/domain/questions';
 import { inIdOrder, seededShuffle } from '@/lib/domain/shuffle';
 import { docOf, renderRichText } from '@/lib/domain/rich-text';
 import { AppError } from '@/lib/errors';
@@ -16,7 +17,7 @@ import { PackedItem, SITTING_LIMITS, type Pack, type Pool } from '@/lib/schemas/
 
 // M04b (TP-05). Worker-safe like attempts.ts: nothing from next/* or the session.
 
-type Option = { _id: Types.ObjectId };
+type Option = { _id: Types.ObjectId; text: string; pin?: boolean | null };
 type SourceItem = {
   _id: Types.ObjectId;
   type: ItemType;
@@ -127,8 +128,8 @@ const drawingSections = (source: Pick<PaperSource, 'sections'>, pools: ReadonlyM
     draw ? [{ id: String(_id), rule: ruleOf(draw), draw, pool: pools.get(String(_id)) ?? [] }] : [],
   );
 
-// Options in this attempt's order: shuffled when the test says so; an ordering question's steps always, and never
-// left in the right order.
+// Options in this attempt's order: shuffled when the test says so, before those its paper keeps at the end; an ordering
+// question's steps always, and never left in the right order.
 function arrange<I extends SourceItem>(item: I, shuffleOptions: boolean, seed: string): I {
   if (!item.options) return item;
   if (item.type === 'ordering') {
@@ -141,7 +142,9 @@ function arrange<I extends SourceItem>(item: I, shuffleOptions: boolean, seed: s
     return { ...item, options: steps };
   }
   if (shuffleOptions && (item.type === 'mcq' || item.type === 'msq')) {
-    return { ...item, options: seededShuffle(item.options, `${seed}:${item._id}`) };
+    const moving = item.options.filter((option) => !option.pin);
+    const last = item.options.filter((option) => option.pin);
+    return { ...item, options: [...seededShuffle(moving, `${seed}:${item._id}`), ...last] };
   }
   return item;
 }
@@ -161,6 +164,7 @@ const LIGHT = [
   'items.negativeMarks',
   'items.partialCredit',
   'items.options._id',
+  'items.options.pin',
   'items.answer',
   'items.blanks',
   'items.pairs._id',
@@ -199,8 +203,21 @@ type PaperRef = {
 };
 type NamesPapers = { paperId?: Types.ObjectId | null; paper: readonly PaperRef[] };
 
-type Question = { _id: Types.ObjectId } & Parameters<typeof questionOf>[0];
-const stored = (doc: Question, sectionId: Types.ObjectId | null) => ({ _id: doc._id, ...questionOf(doc), sectionId });
+type Question = Pick<SourceItem, '_id' | 'options'> & Parameters<typeof questionOf>[0];
+
+// M27 (§10.3): the options of a choice that keep their places. Said on the paper, so an attempt's order is the same
+// wherever it is worked out, and a paper kept before says nothing and keeps its own.
+function withPins({ type, options }: Question) {
+  if (!options || (type !== 'mcq' && type !== 'msq')) return options;
+  const stays = staying(options.map((option) => option.text));
+  return stays.includes(true) ? options.map((option, i) => (stays[i] ? { ...option, pin: true } : option)) : options;
+}
+const stored = (doc: Question, sectionId: Types.ObjectId | null) => ({
+  _id: doc._id,
+  ...questionOf(doc),
+  options: withPins(doc),
+  sectionId,
+});
 // A bank question as a paper of its own.
 const asPaper = (doc: Question) => ({ bankItemId: doc._id, items: [stored(doc, null)] });
 
@@ -364,7 +381,9 @@ export async function buildPaper(
   const drawn = [...picks.values()].flat();
   const docs = drawn.length > 0 ? await readBankItems(drawn) : [];
   const paperIds = drawn.length > 0 ? await keep(source._id, docs.map(asPaper)) : [];
-  const drawnOf = new Map(docs.map((item, i) => [String(item._id), { item, paperId: paperIds[i] }]));
+  const drawnOf = new Map(
+    docs.map((doc, i) => [String(doc._id), { item: { ...doc, options: withPins(doc) }, paperId: paperIds[i] }]),
+  );
   const sections = source.sections.map((section) => ({ id: String(section._id), draw: section.draw ?? null }));
   const drawnIn = (sectionId: string) =>
     (picks.get(sectionId) ?? []).map((id) => {
