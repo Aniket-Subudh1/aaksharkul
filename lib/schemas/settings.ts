@@ -132,7 +132,7 @@ export const SETTINGS = {
     description: 'How long the camera’s pictures of a watched test are kept.',
     fieldHelp: {
       snapshotRetentionDays:
-        'The camera’s pictures are deleted this many days after a test’s results are published. Until then only the test’s teachers and owners see them; the student in them never does.',
+        'The camera’s pictures are deleted this many days after a test’s results are published, and a year after the hand-in where they never are. Until then only the test’s teachers and owners see them; the student in them never does.',
     },
   },
   ceTrend: {

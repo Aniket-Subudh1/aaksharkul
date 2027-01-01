@@ -515,6 +515,8 @@ While the late answers count, they stand in `answers` and `scores`, and what was
 
 Index (new): `{ assessmentId: 1, 'lateAnswers.arrivedAt': 1 }`, partial, where `lateAnswers.open` is true: the line above the hand-ins list, and its filter.
 
+**The end of its files** (T8): `filesDeletedAt`, when the nightly clean-up deleted the attempt's sheet and the files in its answers, and `proctor.snapshotsDeletedAt`, the same for its camera pictures; null until then. Index (new): `{ workspaceId: 1, filesDeletedAt: 1, submittedAt: 1 }`.
+
 **`assessments`** (changed): `lateAnswers`: `'ask'` (default) or `'count'` (the default of a quiz inside a course). It may be changed while the test runs; a change holds for what comes after it, and what already waits is decided by a person.
 
 There is already a field `late` on an attempt: a hand-in after the closing time where the teacher allows that. It stays what it is.
@@ -1452,7 +1454,7 @@ Everything of M20c §11 stands: no key at the edge, the paper locked until the b
 
 **Under 18** (HON-07). Until a lawyer has said otherwise in writing: no camera, no note of leaving the page or full screen, whatever the test's settings say, unless the workspace is flagged as an educational institution in the sense of the Act (M26 §10.6). The server and the exam service both refuse to store such a thing; hiding a switch is not enough. Alike sheets, sets, pools, section times and one device at a time are for everybody.
 
-**How long things are kept.** The Rules ask for a year and then for erasing (from 13 May 2027); how they apply to pictures is a question for the lawyer (§19). Each number is a dated setting of the platform.
+**How long things are kept.** The Rules ask for a year and then for erasing (from 13 May 2027); how they apply to pictures is a question for the lawyer (§19). Each number is a dated setting of the platform from T46 on; until then they stand in `KEPT_DAYS` (`lib/domain/uploads.ts`, T8), and a workspace may still choose fewer days for its camera pictures, counted from the results.
 
 | What | Kept |
 |---|---|
@@ -1573,7 +1575,7 @@ Seven parts, each live by itself and in this order; within a part the order is a
 | T5 | **Honest files** (RES-06) | `worker/jobs/test-files.ts`, the mobile results route, `lib/domain/similarity.ts` | AC-M27-07 | S | `M27(files): drawn questions in the Excel, whole words in the likeness check` |
 | T6 | **Small faults of questions:** the brief of the AI by class and language; publishing warns of an empty section, equal options and no explanation; "All of the above" stays last; new ids for old ordering and matching questions nobody has answered | `lib/integrations/ai.ts`, `lib/data/assessments.ts`, `lib/domain/{papers,questions}.ts`, a script in `scripts/` | the vectors of §10.3 that need no sheet pass; the script's dry run is shown to the owner | M | `M27(questions): what publishing should have said` |
 | T7 | **Two keys instead of one** (§9.2) | `lib/env.ts`, `lib/integrations/edge.ts`, `lib/domain/sitting.ts`, `edge/`, `infra/README.md`, M20c §11 | a paper packed before the change opens after it; the service holds nothing that makes a paper's key | M | `M27(edge): the papers' key stays with our server` |
-| T8 | **Nothing kept for ever** (first half of HON-06) | `worker/jobs/compute.ts`, `lib/data/uploads.ts`, 03 §5.10 | AC-M27-08; the list of what would go is shown to the owner before the first run | S | `M27(retention): papers, sheets and pictures have an end` |
+| T8 | **Nothing kept for ever** (first half of HON-06) | `worker/jobs/compute.ts`, `lib/data/past-files.ts`, `scripts/past-files.ts`, 03 §5.10 | AC-M27-08; the list of what would go is shown to the owner before the first run | S | `M27(retention): papers, sheets and pictures have an end` |
 | T9 | The part as a whole: 100 starts locally, the walk, the documents | `tests/load/exam-start.js`, `docs/PROGRESS.md` | §15's Part 1 green | S | `M27(tests): part 1 in a browser and under load` |
 
 ### Part 2 · The question sheet

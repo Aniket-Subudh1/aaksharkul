@@ -100,8 +100,8 @@ Paths are exact. A milestone that adds a folder adds it here in the same commit.
 │   └── jobs/                    one file per queue: mail, compute, sync, media; test-files, store (M21), classes and exports (M24) beside compute
 ├── edge/                        a test while it is taken, on Cloudflare: index (the Worker) · sitting · room · wrangler.jsonc,
 │                                with a tsconfig of its own (M20c)
-├── scripts/                     seed · seed-load · create-admin · create-superadmin · sync-indexes · migrate-m24 · new-question-ids · s3-setup · check-bundle
-│                                · clear-edge · db-copy · db-copy-check (M19b)
+├── scripts/                     seed · seed-load · create-admin · create-superadmin · sync-indexes · migrate-m24 · new-question-ids · past-files · s3-setup
+│                                · check-bundle · clear-edge · db-copy · db-copy-check (M19b)
 ├── infra/                       the server as scripts: bootstrap, deploy, Caddy, the services (M19b, infra/README.md)
 ├── tests/
 │   ├── setup.ts · server-only.ts · factories.ts · next-request.ts
@@ -499,7 +499,7 @@ Schedulers, registered by `worker/index.ts` with `upsertJobScheduler` in `Asia/K
 |---|---|---|---|
 | `liveSweep` | `5 * * * *` | ends live sessions still open 30 minutes after their end and finalizes ended ones | `live` |
 | `assessmentSweep` | `0 * * * *` | 24-hour reminders, submits expired attempts, publishes results whose rule says so | `assessments` |
-| `proctorRetention` | `30 3 * * *` | deletes camera snapshots after the retention period | `core`, so snapshots are still deleted on time after Proctoring is turned off |
+| `proctorRetention` | `30 3 * * *` | deletes a test's files once their time is over: camera pictures, locked papers, answer files and sealed sheets (`pastFiles`, 03 §5.10) | `core`, so they are still deleted on time after Proctoring is turned off |
 | `internalMarksNightly` | `0 2 * * *` | recomputes internal marks as a safety net | `evaluation` |
 | `engagementNightly` | `30 2 * * *` | snapshots engagement for every active run | `engagement` |
 | `githubNightly` | `30 1 * * *` | syncs every active GitHub project | `projects` |

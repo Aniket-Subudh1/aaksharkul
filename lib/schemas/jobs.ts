@@ -353,7 +353,7 @@ export type CheckDomainJob = z.infer<typeof CheckDomainJob>;
 export const SiteNightlyJob = z.object({});
 export type SiteNightlyJob = z.infer<typeof SiteNightlyJob>;
 
-// `compute/proctorRetention` (M04b): the daily deletion of old proctoring snapshots.
+// `compute/proctorRetention` (M04b; M27): the nightly deletion of a test's files that are past their time.
 export const ProctorRetentionJob = z.object({});
 export type ProctorRetentionJob = z.infer<typeof ProctorRetentionJob>;
 

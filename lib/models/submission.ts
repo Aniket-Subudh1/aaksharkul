@@ -178,6 +178,8 @@ const proctorSchema = new Schema(
       type: [{ _id: false, key: { type: String, required: true }, at: { type: Date, required: true } }],
       default: [],
     },
+    // When the nightly clean-up deleted them (M27).
+    snapshotsDeletedAt: { type: Date, default: null },
     // The tab or device the attempt is open on, and when it was last heard from.
     sessionId: { type: String, default: null },
     lastBeatAt: { type: Date, default: null },
@@ -215,6 +217,9 @@ const submissionSchema = new Schema(
     // sheet it was made from, which stays in the bucket as the copy that was handed in.
     via: { type: String, enum: ATTEMPT_VIA, required: true, default: 'server' },
     sheetKey: { type: String, default: null },
+    // M27 (HON-06): when the nightly clean-up deleted its sheet and the files in its answers, which stay there by name.
+    // Every attempt gets it once its time is over, whether it had any or not.
+    filesDeletedAt: { type: Date, default: null },
     status: { type: String, enum: SUBMISSION_STATUSES, required: true, default: 'in_progress' },
     startedAt: { type: Date, required: true },
     deadlineAt: { type: Date, required: true },
@@ -313,6 +318,8 @@ submissionSchema.index(
   { assessmentId: 1, 'lateAnswers.arrivedAt': 1 },
   { partialFilterExpression: { 'lateAnswers.open': true } },
 );
+// M27: the nightly clean-up's attempts whose files may be past their time.
+submissionSchema.index({ workspaceId: 1, filesDeletedAt: 1, submittedAt: 1 });
 // The hourly sweep's expired attempts.
 submissionSchema.index({ status: 1, deadlineAt: 1 });
 // The public certificate check (/v/<code>, M04b). M19b: a range, never `$type`, which the planner cannot match to an

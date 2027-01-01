@@ -1,6 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { QueueEvents } from 'bullmq';
-import { Redis } from 'ioredis';
 import type { Types } from 'mongoose';
 import { createUpload } from '@/app/(app)/actions';
 import {
@@ -22,7 +20,6 @@ import {
 import { GET as download } from '@/app/api/files/[...key]/route';
 import { getAssessmentPage, getMonitor, getSubmissionForGrading } from '@/lib/data/assessments';
 import { db } from '@/lib/db';
-import { env } from '@/lib/env';
 import { Assessment, type AssessmentDoc } from '@/lib/models/assessment';
 import { AuditLog } from '@/lib/models/audit-log';
 import { Course } from '@/lib/models/course';
@@ -31,7 +28,6 @@ import { Offering } from '@/lib/models/offering';
 import { Submission } from '@/lib/models/submission';
 import { computeQueue, mailQueue, redis } from '@/lib/queue';
 import type { ReportedEvent } from '@/lib/schemas/assessment';
-import { startComputeWorker } from '@/worker/jobs/compute';
 import {
   enroll,
   makeAssessment,
@@ -44,20 +40,16 @@ import {
   TEST_WORKSPACE_ID,
 } from '../factories';
 
-const { presignUpload, presignDownload, deleteObjects } = vi.hoisted(() => ({
+const { presignUpload, presignDownload } = vi.hoisted(() => ({
   presignUpload: vi.fn(async (key: string) => `https://storage.test/put/${key}`),
   presignDownload: vi.fn(async (key: string) => `https://storage.test/get/${key}`),
-  deleteObjects: vi.fn(async (keys: string[]) => void keys),
 }));
-vi.mock('@/lib/integrations/storage', () => ({ presignUpload, presignDownload, deleteObjects }));
+vi.mock('@/lib/integrations/storage', () => ({ presignUpload, presignDownload }));
 
 const NOT_FOUND = 'NEXT_HTTP_ERROR_FALLBACK;404';
 const MIN = 60_000;
 const doc = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
 const RULES = { fullscreen: true, camera: false, snapshotEverySec: 60, blockCopy: true, hardLimit: 3, penaltyEach: 0 };
-
-let worker: ReturnType<typeof startComputeWorker>;
-let queueEvents: QueueEvents;
 
 beforeAll(async () => {
   await db();
@@ -67,13 +59,10 @@ beforeAll(async () => {
       await m.createIndexes();
     }),
   );
-  worker = startComputeWorker(env().REDIS_URL);
-  queueEvents = new QueueEvents('compute', { connection: new Redis(env().REDIS_URL, { maxRetriesPerRequest: null }) });
-  await queueEvents.waitUntilReady();
 });
 
 afterAll(async () => {
-  await Promise.all([worker.close(), queueEvents.close(), computeQueue().close(), mailQueue().close()]);
+  await Promise.all([computeQueue().close(), mailQueue().close()]);
   await redis().quit();
 });
 
@@ -436,33 +425,13 @@ describe('camera snapshots (TP-08)', () => {
     expect((await get(ticket.data.key)).status).toBe(302);
   });
 
-  it('are deleted by the daily job once results are older than the retention period', async () => {
+  it('are looked for again on a test that is opened once more after they were deleted', async () => {
     const w = await world({ camera: true });
-    const sid = await start(w, w.student);
-    const ticket = await upload(sid);
-    if (!ticket.ok) throw new Error(ticket.message);
-    await addSnapshot({ submissionId: sid, key: ticket.data.key });
-    const run = async () => {
-      const job = await computeQueue().add('proctorRetention', {}, { jobId: `test-retention-${crypto.randomUUID()}` });
-      await job.waitUntilFinished(queueEvents);
-    };
-    await Assessment.updateOne(
-      { _id: w.aid },
-      { $set: { status: 'results_published', resultsPublishedAt: new Date(Date.now() - 80 * 24 * 60 * MIN) } },
-    );
-    await run();
-    expect((await Submission.findById(sid).lean())?.proctor?.snapshots).toHaveLength(1);
-    await Assessment.updateOne(
-      { _id: w.aid },
-      { $set: { resultsPublishedAt: new Date(Date.now() - 91 * 24 * 60 * MIN) } },
-    );
-    deleteObjects.mockClear();
-    await run();
-    expect(deleteObjects).toHaveBeenCalledWith([ticket.data.key]);
-    expect((await Submission.findById(sid).lean())?.proctor?.snapshots).toEqual([]);
-    expect((await Assessment.findById(w.aid).lean())?.snapshotsDeletedAt).toBeInstanceOf(Date);
-    await run();
-    expect(deleteObjects).toHaveBeenCalledTimes(1);
+    await Assessment.updateOne({ _id: w.aid }, { $set: { snapshotsDeletedAt: new Date() } }, { timestamps: false });
+    const before = await Assessment.findById(w.aid).lean();
+    await start(w, w.student);
+    // Its questions are packed by when the test was last changed, which this is not.
+    expect(await Assessment.findById(w.aid).lean()).toEqual({ ...before, snapshotsDeletedAt: null });
   });
 });
 

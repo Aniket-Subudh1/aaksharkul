@@ -20,6 +20,12 @@ const KEY = /^([a-f\d]{24})\/([a-z-]+)\/([a-f\d]{24})\/([a-f\d]{24})\/[\w-]+\.[a
 // M21: where a workspace's id stands in a key, for a file that is the platform's own (a run's bank file).
 export const PLATFORM_FILES = '0'.repeat(24);
 
+// M27 (HON-06): how many days the files of a test are kept: its locked paper after the last window closed, for a phone that
+// is still to hand in; the answers' files and sheets after the hand-in or, where it came later, the results; the camera's
+// pictures after the hand-in at the most, as a workspace may choose fewer once results are out (`snapshotRetentionDays`).
+// A year is what the DPDP Rules ask for; the lawyer's word comes with M27's Part 6.
+export const KEPT_DAYS = { paper: 30, answers: 365, pictures: 365 } as const;
+
 // The extension comes from the content type, never from the person's file name.
 export function extFor(contentType: string): string {
   const ext = EXTENSIONS[contentType];

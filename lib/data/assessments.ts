@@ -1749,6 +1749,8 @@ export type GradingView = {
       Record<string, { testCaseId: string; status: RunStatus; timeMs: number | null; memoryKb: number | null }[]>
     >;
     codeGradedAt: Date | null;
+    // M27: when the nightly clean-up deleted the files in its answers.
+    filesDeletedAt: Date | null;
   };
   languages: { key: string; label: string }[];
   // TP-11: questions whose answer is alike another hand-in's — whose, and how alike (0–1). A flag to look at.
@@ -1763,7 +1765,7 @@ export type GradingView = {
     penalty: number;
     events: { type: ProctorEvent; at: Date; counted: boolean; detail: string | null }[];
     snapshots: { key: string; at: Date }[];
-    // When the retention job deleted the snapshots.
+    // When the nightly clean-up deleted the snapshots.
     snapshotsDeletedAt: Date | null;
   } | null;
   previousId: string | null;
@@ -1942,6 +1944,7 @@ export async function getSubmissionForGrading(assessmentId: string, submissionId
         (r) => r.itemId,
       ),
       codeGradedAt: attempt.codeGradedAt ?? null,
+      filesDeletedAt: attempt.filesDeletedAt ?? null,
     },
     languages: languageNames((await getSettings('codeRunner')).languages),
     similar: attempt.similar.map((entry) => ({
@@ -1964,7 +1967,7 @@ export async function getSubmissionForGrading(assessmentId: string, submissionId
             detail: e.detail ?? null,
           })),
           snapshots: (held?.snapshots ?? []).map((snapshot) => ({ key: snapshot.key, at: snapshot.at })),
-          snapshotsDeletedAt: doc.snapshotsDeletedAt ?? null,
+          snapshotsDeletedAt: held?.snapshotsDeletedAt ?? null,
         }
       : null,
     previousId: previous ? String(previous._id) : null,

@@ -7594,3 +7594,46 @@ What a reader of an English file may notice: the figures at the top of a scoreca
 - In a browser: `assessments`, `results`, `tests`, `simple-course` (10 pass), then `code`, `proctoring`, `sitting`, `two-languages` and `ux` for everyone it plays (29 pass). The servers wrote no error.
 - The choice, open, measured: at 1366 × 768 the page is 1.8 screens long, at 360 × 800 2.0; nothing goes sideways; what is wrong and both buttons stand clear of the bar at the foot.
 - `npm run check`: lint (one warning, in `tests/integration/meetings.test.ts`, there before), types and 2,383 unit tests pass; `npm run test:edge`: 29 pass.
+
+### 2027-01-02 · M27/T8, nothing of a test is kept for ever · Claude Code
+
+**Created**
+
+- `lib/data/past-files.ts` (`pastFiles`): the files of a workspace's tests that are past their time, found by listing each test's own folders. Nothing goes until `erase` is called for what was found.
+- `scripts/past-files.ts`: the same list for tonight or any other day, by workspace and test. It deletes nothing.
+- `tests/integration/retention.test.ts`: six cases, for what goes and for what stays.
+
+**Changed**
+
+- `worker/jobs/compute.ts` (`proctorRetention`): every night, locked papers go 30 days after the last window closed; the files in answers and the sealed sheets a year after the hand-in, or after the results where they came later; camera pictures after the days the workspace chose, counted from the results or a later hand-in, and a year after the hand-in where results never go out. Before, only pictures were ever deleted, and only after results.
+- `lib/domain/uploads.ts` (`KEPT_DAYS`), `lib/domain/sitting.ts` (`papersOf`): the days, and a test's folder of papers.
+- `lib/models/submission.ts`: `filesDeletedAt`, `proctor.snapshotsDeletedAt`, and the index the clean-up reads by. Indexes have to be synced with the deploy, as its steps do.
+- `getSubmissionForGrading`, `components/grading-view.tsx`: an answer whose files are gone still names them and says when they were deleted; the line on deleted pictures is now each attempt's own.
+- `startAttempt`: a test opened again after its pictures were deleted is looked at once more.
+- Words: Settings → Proctoring, the platform's Health page. Comments in `lib/models/assessment.ts`, `lib/schemas/jobs.ts`, `lib/integrations/storage.ts`.
+- `tests/integration/proctoring.test.ts` (its case on deletion moved to the new file), `tests/integration/isolation.test.ts`.
+- Documents: 02 §11, 03 §5.10, `milestones/M20c-sittings.md` §5, `milestones/M27-exams.md` §5.1, §11, §13; this file.
+
+**Not done**
+
+- Pictures closed to reviewers once the time for appeals is over, and files kept longer while a request is open: both need what Parts 6 and 7 build (T52).
+- The days as dated settings of the platform: T46, with the lawyer's answers. Until then they stand in `KEPT_DAYS`.
+- A suspended workspace's files stay, as no nightly job visits one.
+- The privacy policy is the superadmin's own text (Selling → Settings): these times belong in it, and nobody has written them there.
+
+**Assumptions**
+
+- A year for answers and sheets, and 30 days for papers, are the milestone's §11. A workspace may still keep its pictures for fewer days (90 unless it chose otherwise), although the Rules are read there as "a year at least": whether that holds for pictures is the lawyer's question (§19).
+- A test whose hand-ins never all arrived keeps its locked paper, as bringing them in still needs it.
+- The questions themselves stay in `papers`, and marks, comments and written answers stay in the attempt.
+
+**Open questions** — none new. Before this goes live, the owner sees the list `scripts/past-files.ts` makes of the live data. By the dates nothing there can be due yet: the first test at the edge was taken after 26 Dec 2026, and no result is 90 days old.
+
+**Verification**
+
+- AC-M27-08: `npx vitest run --project integration retention.test`: 6 pass. Each of nine safeguards (the last window, a test opened again meanwhile, a file an attempt within its time names, the age of a file nobody names, the results' date and the like) was taken out in turn, and each time a case failed.
+- The other integration files the change touches (`assessments`, `tests-own`, `tests`, `results`, `build`, `code`, `proctoring`, `isolation`, `sittings`, `pack`, `uploads` and those these names match), with `retention`, 17 in all: 260 pass.
+- In a browser: `assessments` and `proctoring`, and `ux` for an admin and the superadmin: 4 pass. The servers wrote no error.
+- A hand-in whose files and pictures are gone, looked at and measured at 1366 × 768 and 360 × 800: 1.0 and 1.3 screens. A long file name pushed the phone's page 286 px to the side; it breaks now, and nothing goes sideways.
+- `scripts/past-files.ts` on the browser suite's database for today, 1 Mar 2027, 1 Jun 2027 and 2 Jan 2029: 0, 2, 2 and 7 files, each by its test; nothing was deleted. It has not been run on the live data.
+- `npm run check`: lint (one warning, in `tests/integration/meetings.test.ts`, there before), types and 2,384 unit tests pass; `npm run test:edge`: 29 pass.

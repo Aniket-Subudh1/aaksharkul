@@ -656,7 +656,8 @@ On every path but one: `Content-Security-Policy: frame-ancestors 'none'; base-ur
 
 - Before a proctored attempt the lobby lists exactly what is watched, with the limit and the penalty, and **Start** opens a window that says it again with the clock, where the taker ticks that they read it; `startAttempt` refuses a new attempt without the tick.
 - No audio, screen recording, continuous video, face recognition or automated verdict of cheating. Warnings are facts with times for a teacher to judge; a grader can waive the penalty (audited). Blocking copy, paste, right-click and developer keys is a deterrent the server cannot enforce, so every try is recorded.
-- Snapshots are readable by the test's staff only, never by the person in them, and are deleted `snapshotRetentionDays` after results.
+- Snapshots are readable by the test's staff only, never by the person in them, and are deleted `snapshotRetentionDays` after results, or after the hand-in where that came later; where results never go out, a year after the hand-in.
+- M27 (HON-06): a test's other files have an end too (`KEPT_DAYS`, `lib/domain/uploads.ts`). Its locked papers go 30 days after the last window closed; the files in answers and the sealed sheets a year after the hand-in or the results, whichever came later. `pastFiles` (`lib/data/past-files.ts`) finds them each night by listing the test's own folders, so a file no record names goes as well, and a file an attempt within its time names stays. The attempt keeps the names of its files and the day they went (`filesDeletedAt`). `scripts/past-files.ts` lists what would go on any day and deletes nothing: run it before a time in `KEPT_DAYS` changes.
 
 ### 5.11 AI data policy — `lib/integrations/ai.ts`
 

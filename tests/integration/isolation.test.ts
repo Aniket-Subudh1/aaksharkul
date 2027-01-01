@@ -53,6 +53,7 @@ import * as offerings from '@/lib/data/offerings';
 import * as orders from '@/lib/data/orders';
 import * as ownership from '@/lib/data/ownership';
 import * as papers from '@/lib/data/papers';
+import * as pastFilesOf from '@/lib/data/past-files';
 import * as payouts from '@/lib/data/payouts';
 import * as enrolment from '@/lib/data/enrolment';
 import * as handLimit from '@/lib/data/hand-limit';
@@ -1249,6 +1250,9 @@ const TABLE: Record<string, Entry> = {
     skip: 'the console’s: changes the listings of the workspace it names, and of no other (store-listings.test.ts)',
   },
   'ownership.passOwnership': { skip: 'inside the transfer actions’ transaction (platform.test.ts, people.test.ts)' },
+  'past-files.pastFiles': {
+    skip: 'a job: the files of the workspace in scope, listed by a prefix that begins with its id (retention.test.ts)',
+  },
   'papers.bankTopics': {
     a: (c) => papers.bankTopics({ offeringId: c.A.offering._id, ownerIds: [] }),
     b: (c) => papers.bankTopics({ offeringId: c.B.offering._id, ownerIds: [] }),
@@ -1759,6 +1763,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   orders,
   ownership,
   papers,
+  'past-files': pastFilesOf,
   payouts,
   people,
   platform,

@@ -40,6 +40,7 @@ import { cn } from '@/lib/cn';
 import { normalizeBlank } from '@/lib/domain/grading';
 import { assessmentPath } from '@/lib/domain/test-links';
 import {
+  formatDate,
   formatDateTime,
   formatDuration,
   formatTime,
@@ -850,9 +851,19 @@ function AnswerView({ item, answer, view }: { item: TeacherItem; answer: AnswerV
       <p className="text-muted-foreground text-[0.8125rem]">No answer.</p>
     );
   }
-  return answer.files.length === 0 ? (
-    <p className="text-muted-foreground text-[0.8125rem]">No files.</p>
-  ) : (
+  if (answer.files.length === 0) return <p className="text-muted-foreground text-[0.8125rem]">No files.</p>;
+  const { filesDeletedAt } = view.submission;
+  if (filesDeletedAt) {
+    return (
+      <p className="text-[0.8125rem] wrap-anywhere">
+        {answer.files.map((file) => file.fileName).join(', ')}{' '}
+        <span className="text-muted-foreground">
+          · deleted on {formatDate(filesDeletedAt)}, as files are kept a year
+        </span>
+      </p>
+    );
+  }
+  return (
     <div className="flex flex-wrap gap-3">
       {answer.files.map((file) => (
         <a

@@ -39,6 +39,7 @@ import { draftQuestions } from '@/lib/integrations/ai';
 import { closeRoom, muteMicrophone, roomPeople, setRights, tell } from '@/lib/integrations/live';
 import { runProgram } from '@/lib/integrations/code-runner';
 import { paperOf, readOnce } from '@/lib/data/papers';
+import { pastFiles } from '@/lib/data/past-files';
 import { awaitsSittings } from '@/lib/data/sittings';
 import { deleteObjects, dropParts, headSize } from '@/lib/integrations/storage';
 import { formatDateTime } from '@/lib/format';
@@ -439,44 +440,16 @@ async function assessmentSweep(now: Date): Promise<void> {
   log.info('assessment sweep', { reminded, toldOf, handedIn, released });
 }
 
-// The daily scheduler `proctorRetention` (M04b TP-08): the camera snapshots of tests whose results went out
-// more than `snapshotRetentionDays` ago are deleted from storage, then from their attempts, and the test is marked
-// done. Storage goes first, so a crash between the two only repeats a deletion.
+// The nightly scheduler `proctorRetention` (M04b TP-08; M27 HON-06): the camera's pictures, and with them the locked
+// papers, the sealed sheets and the files in answers, once their time is over (`pastFiles`). The files go before the
+// records say so, so a crash between the two only repeats a deletion.
 async function proctorRetention(now: Date): Promise<void> {
-  const stored = await Setting.findOne({ key: 'proctoring' }, { value: 1 }).lean();
-  const { snapshotRetentionDays } = SETTINGS.proctoring.schema.parse(stored?.value ?? {});
-  const tests = await Assessment.find(
-    {
-      'proctoring.camera': true,
-      snapshotsDeletedAt: null,
-      resultsPublishedAt: { $lt: new Date(now.getTime() - snapshotRetentionDays * 24 * 60 * MINUTE_MS) },
-    },
-    { _id: 1 },
-  )
-    .limit(50)
-    .lean();
-  let deleted = 0;
-  for (const test of tests) {
-    // At most PROCTOR_LIMITS.snapshots keys per attempt, so a batch of 100 attempts is at most 24,000 keys.
-    for (let batch = 0; batch < 1000; batch++) {
-      const attempts = await Submission.find(
-        { assessmentId: test._id, 'proctor.snapshots.0': { $exists: true } },
-        { proctor: 1 },
-      )
-        .limit(100)
-        .lean();
-      if (attempts.length === 0) break;
-      const keys = attempts.flatMap((attempt) => attempt.proctor?.snapshots.map((snapshot) => snapshot.key) ?? []);
-      await deleteObjects(keys);
-      await Submission.updateMany(
-        { _id: { $in: attempts.map((attempt) => attempt._id) } },
-        { $set: { 'proctor.snapshots': [] } },
-      );
-      deleted += keys.length;
-    }
-    await Assessment.updateOne({ _id: test._id }, { $set: { snapshotsDeletedAt: now } });
+  const deleted = { paper: 0, answers: 0, pictures: 0 };
+  for await (const { what, files, erase } of pastFiles(now)) {
+    await erase();
+    deleted[what] += files.length;
   }
-  log.info('proctor retention', { tests: tests.length, deleted });
+  log.info('files past their time', deleted);
 }
 
 // `compute/gradeCode` (TP-09, LAB-05): each answered code question of a handed-in attempt is run on all its

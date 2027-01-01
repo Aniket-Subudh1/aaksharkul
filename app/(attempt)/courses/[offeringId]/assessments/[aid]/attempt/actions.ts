@@ -99,6 +99,7 @@ async function startOf(viewer: Viewer, assessmentId: string) {
       results: 1,
       lateAnswers: 1,
       pack: 1,
+      snapshotsDeletedAt: 1,
       updatedAt: 1,
     },
   ).lean();
@@ -171,6 +172,10 @@ export const startAttempt = action({ input: StartAttempt, can: 'member' }, async
     const [own] = paperId ? await papersInMemory()([paperId]) : [];
     const paper = await buildPaper(assessment, own ?? null, String(_id));
     const first = assessment.sections[0];
+    // M27: opened again after its pictures were deleted, a test is looked at each night once more.
+    if (assessment.snapshotsDeletedAt) {
+      await Assessment.updateOne({ _id: assessmentId }, { $set: { snapshotsDeletedAt: null } }, { timestamps: false });
+    }
     const attempt = {
       _id,
       assessmentId,

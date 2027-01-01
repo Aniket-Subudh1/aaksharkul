@@ -368,7 +368,7 @@ const assessmentSchema = new Schema(
       ),
       default: null,
     },
-    // When the daily proctorRetention job deleted this test's camera snapshots.
+    // When the nightly clean-up deleted the last of this test's camera snapshots; until then it is looked at each night.
     snapshotsDeletedAt: { type: Date, default: null },
     // Open or closed is derived from the dates and now (windowState, lib/domain/attempts.ts).
     status: { type: String, enum: ASSESSMENT_STATUSES, required: true, default: 'draft' },
@@ -398,7 +398,7 @@ assessmentSchema.index({ 'items.coIds': 1 });
 assessmentSchema.index({ ownerIds: 1, closesAt: -1, _id: -1 });
 // The hourly sweep's tests whose results go out by themselves once closed (TP-11).
 assessmentSchema.index({ 'results.release': 1, status: 1, closesAt: 1 });
-// The daily proctorRetention job: tests with camera snapshots whose results went out long enough ago.
+// The nightly clean-up's tests with camera snapshots (`pastFiles`, lib/data/past-files.ts).
 assessmentSchema.index({ 'proctoring.camera': 1, snapshotsDeletedAt: 1, resultsPublishedAt: 1 });
 // M20b (TST-02, TST-03): the tests a student may take without a link, by what gave them, and a helper's tests; then
 // every standalone test of the workspace (`offeringId` null), for whoever has `tests.manage`. The latest closing first.

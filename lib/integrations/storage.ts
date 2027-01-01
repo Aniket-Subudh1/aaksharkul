@@ -311,7 +311,7 @@ export async function uploadFromFile(
 
 export type StoredObject = { key: string; size: number; modifiedAt: Date };
 
-// Every object under a prefix, for the scripts that keep the database's copies (a few hundred at most).
+// Every object under a prefix: the database's copies, and the files of one test for the nightly clean-up.
 export async function listObjects(prefix: string, target: StorageTarget): Promise<StoredObject[]> {
   const { s3: store, bucket } = bucketOf(target);
   const found: StoredObject[] = [];

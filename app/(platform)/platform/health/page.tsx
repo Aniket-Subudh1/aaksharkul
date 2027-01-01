@@ -37,7 +37,7 @@ const JOB: Partial<Record<string, string>> = {
   draftQuestions: 'Draft questions',
   makeTestFile: 'Make a test’s file',
   makeExport: 'Make a file to download',
-  proctorRetention: 'Remove old proctoring photos',
+  proctorRetention: 'Remove old papers, answer files and photos',
   releaseFiles: 'Remove files no lesson uses',
   uploadSweep: 'Remove videos no lesson took and old files',
   internalMarks: 'Work out internal marks',
