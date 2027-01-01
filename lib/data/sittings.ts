@@ -71,10 +71,11 @@ const CHECKED_MS = 5_000;
 // What a device needs to sit a test at the edge (EXM-02): a signed ticket, where the locked paper is, and the order this
 // attempt has its questions and options in. Only our server can work the order out, because an ordering question never
 // starts in its right one. It names the questions that will be drawn, so it is locked with the paper's own key, which
-// the test's room gives at the start. Null where the test is taken through our server. Nothing is written.
+// the test's room gives at the start. `gzip`: whoever asks can open a squeezed paper. Null where the test is taken through
+// our server. Nothing is written.
 export async function giveTicket(
   test: InWorkspace & { pack: Packed | null | undefined },
-  who: Pick<Ticket, 'studentId' | 'attemptNo' | 'chanceId'> & { closesAt: number },
+  who: Pick<Ticket, 'studentId' | 'attemptNo' | 'chanceId'> & { closesAt: number; gzip: boolean },
   about: Pick<Kit, 'title' | 'path' | 'takerName' | 'timed' | 'shared' | 'atOnce' | 'countsLate'>,
   now: Date,
   planOf: typeof readPack,
@@ -82,7 +83,7 @@ export async function giveTicket(
 ): Promise<Kit | null> {
   const { workspaceId, assessmentId, pack } = test;
   if (!pack || !hasEdge()) return null;
-  const { closesAt, ...person } = who;
+  const { closesAt, gzip, ...person } = who;
   const names = { pack: pack.sha256, pool: pack.pool ?? null };
   const submissionId = await attemptIdOf({ assessmentId, ...person }, pack.keyName);
   const { paper } = await paperFromPack(await planOf({ workspaceId, assessmentId }, names), submissionId, read);
@@ -90,6 +91,8 @@ export async function giveTicket(
     paper.map(({ _id, order }) => ({ id: String(_id), order: order ?? null })) satisfies PaperOrder,
   );
   const notAfter = closesAt + AFTER_MS;
+  const small = gzip ? pack.small : null;
+  const file = paperFile({ workspaceId, assessmentId }, names.pack, small ? 'small' : 'pack');
   const [ticket, url, locked] = await Promise.all([
     ticketOf({
       v: 1,
@@ -100,7 +103,7 @@ export async function giveTicket(
       givenAt: now.getTime() - CHECKED_MS,
       notAfter,
     }),
-    presignDownload(paperFile({ workspaceId, assessmentId }, names.pack, 'pack'), 'paper'),
+    presignDownload(file, 'paper'),
     lock(order, await packKeyOf(assessmentId, names.pack, pack.keyName), new Uint8Array(randomBytes(12))),
   ]);
   return {
@@ -109,7 +112,7 @@ export async function giveTicket(
     socket: sittingAddress(),
     notAfter,
     submissionId,
-    pack: { url, sha256: names.pack, bytes: pack.bytes },
+    pack: { url, sha256: names.pack, bytes: small ?? pack.bytes },
     order: Buffer.from(locked).toString('base64'),
   };
 }

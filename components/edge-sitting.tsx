@@ -77,7 +77,8 @@ export async function forget(aid: string): Promise<void> {
 export async function prepare(aid: string, key: string): Promise<Prepared> {
   const before = await kept(aid);
   if (before && before.key === key) return { is: 'ready', kit: before.kit, paper: before.paper };
-  const given = await sittingTicket({ assessmentId: aid }).catch(() => null);
+  const gzip = 'DecompressionStream' in window;
+  const given = await sittingTicket({ assessmentId: aid, gzip }).catch(() => null);
   if (!given) return { is: 'unheard' };
   if (!given.ok) return { is: 'refused', message: given.message };
   const kit = given.data;

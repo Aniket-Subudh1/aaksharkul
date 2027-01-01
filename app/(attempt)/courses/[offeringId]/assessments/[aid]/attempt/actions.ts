@@ -47,7 +47,7 @@ import { Submission } from '@/lib/models/submission';
 import { limit } from '@/lib/rate-limit';
 import {
   AddSnapshot,
-  AssessmentRef,
+  TicketRequest,
   EnterSection,
   FlagItem,
   GradePreview,
@@ -210,7 +210,7 @@ export const startAttempt = action({ input: StartAttempt, can: 'member' }, async
 // start; the rules are agreed to there. Asked again, by this device or another, it is for the same sitting. A person's
 // extra minutes count here, so one who is still writing after the close can go on with another device; the test's room
 // begins nothing new by then. Null when the test, or an attempt of theirs that runs, is taken through our server.
-export const sittingTicket = action({ input: AssessmentRef, can: 'member' }, async ({ assessmentId }, viewer) => {
+export const sittingTicket = action({ input: TicketRequest, can: 'member' }, async ({ assessmentId, gzip }, viewer) => {
   const start = await startOf(viewer, assessmentId);
   const { offeringId, assessment, now, made, running, extraMin, windows } = start;
   if (running || !assessment.pack) return null;
@@ -219,7 +219,7 @@ export const sittingTicket = action({ input: AssessmentRef, can: 'member' }, asy
   const { chanceId, closesAt } = where.window;
   return giveTicket(
     { workspaceId: await workspaceInScope(), assessmentId, pack: assessment.pack },
-    { studentId: viewer.id, attemptNo: made.length + 1, chanceId, closesAt: closesAt.getTime() },
+    { studentId: viewer.id, attemptNo: made.length + 1, chanceId, closesAt: closesAt.getTime(), gzip },
     {
       title: assessment.title,
       path: assessmentPath(offeringId, assessmentId),

@@ -343,7 +343,10 @@ export async function AssessmentBuilder({
             {checks.map((check) => (
               <li
                 key={check.text}
-                className={cn('flex items-center gap-2', !check.ok && !check.note && 'text-warning font-medium')}
+                className={cn(
+                  'flex items-center gap-2 [&>svg]:shrink-0',
+                  !check.ok && !check.note && 'text-warning font-medium',
+                )}
               >
                 {check.ok ? (
                   <CheckCircleIcon weight="fill" className="text-success size-4" />

@@ -24,8 +24,11 @@ const keyOf = (key: string, use: 'encrypt' | 'decrypt') => {
   return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, [use]);
 };
 
-export async function lock(text: string, key: string, iv: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
-  const data = new TextEncoder().encode(text);
+type Bytes = Uint8Array<ArrayBuffer>;
+
+// M27 (EXM-10): given as gzip makes them, the words are locked small. What is locked cannot be made smaller.
+export async function lock(words: string | Bytes, key: string, iv: Bytes): Promise<Bytes> {
+  const data = typeof words === 'string' ? new TextEncoder().encode(words) : words;
   const locked = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await keyOf(key, 'encrypt'), data);
   const file = new Uint8Array(IV + locked.byteLength);
   file.set(iv);
@@ -33,10 +36,23 @@ export async function lock(text: string, key: string, iv: Uint8Array<ArrayBuffer
   return file;
 }
 
-export async function unlock(file: Uint8Array<ArrayBuffer>, key: string): Promise<string> {
+// The words of a locked file, squeezed or not. What is squeezed begins with gzip's own two bytes, as no text of ours does.
+export async function unlock(file: Bytes, key: string): Promise<string> {
   const iv = file.subarray(0, IV);
-  const text = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, await keyOf(key, 'decrypt'), file.subarray(IV));
-  return new TextDecoder().decode(text);
+  const data = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, await keyOf(key, 'decrypt'), file.subarray(IV));
+  const words = new Uint8Array(data);
+  if (words[0] !== 0x1f || words[1] !== 0x8b) return new TextDecoder().decode(words);
+  return new Response(new Blob([words]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+}
+
+// What a phone fetches before a test, in bytes, and how long that takes on a slow line (slow 4G, 1.6 Mbit a second). The
+// teacher is asked to look at a heavy one.
+const HEAVY = { words: 300_000, pictures: 1_000_000 };
+const SLOW = 1_600_000 / 8;
+export function paperWeight(words: number, pictures: number): { bytes: number; seconds: number; heavy: boolean } {
+  const bytes = words + pictures;
+  const heavy = words > HEAVY.words || pictures > HEAVY.pictures;
+  return { bytes, seconds: Math.ceil(bytes / SLOW), heavy };
 }
 
 // The questions of one attempt as its student is shown them, on the device: the pack's own and the ones drawn at the

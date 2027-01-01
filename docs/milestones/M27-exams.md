@@ -615,7 +615,7 @@ Nothing new in MongoDB but what §5.9 names for the camera. The pieces:
 | The phone, IndexedDB `exam` | `kits` (one a test), `papers` (the locked file, by its hash), `journal` (each change, by attempt and counter), `shots` (pictures and pages waiting to go) | until the service has said that it has every answer and every file; then nothing is left. The journal takes the place of Part 1's `lms-owed` |
 | The sitting (one Durable Object an attempt) | as today, with the questions it drew **stored** the first time; `events` of the camera kind ≤ 200, names of pictures ≤ 200, runs of a program ≤ 200 | 30 days after the hand-in |
 | The room | in parts of about 500 students each (one part under 500, 64 at 32,000, 128 from 64,000), written into the kit, so a test never changes its parts; for a test with hall tickets, a keyed hash of each roll number and PIN | until the last window closes |
-| R2 | the locked paper (version 2: compressed, then locked), the pool, the sheets, answer files, pages, pictures | §11, by the year's rule |
+| R2 | the locked paper, plain and small (§8.2), the pool, the sheets, answer files, pages, pictures | §11, by the year's rule |
 
 A hall ticket's PIN is six digits worked out from the attempt and a key only our server holds, printed on the ticket and never stored.
 
@@ -914,9 +914,9 @@ Once all sheets of a test are in, its queue is no longer read every five seconds
 
 ### 8.2 A small paper (Part 1)
 
-`packPaper` compresses the paper's words (gzip) before it locks them, and names the version in the kit (`v: 2`). The page opens it with the browser's own `DecompressionStream`; browsers without one (before Chrome 80, Safari 16.4 and Firefox 113) say so when they ask for the kit and get version 1, which stays. Nothing else knows the difference. The pool and the sheets stay as they are: no phone downloads them.
+`packPaper` stores the paper twice: as today, and made small (gzip, at its strongest) before it is locked with the same key. A page says whether its browser has a `DecompressionStream` when it asks for the kit, and is given the address of the small file; one without (before Chrome 80, Safari 16.4 and Firefox 113), a page from before the deploy and the student app say nothing and get the other. Nothing else knows the difference: the kit looks the same, and `unlock` sees by a file's first two bytes what it holds. The pool and the sheets stay as they are: no phone downloads them.
 
-Publishing and every change of questions work out the paper's weight (§10.2). Over the limit the teacher reads: "This paper is 2.4 MB. On a slow phone it takes 12 seconds to arrive. The pictures of questions 7 and 31 are the largest." It warns and never blocks.
+While a test is a draft its page works out the paper's weight (§10.2). Over the limit the teacher reads it among the checks and in the question before publishing: "This paper is 2.4 MB and takes 12 seconds to arrive on a slow phone." It warns and never blocks. From Part 2 on it counts the pictures too and names the largest: "The pictures of questions 7 and 31 are the largest."
 
 ### 8.3 A question's content (Part 2)
 
@@ -1067,7 +1067,7 @@ A 201st question, or a sheet that would pass 2 MB with its late answers, is refu
 
 ### 10.2 A paper's weight — `paperWeight(words, pictures)`, `lib/domain/pack.ts`
 
-The locked words after compressing, and the sum of the pictures. It asks the teacher to look when the words are over 300 KB or the pictures over 1 MB. Seconds to arrive on slow 4G (1.6 Mbit a second), rounded up: 104 KB → 1, 1,854 KB → 10, 2.4 MB → 12. The limits are constants in one place.
+The words after compressing, and the sum of the pictures, in bytes (a KB is a thousand). It asks the teacher to look when the words are over 300 KB or the pictures over 1 MB. A draft's words are those of its stored questions, which is near enough to what is packed; under 300 KB before compressing, they are not compressed to find out. Seconds to arrive on slow 4G (1.6 Mbit a second), rounded up: 104 KB → 1, 1,854 KB → 10, 2.4 MB → 12. The limits are constants in one place.
 
 ### 10.3 What a question still needs — `itemProblems(item, place)`, `lib/domain/questions.ts`
 
@@ -1554,7 +1554,7 @@ The times under "Today" of Part 2 are a model. They are measured with five to ei
 - **Late answers** hold from the deploy on for every page opened after it, also of a test that is running. A page opened before goes on to its end as it began. The new page needs the new service, which is the order above. A draft an old page left on a device is not read by the new one: no real test is taken before the first customer comes.
 - **The old question window** stays until the sheet has taken its last caller, then it is deleted in the same part. **The old road of a test** likewise in Part 4: first all new tests, then, when no attempt is open on it, its code.
 - **Settings that change what a school sees** (a second person approves, levels, patterns) are off or as today until somebody turns them on.
-- **Switching back:** each part is a deploy of its own. The sheet reads and writes the questions there are, so the old window could return; a compressed paper is packed again as version 1 by one constant; marking by plan is chosen for each exam, and the simple marking stays for everybody else.
+- **Switching back:** each part is a deploy of its own. The sheet reads and writes the questions there are, so the old window could return; the plain paper is still stored beside the small one, and one line decides which is given; marking by plan is chosen for each exam, and the simple marking stays for everybody else.
 - **What the owner does, in no part before its time:** the names of markers at a first school; the lawyer's and the accountant's answers (§19) before Parts 6 and the shop; a phone number for care and grievance.
 
 ## 14. Tasks

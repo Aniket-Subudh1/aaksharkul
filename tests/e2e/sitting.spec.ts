@@ -245,6 +245,43 @@ test('a silent line is noticed and the answer sent again; at the end of its time
   await expect(taking.getByRole('heading', { name: /^Handed in at / })).toBeVisible({ timeout: 45_000 });
 });
 
+// M27 (EXM-10, AC-M27-04): the paper comes squeezed; a browser from before 2020 says it cannot open that.
+test('an old browser and one of today show the same questions', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const faculty = await signedInPage(browser, 'faculty1@seed.example.test');
+  const path = await newTest(faculty, `Same paper ${run}`, Date.now() - 5 * 60_000);
+  await addQuestion(faculty, 'One answer', 'π × r² = ? वृत्त का क्षेत्रफल', null, 'option');
+  await addQuestion(faculty, 'Number', '√16 = ?', null, 'number');
+  await publish(faculty);
+
+  const shown: string[][] = [];
+  for (const [email, kind] of [
+    ['student10@seed.example.test', 'small'],
+    ['student11@seed.example.test', 'pack'],
+  ] as const) {
+    const student = await signedInPage(browser, email);
+    if (kind === 'pack')
+      await student.context().addInitScript(() => Reflect.deleteProperty(window, 'DecompressionStream'));
+    const fetched: string[] = [];
+    student.on('request', (request) => {
+      const [, name] = /\/packs\/.*\.(\w+)$/.exec(new URL(request.url()).pathname) ?? [];
+      if (name) fetched.push(name);
+    });
+    await student.goto(path);
+    await ready(student);
+    expect(new Set(fetched)).toEqual(new Set([kind]));
+    const taking = await startTest(student, 'written test');
+    const question = taking.locator('.prose-lms').first();
+    const first = await question.innerHTML();
+    await taking.getByText('Yes', { exact: true }).click();
+    await taking.getByRole('button', { name: 'Save and next' }).click();
+    await expect(taking.getByText('√16 = ?')).toBeVisible();
+    shown.push([first, await question.innerHTML()]);
+  }
+  expect(shown[0][0]).toContain('वृत्त का क्षेत्रफल');
+  expect(shown[1]).toEqual(shown[0]);
+});
+
 // J2 and J4.
 test('its teacher sees how many, gives minutes, writes to everyone and ends it; a student taken out cannot start', async ({
   browser,

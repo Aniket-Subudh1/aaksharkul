@@ -1,4 +1,6 @@
 import 'server-only';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import { cacheLife, cacheTag } from 'next/cache';
 import { cache } from 'react';
 import { notFound } from 'next/navigation';
@@ -43,6 +45,7 @@ import { rubricTotal } from '@/lib/domain/grading';
 import { markingOf, partChoices, testParts } from '@/lib/domain/marking';
 import { openOn } from '@/lib/domain/membership';
 import { AppError } from '@/lib/errors';
+import { formatBytes } from '@/lib/format';
 import { aiConfigured } from '@/lib/integrations/ai';
 import { hasEdge } from '@/lib/integrations/edge';
 import {
@@ -58,6 +61,7 @@ import {
   type StartCheck,
   type WindowState,
 } from '@/lib/domain/attempts';
+import { paperWeight, sitsAtEdge } from '@/lib/domain/pack';
 import { distinctPapers } from '@/lib/domain/papers';
 import { pageAcross } from '@/lib/domain/pages';
 import { difficultyLabel, discriminationLabel } from '@/lib/domain/results';
@@ -961,7 +965,7 @@ export async function getBuilder(assessmentId: string): Promise<Builder> {
     results: rulesOf(doc),
     missingCos: credit ? items.flatMap((item, i) => (item.coIds.length === 0 ? [i + 1] : [])) : [],
     aiDrafts: doc.items.flatMap((item, i) => (item.aiDraft ? [i + 1] : [])),
-    problems: problemsOf(doc),
+    problems: [...problemsOf(doc), ...(await weightOf(doc))],
     corrections: (doc.corrections ?? []).map((c) => ({
       itemId: String(c.itemId),
       kind: c.kind,
@@ -2445,6 +2449,17 @@ export async function listToGrade(): Promise<ToGradeRow[]> {
 }
 
 const problemsOf = (test: AssessmentDoc) => testProblems({ ...test, showExplanations: rulesOf(test).showExplanations });
+
+// M27 (EXM-10): a paper that phones fetch before the start and that is long in coming. Weighed by what is stored, which
+// is near enough to what is packed; one that is light before it is squeezed is not squeezed to find out.
+async function weightOf(test: AssessmentDoc): Promise<Problem[]> {
+  if (test.status !== 'draft' || !sitsAtEdge(test)) return [];
+  const words = JSON.stringify([test.items, test.sections]);
+  if (!paperWeight(Buffer.byteLength(words), 0).heavy) return [];
+  const { bytes, seconds, heavy } = paperWeight((await promisify(gzip)(words)).length, 0);
+  const text = `This paper is ${formatBytes(bytes)} and takes ${seconds} seconds to arrive on a slow phone`;
+  return heavy ? [{ text, stops: false }] : [];
+}
 
 // M20 (SMP-07): publishing an assessment, from the Assessments tab and for a quiz step from Lessons: every check, the
 // write and its audit, and the course's students told unless asked not to. Callers check who may.

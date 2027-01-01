@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { handInAttempts } from '@/lib/data/attempts';
 import { packContents } from '@/lib/data/papers';
 import { endedIn } from '@/lib/domain/attempts';
@@ -33,17 +34,19 @@ async function store(test: Test): Promise<Packed | null> {
   const name = sha256(text);
   // Packed again, a test keeps its key: who has opened its page holds a paper and an attempt's id made with it.
   const keyName = test.pack ? (test.pack.keyName ?? null) : await paperKeyName();
-  let bytes = test.pack?.sha256 === name ? test.pack.bytes : null;
-  if (bytes === null) {
-    const key = await packKeyOf(file.assessmentId, name, keyName);
-    const locked = await lock(text, key, new Uint8Array(randomBytes(12)));
-    await putObject(paperFile(file, name, 'pack'), locked, 'application/octet-stream');
-    bytes = locked.byteLength;
-  }
+  const key = await packKeyOf(file.assessmentId, name, keyName);
+  const put = async (kind: 'pack' | 'small', words: Parameters<typeof lock>[0]) => {
+    const locked = await lock(words, key, new Uint8Array(randomBytes(12)));
+    await putObject(paperFile(file, name, kind), locked, 'application/octet-stream');
+    return locked.byteLength;
+  };
+  const kept = test.pack?.sha256 === name ? test.pack : null;
+  const bytes = kept?.bytes ?? (await put('pack', text));
+  const small = kept?.small ?? (await put('small', gzipSync(text, { level: 9 })));
   const drawn = contents.pool && JSON.stringify(contents.pool);
   const pool = drawn && sha256(drawn);
   if (pool && pool !== test.pack?.pool) await putObject(paperFile(file, pool, 'pool'), drawn, 'application/json');
-  return { sha256: name, bytes, pool, keyName, packedAt: new Date(), settledAt: null };
+  return { sha256: name, bytes, small, pool, keyName, packedAt: new Date(), settledAt: null };
 }
 
 const windowsOf = (test: Test): RoomOpening['windows'] =>
@@ -100,7 +103,8 @@ export async function packPaper({ assessmentId }: PackPaperJob): Promise<void> {
   });
   if (test.endedAt) await endHere(test, test.endedAt);
   if (next?.pool) await queuePackBefore(assessmentId, test.opensAt);
-  if (next?.sha256 === test.pack?.sha256 && next?.pool === test.pack?.pool) return;
+  const same = (['sha256', 'small', 'pool'] as const).every((name) => next?.[name] === test.pack?.[name]);
+  if (same) return;
   // Not a change to the test as its readers know it, so `updatedAt` stays.
   const written = await Assessment.updateOne(
     { _id: test._id, updatedAt: test.updatedAt },
@@ -109,5 +113,5 @@ export async function packPaper({ assessmentId }: PackPaperJob): Promise<void> {
   );
   // The test was changed meanwhile: what was packed may be old.
   if (written.matchedCount === 0) await queuePack(assessmentId);
-  else log.info('paper packed', { assessmentId, bytes: next?.bytes ?? 0, draws: Boolean(next?.pool) });
+  else log.info('paper packed', { assessmentId, bytes: next?.small ?? 0, draws: Boolean(next?.pool) });
 }

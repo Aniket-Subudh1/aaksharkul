@@ -356,6 +356,8 @@ const assessmentSchema = new Schema(
         {
           sha256: { type: String, required: true },
           bytes: { type: Number, required: true },
+          // M27 (EXM-10): the size of the same pack squeezed, a file of its own; none before M27.
+          small: { type: Number, default: null },
           pool: { type: String, default: null },
           // M27: the name of the key its papers and attempts' ids are made with (`paperKeyName`); none before M27.
           keyName: { type: String, default: null },

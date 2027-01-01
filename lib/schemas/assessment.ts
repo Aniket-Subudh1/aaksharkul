@@ -233,6 +233,8 @@ export const SaveInstructions = z.object({ assessmentId: objectId, instructions:
 
 // M04b: an assessment is found by its own id; access comes from it (its course or its owners), never from a posted course.
 export const AssessmentRef = z.object({ assessmentId: objectId });
+// M27 (EXM-10): whether the device can open a squeezed paper. A page from before M27 and the student app do not say.
+export const TicketRequest = AssessmentRef.extend({ gzip: z.boolean().default(false) });
 // AC-M05-06: a new attempt starts only once the taker has ticked that they read the rules — on a proctored
 // test, exactly what is watched. Continuing an attempt asks nothing.
 export const StartAttempt = AssessmentRef.extend({ agree: z.stringbool().default(false) });

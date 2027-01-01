@@ -113,7 +113,7 @@ function choice(text: string, over: Item = {}): Item {
 const test = async (items: Item[], over: AnyKeys<AssessmentDoc> = {}) =>
   String((await makeAssessment({ items, durationMin: 30, ...over }))._id);
 const packOf = async (aid: string) => (await Assessment.findById(aid).lean())?.pack ?? null;
-const fileOf = (aid: string, name: string, kind: 'pack' | 'pool') =>
+const fileOf = (aid: string, name: string, kind: Parameters<typeof paperFile>[2]) =>
   files.get(paperFile({ workspaceId: TEST_WORKSPACE_ID, assessmentId: aid }, name, kind));
 const lastTold = () => {
   const last = told.at(-1);
@@ -298,18 +298,41 @@ describe('a paper packed for the edge', () => {
     const first = await packOf(aid);
     await Assessment.updateOne({ _id: aid }, { $set: { title: 'Renamed', closesAt: soon(90) } });
     await packPaper({ assessmentId: aid });
-    expect(putObject).toHaveBeenCalledTimes(1);
+    // As it is and squeezed (M27).
+    expect(putObject).toHaveBeenCalledTimes(2);
     expect(await packOf(aid)).toEqual(first);
     expect(told).toHaveLength(2);
     expect(told[1].opening.windows[0].closesAt).toBeGreaterThan(told[0].opening.windows[0].closesAt);
 
     await Assessment.updateOne({ _id: aid }, { $set: { 'items.0.prompt': doc('After') } });
     await packPaper({ assessmentId: aid });
-    expect(putObject).toHaveBeenCalledTimes(2);
+    expect(putObject).toHaveBeenCalledTimes(4);
     expect((await packOf(aid))?.sha256).not.toBe(first?.sha256);
     expect((await opened(aid)).text).toContain('After');
     // The first one stays: someone may hold it.
-    expect(files.size).toBe(2);
+    expect(files.size).toBe(4);
+  });
+
+  it('is kept twice: squeezed, and as it is for a browser that cannot open that (M27)', async () => {
+    const aid = await test(Array.from({ length: 40 }, (_, n) => choice(`Which of these is right, for number ${n}?`)));
+    await packPaper({ assessmentId: aid });
+    const packed = await packOf(aid);
+    const { sha256 = '', bytes, small } = packed ?? {};
+    const both = (['pack', 'small'] as const).map(
+      (kind) => new Uint8Array(Buffer.from(fileOf(aid, sha256, kind) ?? '')),
+    );
+    expect(both.map((file) => file.length)).toEqual([bytes, small]);
+    expect(both[1].length).toBeLessThan(both[0].length / 2);
+    const { key } = lastTold().paper;
+    expect(await unlock(both[1], key)).toBe(await unlock(both[0], key));
+
+    // A test packed before M27 gets the small one the next time, and its first file stays as it was.
+    await Assessment.updateOne({ _id: aid }, { $unset: { 'pack.small': 1 } });
+    files.delete(paperFile({ workspaceId: TEST_WORKSPACE_ID, assessmentId: aid }, sha256, 'small'));
+    putObject.mockClear();
+    await packPaper({ assessmentId: aid });
+    expect(putObject.mock.calls.map(([name]) => name)).toEqual([expect.stringContaining('.small')]);
+    expect(await packOf(aid)).toMatchObject({ sha256, bytes, small, keyName: packed?.keyName });
   });
 
   // M27: the service holds the key of the tickets, and with it can open no paper.

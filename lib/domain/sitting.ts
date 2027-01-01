@@ -84,8 +84,10 @@ export const attemptId = async (
     24,
   );
 
-// Where a packed paper stands in the bucket, by the hash of what it holds.
-export const paperFile = (test: Pick<Ticket, 'workspaceId' | 'assessmentId'>, name: string, kind: 'pack' | 'pool') =>
+// Where a packed paper stands in the bucket, by the hash of what it holds: the pack as it is and squeezed (`small`, M27),
+// and its pool.
+type PaperKind = 'pack' | 'small' | 'pool';
+export const paperFile = (test: Pick<Ticket, 'workspaceId' | 'assessmentId'>, name: string, kind: PaperKind) =>
   `${test.workspaceId}/packs/${test.assessmentId}/${name}.${kind}`;
 // Where a test's sealed sheets stand, each named by its attempt and the hash of what it holds.
 export const sheetsOf = (test: Pick<Ticket, 'workspaceId' | 'assessmentId'>) =>

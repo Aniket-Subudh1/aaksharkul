@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { QueueEvents } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -441,6 +442,25 @@ describe('papers drawn per attempt (TP-05)', () => {
     await choice('The pull of the Earth?', ['9.8', '98', '0.98'], String(test?.items[0]._id));
     expect(await problems()).toEqual([{ text: '1 question has no explanation', stops: false }]);
     expect(await publish()).toEqual({ ok: true, data: undefined });
+  });
+
+  // M27 (§10.2): words alone weigh much only when there is a book of them, and none of it repeats.
+  it('says how long a heavy paper takes to arrive, where phones fetch it before the start', async () => {
+    const w = await world();
+    await signInAs(w.faculty);
+    const noise = (n: number) => randomBytes(n).toString('base64');
+    const passage = (words: string) => ({ title: 'Reading', passage: JSON.parse(prompt(words)) });
+    const heavy = async (words: string) => {
+      await Assessment.updateOne({ _id: w.aid }, { $set: { durationMin: 30, sections: [passage(words)] } });
+      return (await getBuilder(w.aid)).problems.map(({ text }) => text).filter((text) => text.includes('arrive'));
+    };
+    expect(await heavy(noise(150_000))).toEqual([]);
+    expect(await heavy('The same again. '.repeat(40_000))).toEqual([]);
+    const [said] = await heavy(noise(400_000));
+    expect(said).toMatch(/^This paper is 40\d\.\d KB and takes 3 seconds to arrive on a slow phone$/);
+    // Taken through our own server, it is sent question by question.
+    await Assessment.updateOne({ _id: w.aid }, { $set: { durationMin: null } });
+    expect((await getBuilder(w.aid)).problems.some(({ text }) => text.includes('arrive'))).toBe(false);
   });
 
   it('leaves “None of the above” last when it shuffles, in the same order here and from what is packed', async () => {

@@ -558,6 +558,29 @@ describe('the ticket to a sitting', () => {
     expect(ticket.submissionId).not.toBe(await attemptId(who, EDGE.EDGE_TICKET_KEY));
   });
 
+  it('names the small paper to a browser that can open it, and the other to one that does not say so', async () => {
+    const { student, aid } = await standalone([choice('One')]);
+    await packPaper({ assessmentId: aid });
+    await signInAs(student);
+    const packed = (await Assessment.findById(aid).lean())?.pack;
+    const url = (kind: 'pack' | 'small') =>
+      `https://bucket.test/${paperFile({ workspaceId: TEST_WORKSPACE_ID, assessmentId: aid }, packed?.sha256 ?? '', kind)}`;
+    const given = async (asked: Parameters<typeof sittingTicket>[0]) => {
+      const answer = await sittingTicket(asked);
+      return answer.ok ? answer.data?.pack : null;
+    };
+    const name = { sha256: packed?.sha256 };
+    expect(await given({ assessmentId: aid, gzip: true })).toEqual({
+      ...name,
+      url: url('small'),
+      bytes: packed?.small,
+    });
+    expect(await given({ assessmentId: aid })).toEqual({ ...name, url: url('pack'), bytes: packed?.bytes });
+    // One packed before M27 has no small one.
+    await Assessment.updateOne({ _id: aid }, { $unset: { 'pack.small': 1 } });
+    expect(await given({ assessmentId: aid, gzip: true })).toEqual({ ...name, url: url('pack'), bytes: packed?.bytes });
+  });
+
   it('is refused as a start is: not given, closed, no attempt left, or for the teacher', async () => {
     const { teacher, student, aid } = await standalone([choice('One')]);
     await packPaper({ assessmentId: aid });

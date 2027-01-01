@@ -7537,3 +7537,29 @@ What a reader of an English file may notice: the figures at the top of a scoreca
 - In a browser, on a build of this code with the real service on Cloudflare's local runtime: `sitting`, `tests`, `tests-only`, `two-languages`, `exams`: 12 pass, and the server wrote no error.
 - `npm run check`: lint, types and 2,361 unit tests pass. `npm run check:bundle`: clean.
 - Not verified: the change of a key on the live service.
+
+### 2027-01-02 · M27/T2, a paper is compressed before it is locked · Claude Code
+
+**Changed**
+
+- `worker/jobs/pack-paper.ts`, `lib/domain/{pack,sitting}.ts`, `lib/models/assessment.ts` (`pack.small`): a packed paper is stored twice, as it was and made small before it is locked. A test packed before gets the small file the next time it is packed.
+- `lib/data/sittings.ts`, `lib/schemas/assessment.ts` (`TicketRequest`), the ticket's action and `components/edge-sitting.tsx`: a browser that can open the small one says so and is given it; every other one goes on as before, the student app among them.
+- `lib/data/assessments.ts`: a draft whose paper is heavy says so among its checks and in the question before publishing. It never blocks.
+- Their tests: `lib/domain/pack.test.ts`, `tests/integration/{pack,sittings,build}.test.ts`, `tests/e2e/sitting.spec.ts`.
+- Documents: M20c §5, M27 §5, §8.2, §10.2 and §13; this file.
+
+**Different from the milestone's first text** — the kit names no version: a file says by its first two bytes what it holds, so a kit kept on a phone from before the deploy, and a paper of the other kind, both go on opening.
+
+**Not done** — the weight of pictures, and which are the largest: questions have none until T11, which adds them to the same function. The student app asks for the plain file until it says it can open the small one; that is its own project.
+
+**Assumptions** — "slow phone" is slow 4G at 1.6 Mbit a second, as §10.2 has it.
+
+**Open questions** — none.
+
+**Verification**
+
+- AC-M27-04, with the research's own maths paper (100 questions, made with KaTeX 0.16.47, by a script outside the repository): 1,854.4 KB as it is, **104.0 KB** small, the same words back, 14 ms to make and 3 ms to open on the laptop. The repository's own test holds the same with 600 made-up formulas.
+- In a browser: one with `DecompressionStream` taken away and one of today open the same test, fetch the two different files and show the same questions, in Hindi and with signs. No real browser of 2019 was tried.
+- `npx vitest run --project integration` for `pack`, `sittings`, `build`, `isolation` and the two `mobile` files: 120 pass; the new tests failed before. `tests/e2e/sitting.spec.ts`: 5 pass, and the server wrote no error.
+- `npm run check`: lint, types and 2,369 unit tests pass; `npm run test:edge`: 29 pass.
+- The note on a heavy paper, looked at and measured at 1366 × 768 and 360 × 800: nothing goes sideways. A long line squeezed its icon, which is fixed (`components/assessment-builder.tsx`).
