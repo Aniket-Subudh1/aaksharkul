@@ -1,6 +1,6 @@
 import { normalizeHost } from '@/lib/domain/hosts';
 import { BRAND } from '@/lib/schemas/common';
-import { SITE_LIMITS } from '@/lib/schemas/sites';
+import { SITE_LIMITS, SITE_SECTIONS, type SiteConfig } from '@/lib/schemas/sites';
 import type { SaleItem } from '@/lib/schemas/store';
 
 // M25 (SIT-05): what a link to a public page carries where it is shared and for a search engine: its title and
@@ -138,4 +138,61 @@ export function nextLookMs(waitedMs: number): number | null {
 export function addonReminder(today: string, paidUntil: string): 14 | 1 | null {
   const days = Math.round((Date.parse(`${paidUntil}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / DAY);
   return days === 14 || days === 1 ? days : null;
+}
+
+// M25 (SIT-04): the landing page a workspace starts from, so that Publish site works before anything is typed. Welcome
+// is shown; what it sells is shown when it sells something (`listingIds`: its pages on sale, newest first); the other
+// sections wait, switched off, under headings it can keep.
+export function defaultSiteConfig(workspace: string, listingIds: readonly string[]): SiteConfig {
+  const sells = listingIds.length > 0;
+  return {
+    template: 'simple',
+    colours: { main: '#FF812E', second: '#1E1E1E' },
+    order: [...SITE_SECTIONS],
+    sections: {
+      welcome: {
+        on: true,
+        headline: workspace.slice(0, SITE_LIMITS.headline),
+        line: `${sells ? 'Courses by' : 'Welcome to'} ${workspace}`.slice(0, SITE_LIMITS.line),
+        button: sells ? 'See courses' : 'Sign in',
+        picture: null,
+      },
+      courses: { on: sells, heading: 'Courses', listingIds: listingIds.slice(0, SITE_LIMITS.listings) },
+      about: { on: false, heading: 'About us', text: '', picture: null },
+      teachers: { on: false, heading: 'Teachers', people: [] },
+      reviews: { on: false, heading: 'What learners say' },
+      questions: { on: false, heading: 'Questions', items: [] },
+      contact: { on: false, email: '', phone: '', whatsapp: '', address: '' },
+    },
+    seo: { title: '', description: '', picture: null },
+  };
+}
+
+// A text cut to `max` characters at the end of a word, for a description a reader sees whole.
+function cutAtWord(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max + 1);
+  const space = cut.lastIndexOf(' ');
+  return (space > 0 ? cut.slice(0, space) : cut.slice(0, max)).trimEnd();
+}
+
+// What a link to the landing page says of it: the title and description its workspace gave, else the workspace's name
+// and its Welcome line.
+export function siteWords(config: SiteConfig, workspace: string): { title: string; description: string } {
+  const { seo, sections } = config;
+  return {
+    title: seo.title || workspace,
+    description:
+      seo.description || cutAtWord(sections.welcome.line || `Welcome to ${workspace}`, SITE_LIMITS.seoDescription),
+  };
+}
+
+// The picture of a shared link: the one chosen for it, else the Welcome picture. Null: the caller shows the logo.
+export const sitePicture = (config: SiteConfig): string | null => config.seo.picture ?? config.sections.welcome.picture;
+
+// Every picture a page uses, by its key: what a page may show is these and nothing else of the bucket.
+export function sitePictures(config: SiteConfig): string[] {
+  const { welcome, about, teachers } = config.sections;
+  const keys = [welcome.picture, about.picture, config.seo.picture, ...teachers.people.map((person) => person.photo)];
+  return [...new Set(keys.filter((key) => key !== null))];
 }

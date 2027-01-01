@@ -199,35 +199,33 @@ Invariants: `host` is never the main host nor under it, never `SITE_DOMAIN` nor 
 
 ### 5.2 `sites` (tenant-owned, `tenantScoped`; new, `lib/models/site.ts`)
 
-One per workspace, made on first open of the editor.
+One per workspace, made by the first change its editor saves. Until then the editor shows `defaultSiteConfig` (§10.6).
 
 | Field | Type | Required | Default | Limits |
 |---|---|---|---|---|
-| `draft` | `SiteConfig` | yes | `defaultSiteConfig(workspace, courses)` (§10.6) | edited by the editor |
-| `published` | `SiteConfig` \| null | yes | null | copied from `draft` on Publish; what every republish renders |
-| `on` | Boolean | yes | false | true from the first Publish until "Take site offline" |
-| `publishedAt` | Date | no | — | last successful publish |
-| `publishedHash` | String | no | — | SHA-256 of the last HTML set; a republish that changes nothing writes nothing |
-| `publishError` | String | no | — | plain sentence, ≤ 200 |
-| `assets` | [{ `src`: String, `key`: String }] | yes | [] | ≤ 64: a private file key → its public WebP key |
+| `draft` | `SiteConfig` | yes | — | what the editor holds |
+| `published` | `SiteConfig` \| null | no | null | copied from `draft` at **Publish site**: what the address shows while `on` |
+| `on` | Boolean | yes | false | true from the first Publish until **Take site offline** |
+| `publishedAt` | Date | no | — | the last Publish |
+| `updatedBy` | ObjectId | yes | — | who last saved or published |
 
-`SiteConfig` (Zod `SiteConfig` in `lib/schemas/sites.ts`, every array bounded, 03 §2.3 S3):
+`draft` and `published` are kept as they are (`Mixed`) and checked by the Zod `SiteConfig` (`lib/schemas/sites.ts`) where one is written and where one is read. Every array in it is bounded (03 §2.3 S3):
 
 | Field | Type | Limits |
 |---|---|---|
 | `template` | `'simple' \| 'bold' \| 'academy'` | |
-| `colours` | `{ main: hex, second: hex }` | `#RRGGBB` |
+| `colours` | `{ main, second }` | `#RRGGBB`, capitals |
 | `order` | SectionKey[] | the seven keys `welcome`, `courses`, `about`, `teachers`, `reviews`, `questions`, `contact`, each once |
-| `sections.welcome` | `{ on, headline ≤ 80, line ≤ 200, button ≤ 30, picture? }` | `picture` is a private file key of purpose `site-picture` |
-| `sections.courses` | `{ on, heading ≤ 60, courseIds ≤ 24 }` | published, listed courses of this workspace (checked on save and at publish) |
-| `sections.about` | `{ on, heading ≤ 60, text ≤ 2,000 (plain, paragraphs by blank line), picture? }` | |
-| `sections.teachers` | `{ on, heading ≤ 60, people ≤ 12 × { name ≤ 80, line ≤ 120, photo? } }` | typed by the workspace, so it chooses what is public |
-| `sections.reviews` | `{ on, heading ≤ 60 }` | the newest 6 reviews of 4 or 5 stars of the shown courses, as M21 shows them |
-| `sections.questions` | `{ on, heading ≤ 60, items ≤ 12 × { question ≤ 150, answer ≤ 1,000 } }` | |
-| `sections.contact` | `{ on, email?, phone?, whatsapp?, address ≤ 300? }` | phones as M21 validates them (+91 and 10 digits) |
-| `seo` | `{ title ≤ 60?, description ≤ 160?, picture? }` | empty means the defaults of §10.6 |
+| `sections.welcome` | `{ on, headline ≤ 80, line ≤ 200, button ≤ 30, picture }` | a picture is the key of a `site-picture` upload of this workspace, or null |
+| `sections.courses` | `{ on, heading ≤ 60, listingIds ≤ 24 }` | pages on sale of this workspace (M21's listings), in the order shown |
+| `sections.about` | `{ on, heading ≤ 60, text ≤ 2,000 (plain, paragraphs by blank line), picture }` | |
+| `sections.teachers` | `{ on, heading ≤ 60, people ≤ 12 × { name 1 to 80, line ≤ 120, photo } }` | typed by the workspace, so it chooses who is public |
+| `sections.reviews` | `{ on, heading ≤ 60 }` | the newest reviews of four or five stars of the courses shown, as M21 shows them |
+| `sections.questions` | `{ on, heading ≤ 60, items ≤ 12 × { question 1 to 150, answer 1 to 1,000 } }` | |
+| `sections.contact` | `{ on, email, phone, whatsapp, address ≤ 300 }` | each may be empty; a number is kept as `+91` and ten digits |
+| `seo` | `{ title ≤ 60, description ≤ 160, picture }` | empty means the words of §10.6 |
 
-Indexes: `{ workspaceId: 1 }` unique (the plugin keeps it per workspace; the editor and every job read by it); `{ on: 1, workspaceId: 1 }` (the nightly republish of published sites). Size: at most about 40 KB a document.
+Index: `{ workspaceId: 1 }` unique (the editor and the address read by it). Size: at most about 40 KB a document.
 
 ### 5.3 `workspaces` (changed, M19 §5.1)
 
@@ -563,7 +561,7 @@ M19 §10.1 (reserved words) and M20 §4.8 (changing it). `connect` is reserved: 
 
 ### 10.6 `defaultSiteConfig` and `sitePageProps`
 
-`defaultSiteConfig(workspace, listedCourses)`: as J5 step 2; `courseIds` = the newest 24 listed. `sitePageProps(published, data, address)` builds what the template gets: absolute picture URLs on `SITES_ASSET_URL`; course links `/c/<slug>`; price text by M21's formatter; rating only with five or more reviews; `title` = `seo.title` or the workspace's name; `description` = `seo.description` or the Welcome line cut to 160 at a word; `canonical` = the primary address; `ogImage` = the share picture, else the Welcome picture, else the logo. Vectors: a workspace with no courses and defaults gives Welcome on and Courses off; a course of price 49900 paise shows "Rs 499"; a 210-character Welcome line gives a 160-character description ending at a space.
+`defaultSiteConfig(workspace, listingIds)`: as J5 step 2, from the workspace's name and its pages on sale, newest first: Welcome on (the name as headline; "Courses by <name>" and the button "See courses" where it sells, "Welcome to <name>" and "Sign in" where it does not); Courses on with the newest 24 where it sells, off where it does not; the other five off under headings it can keep. `siteWords(config, workspace)`: the title and description of a shared link: the page's own (`seo`), else the workspace's name and its Welcome line cut to 160 characters at the end of a word. `sitePicture(config)`: the picture of a shared link, the one chosen for it before the Welcome picture, else none (the caller shows the logo). `sitePictures(config)`: every picture a page uses, each once: what its address may show of the bucket. Vectors (`lib/domain/sites.test.ts`): a workspace that sells three things; one that sells nothing; thirty things on sale and a name of 120 characters; a Welcome line of 33 five-letter words (197 characters) gives 26 of them (155); 160 characters stand whole; a word of 170 is cut at 160; and what a page may not hold (a section twice, a colour in small letters, 25 listings, a person without a name, a number without `+91`).
 
 ### 10.7 `addonTotal(price)` — `lib/domain/money.ts`
 

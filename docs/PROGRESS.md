@@ -7108,3 +7108,37 @@ Built as drawn, on the owner's "Build the drawn files" of this evening. Committe
 - **In a browser, on a build of this tree,** four parts at once, none of their servers writing an error: `sites` 7 of 7 (the seeded certificate checked at the workspace's own domain says "Issued by Sahyadri Institute" and no word of us; the same at the main site; at another workspace's address the code is nobody's); `store` 14 of 14 (a course's certificate found at its workspace's address and not at another's); `results` 1 of 1 (without the module: "Issued by Aaksharkul"); the walk of a student of a workspace with its own domain, who now has a course: no screen it reaches says our name.
 - **`npm run check:bundle`:** clean (461 files).
 - **Not verified:** the two files of this commit opened in a reader (the drawing's six pages came from this drawing code before its stand-ins were taken out; the tests read their text, not their look); a PNG logo (the test's is a JPEG); nothing on the live site.
+
+### 2027-01-01 · M25/T12, the landing page's data · Claude Code
+
+Part 3 begins, on the owner's "Yes, start Part 3" of this evening. Committed, not pushed. Nothing shows anywhere yet: no screen and no page reads this.
+
+**Created** — `lib/models/site.ts` (one record a workspace: `draft`, `published`, `on`, `publishedAt`, `updatedBy`; unique by workspace).
+
+**Changed**
+
+- `lib/schemas/sites.ts`: `SITE_TEMPLATES`, `SITE_SECTIONS`, `SiteConfig` and its limits in `SITE_LIMITS`.
+- `lib/domain/sites.ts`: `defaultSiteConfig`, `siteWords`, `sitePicture`, `sitePictures`.
+- `lib/domain/sites.test.ts`: nine cases new, worked by hand.
+- `scripts/sync-indexes.ts`: the new collection.
+- Documents: `docs/milestones/M25-sites.md` (§5.2 and §10.6 as built), `docs/02-ARCHITECTURE.md` (`sites` among the tenant-owned collections), this file.
+
+**Not done**
+
+- **The kind of upload for a site's pictures** (`site-picture`, which the milestone lists under this task) comes with T13, where who may send one and who may read one are decided: a kind nothing allows would be a row in 03 that is not true yet.
+- T13 to T15.
+
+**Assumptions**
+
+- **What a page lists is its pages on sale** (M21's listings: courses, tests and series), so the field is `listingIds`, where December's file said `courseIds`. The section's heading stays "Courses", which a workspace can change.
+- **A workspace that sells nothing starts with "Welcome to <name>" and the button "Sign in"**, where December's file had "Courses by <name>" for everyone: a college that sells nothing is who the plan's front page is also for.
+- **No record until the first save.** December's file made one when the editor was first opened; a page that is only looked at writes nothing.
+- **Not kept, as the plan of D40 says:** the hash of the last page made, a publish error and the list of public pictures. The page is not made into a file.
+
+**Open questions** — none.
+
+**Verification**
+
+- `npm test`: 2,315 of 2,315 (nine new: the default page for a workspace that sells, one that does not, and one with thirty things on sale and a name of 120 characters; what a page may not hold; a mobile number; the words of a shared link and their cut at a word, worked by hand; the pictures of a page, each once).
+- `npx tsc --noEmit` clean for the repository's files; `eslint` and `prettier --check` on the changed files clean.
+- Not verified: the index on a database (no query reads the collection yet; the integration tests of T13 will).
