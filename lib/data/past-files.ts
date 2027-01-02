@@ -88,14 +88,19 @@ async function* pastAnswers(workspaceId: string, before: Date, now: Date): Async
   }
 }
 
-// A test's attempts that are still written or were handed in since, by id, and the files in their answers.
+// A test's attempts that are still written or were handed in since, by id, and the files in their answers: those that
+// came late too, and those they took the place of.
 async function heldSince(assessmentId: Types.ObjectId, since: Date): Promise<Set<string>> {
   const held = new Set<string>();
-  for await (const { _id, answers } of Submission.find({ assessmentId, ...withinTime(since) }, { answers: 1 })
+  const wanted = { answers: 1, 'lateAnswers.answers': 1, 'lateAnswers.before': 1 };
+  for await (const { _id, answers, lateAnswers } of Submission.find({ assessmentId, ...withinTime(since) }, wanted)
     .lean()
     .cursor()) {
     held.add(String(_id));
-    for (const { files } of Object.values(answers ?? {})) for (const { key } of files ?? []) held.add(key);
+    const late = [...Object.values(lateAnswers?.answers ?? {}), ...Object.values(lateAnswers?.before ?? {})];
+    for (const given of [...Object.values(answers ?? {}), ...late.map(({ answer }) => answer)]) {
+      for (const { key } of given?.files ?? []) held.add(key);
+    }
   }
   return held;
 }

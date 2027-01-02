@@ -167,6 +167,26 @@ describe('answer files and sealed sheets', () => {
     );
   });
 
+  it('stay while an attempt within its year has them only in an answer that came late, or in the one before it', async () => {
+    const test = await makeTest();
+    await attempt(test, 366);
+    const [late, before] = [answer(test, 'late', 370), answer(test, 'before', 372)];
+    const named = (key: string) => ({
+      answer: { files: [{ key, fileName: 'sheet.pdf', contentType: 'application/pdf', size: 10 }] },
+    });
+    await attempt(test, 364, [], {
+      lateAnswers: {
+        ...{ heardAt: ago(365), arrivedAt: ago(364), newestAt: ago(364), open: false },
+        answers: { [String(question._id)]: named(late) },
+        before: { [String(question._id)]: named(before) },
+        decision: { counted: false, at: ago(363), by: newId(), reason: 'Too late' },
+      },
+    });
+    answer(test, 'taken-out', 371);
+    await tonight();
+    expect(left()).toEqual([late, before].toSorted());
+  });
+
   it('wait for a year after the results, or after the hand-in where that came later', async () => {
     const test = await makeTest({ status: 'results_published', resultsPublishedAt: ago(364) });
     const first = await attempt(test, 500, [answer(test, 'first', 500)]);

@@ -7664,3 +7664,16 @@ Also `docs/01-PRODUCT.md` (QST-02 to QST-04), `docs/05-CASES.md` (T18), `docs/00
 **Open questions** — M27 Q7 (new, in §3): a button that copies a test.
 
 **Verification** — the drawings use the app's own components and styles and were measured at the three sizes: nothing cut off and nothing sideways. Their words and layout were read against 04-UX rule by rule; what breaks a rule is in the list of six. Not verified: how long a teacher needs with it (T19's stopwatch).
+
+### 2027-01-02 · M27/T8, a file only a late answer names · Claude Code
+
+Found when part 1 was read once as a whole: T1 (late answers) and T8 (the clean-up) were built apart. A test our own server takes keeps late answers too, and one of them may name an uploaded file. The clean-up looked for names in the ordinary answers alone, so such a file could go before its year was over, by as long as it was uploaded before the hand-in.
+
+**Changed**
+
+- `lib/data/past-files.ts` (`heldSince`): a file named by an answer that came late, or by the one it took the place of, is held like any other.
+- `tests/integration/retention.test.ts`: a case for both.
+
+**Not done** — nothing. **Assumptions** — none new. **Open questions** — none new.
+
+**Verification** — `npx vitest run --project integration retention.test`: 7 pass. With the old function the new case fails, and both files are gone.
