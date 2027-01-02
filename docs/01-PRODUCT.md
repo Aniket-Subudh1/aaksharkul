@@ -651,9 +651,9 @@ Allowed by the owner on 1 Jan 2027 (D41). ° marks what the research found beyon
 | EXM-15° | A second way in, outside Cloudflare, for an exam that cannot be held again | Could |
 | | **Questions** | |
 | QST-01 | What a question can hold. Formulas, chemistry, pictures with a description, tables; a passage shared by several questions; an unfinished question can be stored and cannot be published | Must |
-| QST-02 | The sheet. One full-screen page with an open card at its foot; values kept from the last question; the letter picks the right option; saved as it is typed; Undo; several cards changed at once | Must |
-| QST-03 | The paper a teacher has, read for nothing on the teacher's own device: pasted text, a Word file, a typed PDF. Each card is Ready or Please look, with its remedy, and the original beside it | Must |
-| QST-04 | Photographs, scans and Hindi PDFs, read by a model; every card looked at by a person before the test is published | Must |
+| QST-02 | The sheet. A test is written on its own page, like a paper, with the next empty line at the foot; values kept from the last question; the letter picks the right option; saved as it is typed; Undo; several questions changed at once | Must |
+| QST-03 | The papers a teacher has, read for nothing on the teacher's own device: pasted text, Word files, typed PDFs, an Excel list, up to ten together, an answer key in a file of its own among them. Each question is Unread, or Unfinished with its remedy, and the original stands beside it | Must |
+| QST-04 | Photographs, scans and Hindi PDFs, read by a model, 300 pages a month for a workspace with AI help; every question looked at by a person before the test is published | Must |
 | QST-05° | Exam patterns. Sections, marks and time of a named exam with its year and source, or the teacher's own. Marking schemes as data, several-answer tiers included; "answer any 5 of 7", a cut-off for a section, a pass mark | Must |
 | QST-06 | Old Hindi fonts noticed and turned into the Hindi phones can show, with a check | Should |
 | QST-07 | Shared from WhatsApp or Files into Aaksharkul, on Android | Should |

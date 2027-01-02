@@ -111,7 +111,7 @@ One person may be several of these at once. The door decides which: on a workspa
 | T15 | Paper tests marked by machine | The teacher's phone reads bubble sheets we print; whoever sat it on paper and online stand in one rank list | HAL-01, M27 |
 | T16 | A phone has no connection when time runs out | Its answers stay on the phone, go to the teacher as late answers when it is back, and the student is told. The teacher decides, or the test counts them | EXM-09, M27 |
 | T17 | A phone dies, or is lost, in mid-test | The answers that were saved are with us. On another phone: signing in, or the ID and the PIN of the hall ticket | Built for signing in; EXM-14, M27 |
-| T18 | The teacher already has the paper, in Word, as a PDF, on paper or in WhatsApp | It becomes cards, read on the teacher's own computer, or by a model from photographs; each is looked at once | QST-03, QST-04, QST-07, M27 |
+| T18 | The teacher already has the paper, in Word, as a PDF, on paper or in WhatsApp | It becomes questions on the sheet, read on the teacher's own computer, or by a model from photographs; each is looked at once | QST-03, QST-04, QST-07, M27 |
 | T19 | The paper is typed in an old Hindi font | Noticed and turned into letters phones can show; what does not come out right is photographed | QST-06, M27 |
 | T20 | A question holds a formula, a picture or a table | All three, in the question, its options and its explanation | QST-01, M27 |
 | T21 | "Answer any 5 of 7", a cut-off in each section, a pass mark | Settings of a section and of the test | QST-05, M27 |

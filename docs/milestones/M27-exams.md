@@ -8,10 +8,10 @@
 | Modules | `tests`, `assessments`, `lab`, `proctoring`, `ai`, `store`, `batches` (01 §6.3). No new module: each feature belongs to one a workspace already has or buys |
 | Permissions | `tests.create`, `tests.manage`, `bank.manage` as they are. New: `bank.review` (Part 3), `marking.manage` and `marking.mark` (Part 5) |
 | Collections | Changed: `assessments`, `submissions`, `questionBank`, `papers`, `testseries`, `listings`. New: `paperimports` (Part 2) · `questionversions`, `questionfacts`, `questionreports` (Part 3) · `markingplans`, `markings`, `markrequests` (Part 5) · `reviewlists` (Part 6) · `accesscodes`, `mistakes`, `reportlinks` (Part 7) |
-| Routes | Changed: the question editor becomes one full-screen sheet, `/take`, the hand-ins list, the results page, the public series page. New: `app/(question-editor)/…` (Part 2), `app/(marking)/…` (Part 5), `app/share/route.ts` (Part 2, a paper shared from another app), `app/(app)/practice/mistakes` and `/r/[code]` (Part 7) |
+| Routes | Changed: the first tab of a test's page (`/tests/[aid]/edit`, and the same in a course) becomes the question sheet; `/take`, the hand-ins list, the results page, the public series page. New: `app/(marking)/…` (Part 5), `app/share/route.ts` (Part 2, a paper shared from another app), `app/(app)/practice/mistakes` and `/r/[code]` (Part 7) |
 | Packages | Added with the task that first uses them and recorded in `03-ENGINEERING.md` §1: `katex`, `mathlive`, `mammoth`, `pdfjs-dist`, the Tiptap image, table and mathematics extensions (Part 2); `@mediapipe/tasks-vision`, already in the tree for the blurred background, made direct (Part 6). None for the student's page in Parts 1 to 3 |
 | Env vars | Part 1: `EDGE_PAPER_KEY` (our server only), `EDGE_TICKET_KEY` stays (both sides). Part 2: `AI_READ_MODEL`. Nothing else until the tail |
-| Components | `owed-answers` (client, Part 1), `question-sheet` (client, Part 2), `marking-desk` (client, Part 5), `page-camera` (client, Parts 2 and 5), `review-list` (Part 6). `question-dialog` goes when the sheet takes its last caller |
+| Components | `owed-answers` (client, Part 1), `question-sheet` (client, Part 2), `marking-desk` (client, Part 5), `page-camera` (client, Parts 2 and 5), `review-list` (Part 6). `question-dialog` goes from a test's page with the sheet, and holds the sheet's own lines in the bank (§7.2) |
 
 > **Settled on 1 Jan 2027, before the work started** (`01-PRODUCT.md` D41). The owner asked for a review of the whole of tests, with many sources and proven designs, to be "much faster, optimal and very very affordable", with the adding of questions "very very optimal", the written exam "more feasible and logical", and the system "highly scalable and cheap as CDN", wherever it has to live. He read the findings that evening and answered:
 >
@@ -20,7 +20,13 @@
 > - **Extras:** "Practise own mistakes, Report to parents, Phone-read answer sheets, Codes for books and seats, find other if any".
 > - **Money:** "first built it we will test it later when the user will come". So nothing is bought or rented now: no Cloudflare Pro month, no 50,000-student run. Both stand in the tail (§14, "When users come") and nobody is promised what they would prove.
 >
-> What follows from it here:
+> **Settled on 2 Jan 2027, with the drawings of the question sheet** (T10; `PROGRESS.md` §3, M27 T10). Asked after he had seen them on a laptop, a tablet and a phone, and had them drawn anew three times:
+>
+> - **The look:** "Yes, as drawn". **The names:** "Yes, use them". They are in §7.0 and §7.2.
+> - **Six exceptions to 04-UX and 03,** for the sheet alone: "Allow all six". They are in §7.
+> - **What else goes in,** out of five choices shown: "Make sure what's best for business decision". Decided on that word: exam patterns stay, only from an exam's own document (§10.6); up to ten files together; an Excel list of questions is read too; 300 pages a month are read by a model for a workspace with AI help; PowerPoint is left out.
+>
+> What follows from both here:
 >
 > - **Seven parts, each live by itself** (§14), in the order of what hurts most today. In each, data and server first, then a drawing wherever there is a new look, then the screen as drawn, then a push with his yes.
 > - **What was "found beyond the list"** is marked **(found)** in §3. He may strike any of it before its part begins; nothing else waits for it.
@@ -32,7 +38,7 @@
 **An exam on Aaksharkul loses nothing, costs less than a paisa a sitting, and takes a teacher minutes to prepare.** Today the first is not true in one case, the second is, and the third is far off.
 
 1. **Nothing lost.** A phone that has no connection when time runs out keeps its answers and hands them in when it is back. They reach the teacher as *late answers*, who decides; the student is told exactly that. Every mark has a history.
-2. **The sheet.** One full-screen page that looks like the question paper, with an open card at its foot. A teacher types there, pastes a whole paper, drops a Word file or a PDF, photographs pages, or on Android shares a paper straight from WhatsApp. Everything lands as the same cards, each **Ready** or **Please look**. Questions hold formulas, pictures and tables. Fifty questions of a paper that exists take about ten minutes instead of seventy-five.
+2. **The sheet.** The Questions tab of a test's page looks like the question paper, ruled, with the next empty line at its foot. A teacher writes there, pastes a whole paper, drops Word files, PDFs or an Excel list, photographs pages, or on Android shares a paper straight from WhatsApp. Everything lands as the same questions, each finished, **Unfinished** with what is missing, or **Unread**. Questions hold formulas, pictures and tables. Fifty questions of a paper that exists take about ten minutes instead of seventy-five.
 3. **A bank that learns.** Every question has fixed versions, a state (Draft, In review, Approved, Retired) and facts from real use in plain words. A plan ("10 easy, 15 medium, 5 hard from these chapters") becomes a paper, and sets A to D, with any gap in the bank named.
 4. **One road for every test.** Camera, file and code tests are taken on the exam service like all others, so one thing has to be right and not two. The heavy work is done before the bell.
 5. **Written exams that hold.** Students write on paper and photograph each page as they go; pages have their own clock. Markers mark one question across all students, against marking points whose value can change for everyone at once. Who marks, when a third marker is called, which marks count: 39 settings, with three ready-made sets, as India's universities really do it.
@@ -53,10 +59,10 @@ Read and measured up to 1 January 2027. Prices are list prices at ₹93 to the d
 | D28, M20c | The paper is on the device before the start; each student has a sitting of their own on Cloudflare; the database takes no part while a test is taken | Kept as it is. Everything here extends that road; nothing replaces it |
 | D32 | The app's pages come straight from our server in Mumbai | The exam page may move to free files at the edge only after the road from India is shown to be as quick (tail) |
 | D37 | Every file is in R2's ordinary storage, in parts up to 10 GB, swept when unused | Answer pages, camera pictures, question pictures and result files are ordinary uploads of new kinds |
-| D39 | Many records are boxes on the page; a pasted list only fills them | The sheet's open card is those boxes, without the pop-up. Paste, Word, PDF and photos fill cards; they are never the only way |
+| D39 | Many records are boxes on the page; a pasted list only fills them | The sheet's lines are those boxes, without the pop-up. Paste, Word, PDF, Excel and photos fill them; they are never the only way |
 | Law 7 | AI never writes a mark; locked marks are immutable; every change is audited | The marking desk, late answers, corrections and re-markings all write an audit line with a reason; the mark box stays empty beside an AI suggestion |
 | Law 5, 02 §6 | Lists of at most 100, no file bytes through Next.js, nothing about one person from a shared cache | Result files are private, `no-store`, given by the exam service against a ticket (Part 4, tail) |
-| 04-UX | UX-01 read first · UX-04 new and edit in a modal · UX-06 the full-screen editors · UX-12 a row opens its side panel · UX-15, UX-16 the control fits the data, never pills · UX-21, UX-22 the main button without scrolling, a page within two screens · UX-25 one main button | §7 names each screen's pattern. Two written exceptions are asked for: the question sheet and the marking desk as full-screen editors (UX-06), and the sheet's length (UX-22) |
+| 04-UX | UX-01 read first · UX-04 new and edit in a modal · UX-06 the full-screen editors · UX-12 a row opens its side panel · UX-15, UX-16 the control fits the data, never pills · UX-21, UX-22 the main button without scrolling, a page within two screens · UX-25 one main button | §7 names each screen's pattern. Exceptions are written down for two screens: the question sheet (six, allowed on 2 Jan 2027) and the marking desk (UX-06) |
 | M26 §10.6 | `monitoringAllowed({ adult, educationalInstitution }) = adult !== false \|\| educationalInstitution` | The gate of every camera feature (Part 6). Written there, built here |
 
 ### 2.2 Measured before this milestone
@@ -110,7 +116,7 @@ Times are a [Keystroke-Level Model](https://en.wikipedia.org/wiki/Keystroke-leve
 | Way to add 50 questions | One question | Fifty | Mouse clicks a question |
 |---|---|---|---|
 | Today: a two-step pop-up for each | 90 s | **75 min** | 12 |
-| An open card on the page, values kept from the last | 54 s | 45 min | none |
+| On the page itself, values kept from the last | 54 s | 45 min | none |
 | A Word file or a typed PDF, every word read | 12 s | **10 min** | one key |
 | A printed paper, photographed | 14 to 16 s | **13 min** | one key |
 | JEE maths from a Word file or PDF (not possible today) | 26 s | 22 min | one key |
@@ -119,16 +125,16 @@ Of today's 90 seconds, 41 are not typing at all: reaching for the mouse, marks t
 
 | Source | What it says | What it means here |
 |---|---|---|
-| [Learnyst's Word import](https://support.learnyst.com/import-questions-from-the-word-documents-to-the-question-pool) | Thirteen steps: a template with tags such as `[MARKS]`, a star before the right option, saved as "Web Page, Filtered", a picture folder sent apart, errors listed in one place and fixed in the file | The tool learns the teacher's paper, never the other way round. A problem is shown on its card and fixed there |
+| [Learnyst's Word import](https://support.learnyst.com/import-questions-from-the-word-documents-to-the-question-pool) | Thirteen steps: a template with tags such as `[MARKS]`, a star before the right option, saved as "Web Page, Filtered", a picture folder sent apart, errors listed in one place and fixed in the file | The tool learns the teacher's paper, never the other way round. A problem is shown at its question and fixed there |
 | [Graphy's question bank](https://graphy804657060717855613.freshdesk.com/support/solutions/articles/1060000132631-how-to-use-question-bank-in-your-course-platform-), [Edmingle](https://support.edmingle.com/portal/en/kb/articles/importing-questions-in-bulk-for-the-question-bank) | Marks behind a second click on every question; column names that may not change; words in exact case | Marks, section and topic are set once and carried on |
-| [Moodle's form](https://github.com/moodle/moodle/blob/MOODLE_405_STABLE/question/type/edit_question_form.php) | A site option makes the next form begin with the last one's mark and numbering | The same habit, always on, and always visible above the card |
+| [Moodle's form](https://github.com/moodle/moodle/blob/MOODLE_405_STABLE/question/type/edit_question_form.php) | A site option makes the next form begin with the last one's mark and numbering | The same habit, always on, and always visible above the question |
 | [Moodle's Aiken reader](https://github.com/moodle/moodle/blob/MOODLE_405_STABLE/question/format/aiken/format.php) | A question may be one line only; "(a)" starts a new question and drops the one before; `ANSWER: b` in a small letter marks an option that does not exist | No published text format fits an Indian paper. The printed paper is the format |
 | 2,837 App Store reviews of nine teaching apps, read by script; 146 critical ones about making a quiz, read by hand | **21 of 146 are about work lost or not saved.** Then limits met only after the work, and boxes that fight the writer | No Save button: the device first, the server within seconds. A picture that fails never holds up its words. Limits are said before the typing |
 | [CHI 2001 on saving](https://doi.org/10.1145/634067.634179) | Saving is a hard idea for beginners and loses work for experts too | The same |
 | [Chrome's Web Share Target](https://developer.chrome.com/docs/capabilities/web-apis/web-share-target), [WebKit's open request](https://webkit.org/b/194593) | An installed web app on Android can stand in another app's Share list; iPhones do not allow it | QST-07 on Android; on an iPhone the teacher picks the file |
 | [MathTOUCH, 2023](https://doi.org/10.2197/ipsjjip.31.775); [PLOS ONE 2014](https://doi.org/10.1371/journal.pone.0115069) | Typed shorthand that turns into a formula was about 1.5 times faster than a formula tool; even practised LaTeX users were slower than Word users | Shorthand first, a visual box behind one button, LaTeX accepted when pasted and never asked for |
 | [Kruti Dev, explained](https://docset.in/blog/convert-kruti-dev-to-unicode-typing-test); converters [legacy-font-converter](https://www.npmjs.com/package/legacy-font-converter) and [@kovapdf/krutidev-unicode](https://www.npmjs.com/package/@kovapdf/krutidev-unicode) (both MIT) | Papers in old fonts paste as Latin nonsense; conversion is not letter for letter; English words inside Hindi are the known weak point | QST-06: notice it, convert only the pieces in the old font, count impossible marks afterwards, and ask for one reading |
-| [ACL 2026 on unreadable questions](https://aclanthology.org/2026.acl-long.1871.pdf) | Vision models noticed only about one in five questions that could not be read and invented the rest | The cut-out of the original stays beside every imported card, and nothing is published unread |
+| [ACL 2026 on unreadable questions](https://aclanthology.org/2026.acl-long.1871.pdf) | Vision models noticed only about one in five questions that could not be read and invented the rest | The cut-out of the original stays beside every question brought in, and nothing is published unread |
 
 **What a paper read by a model costs** (12 pages, 90 questions in two languages, prices of 1 Jan 2027): ₹3 to ₹9 with a small model, ₹56 to ₹79 with a middle one, half of that overnight. The same read on the teacher's own device by plain rules costs nothing, so rules go first and a model reads only what needs eyes: pictures, scans, scrambled Hindi, broken formulas.
 
@@ -286,9 +292,9 @@ Not legal or tax advice. What is open goes to the lawyer or the accountant (§19
 | EXM-15 | **A second way in**, outside Cloudflare, for an exam that cannot be held again **(found)** | Could | tail |
 | **Questions** | | | |
 | QST-01 | **What a question can hold.** Formulas, chemistry, pictures with a description, tables; a passage shared by several questions; an unfinished question can be stored and cannot be published | Must | 2 |
-| QST-02 | **The sheet.** One full-screen page with an open card at its foot; values kept from the last question; the letter picks the right option; saved as it is typed; Undo; several cards changed at once | Must | 2 |
-| QST-03 | **The paper a teacher has,** read for nothing on the teacher's own device: pasted text, a Word file, a typed PDF. Each card is Ready or Please look, with its remedy, and the original beside it | Must | 2 |
-| QST-04 | **Photographs, scans and Hindi PDFs,** read by a model; every card looked at by a person before the test is published | Must | 2 |
+| QST-02 | **The sheet.** A test is written on its own page, like a paper, with the next empty line at the foot; values kept from the last question; the letter picks the right option; saved as it is typed; Undo; several questions changed at once | Must | 2 |
+| QST-03 | **The papers a teacher has,** read for nothing on the teacher's own device: pasted text, Word files, typed PDFs, an Excel list, up to ten together, an answer key in a file of its own among them. Each question is Unread, or Unfinished with its remedy, and the original stands beside it | Must | 2 |
+| QST-04 | **Photographs, scans and Hindi PDFs,** read by a model; every question looked at by a person before the test is published | Must | 2 |
 | QST-05 | **Exam patterns.** Sections, marks and time of a named exam with its year and source, or the teacher's own. Marking schemes as data, several-answer tiers included; "answer any 5 of 7", a cut-off for a section, a pass mark **(found)** | Must | 2 |
 | QST-06 | **Old Hindi fonts** noticed and turned into the Hindi phones can show, with a check | Should | 2 |
 | QST-07 | **Shared from WhatsApp** or Files into Aaksharkul, on Android | Should | 2 |
@@ -377,34 +383,35 @@ Typed: nothing (a reason only when a decision is changed).
 
 ### J3 · Ten questions, typed (QST-02, Part 2)
 
-1. **New test** asks for its name only [1] and opens the sheet, the cursor already in an empty card. Above it: "Each new question: +4, −1, Section A, Kinematics · *Change*". Inside it, in grey: "Type a question, or paste or drop your whole paper here."
-2. She types the question, Enter, the first option, Enter, and so on. Enter on an empty line ends the options. "Which one is right?" She presses **b**. The card folds to one line and the next is open.
-3. A formula: she types `v^2 = 2gh` and sees it drawn; or presses **Formula** for the box with keys.
+1. **New test** asks for its name only [1] and opens its page on the Questions tab, the cursor already in the first empty line. Above it: "New questions get +4, −1, Section A, Kinematics · *Change*". Below the empty lines: **Or begin with papers you have**.
+2. She types the question, Enter, the first option, Enter, and so on. Enter on an empty line ends the options. "Which one is right?" She presses **b**, then Enter. The question becomes one line of the paper, and the next empty one is open.
+3. A formula: she presses **Formula**, types `v^2 = 2gh` and sees it drawn beside what she types; the signs for a fraction or a root stand in one row under it.
 4. **Publish** says "10 questions, 40 marks, ready." Nothing was ever saved by hand.
 
 Typed: the questions and their options. Marks, section and topic only when they change.
 
-### J4 · A paper that exists (QST-03, Part 2)
+### J4 · Papers that exist (QST-03, Part 2)
 
-1. He drags his Word file onto the sheet. A line says "Reading 12 pages on your computer…". In a few seconds: "50 questions · 3 need you · 47 to read once."
-2. **Go to the first** opens question 7: "No right answer yet. Which one is it?" with a, b, c, d. The next: "Options a and d are the same." The third: "This looks like part of the page: SPACE FOR ROUGH WORK." with **Cut it** and **Keep it**.
-3. Then he reads the others, the piece of his own paper beside each card. **Enter** says "This is right" and goes on.
-4. His marks were printed as `[4, −1]` at the top of each section; they are already on every question.
+1. He drops three files on the sheet: two papers and the key of one of them. **Your files** says what each one is ("Question paper", "Answer key of Progressions"); he can change that. A file that cannot be read says so beside its name, and what to do. **Read 3 files**.
+2. "Reading 3 files on your computer…", a line for each file, and he can start with the first questions. In a few seconds: "50 questions came in. 3 are unfinished, 47 unread."
+3. **Open question 7**: "No right answer yet. Which one is it?" with a, b, c, d. The next: "Options a and d are the same. Change one of them." The third: "This looks like part of the page: SPACE FOR ROUGH WORK." with **Cut it** and **Keep it**.
+4. Then he reads the others, the piece of his own paper beside each. **Enter** says **This is right** and goes on.
+5. His marks were printed as `[4, −1]` at the top of each section; they are already on every question.
 
-Typed: what the paper did not have. About ten minutes for fifty questions.
+Typed: what the papers did not have. About ten minutes for fifty questions.
 
 ### J5 · A printed paper, a scan, a WhatsApp message (QST-04, QST-07, Part 2)
 
-1. On her phone she presses **Photograph a paper** and takes seven pages. Each is shown at once; a blurred one is asked for again.
+1. On her phone she presses **Photograph a paper** and takes seven pages. Each is shown at once; a blurred one is asked for again. **Read 7 pages**.
 2. "We are reading your 7 pages. You can close this; we tell you when it is done." Ten seconds to a minute a page.
-3. She is back at J4's step 2, with the photograph of each question on top and what was read below it. Cards read from a photograph are confirmed one by one; "All of them are right" is not offered.
+3. She is back at J4's step 3, with the photograph of each question on top and what was read below it. They are confirmed one by one; there is no button for all of them.
 4. On Android, with Aaksharkul on her home screen: in WhatsApp she holds the file, **Share**, **Aaksharkul**, then picks the test or **New test**. On an iPhone she picks the file from Files.
 
 ### J6 · The rules of an exam (QST-05, Part 2)
 
 1. Under **Sections and marks** he picks **JEE (Main) 2026**: three subjects, two sections each, +4 and −1, three hours, 300 marks, filled in. The line says where it comes from: "From NTA's information bulletin of November 2025."
-2. Or he makes his own: for each section a name, how many questions, the marks, what a wrong answer takes, and "Answer any **5** of 7". He saves it under a name for next time [1].
-3. **Pass mark** and **Least marks in this section** are two more fields, empty by default.
+2. Or he makes his own: for each section a name, the kind of question, how many, the marks, what a wrong answer takes, and under **More rules** "Students answer **5** of 7". **Save as our own pattern** keeps it under a name for next time [1].
+3. **Pass mark**, and **Least marks** and **Minutes** of a section, are fields more, empty by default.
 
 ### J7 · A question's life in the bank (BNK-01 to BNK-03, BNK-06, Part 3)
 
@@ -416,7 +423,7 @@ Typed: what the paper did not have. About ten minutes for fifty questions.
 ### J8 · A paper from a plan (BNK-04, BNK-05, QST-08, Part 3)
 
 1. **From a plan**: rows of boxes, one a line: *Kinematics, Easy, 4 questions, 4 marks* [3 a row; patterns fill them].
-2. "28 of 30 found. Two hard questions are missing in Thermodynamics." with **Write them**, **Bring a paper**, **Ask for AI drafts**.
+2. "28 of 30 found. Two hard questions are missing in Thermodynamics." with **Write them**, **Papers you have**, **Create with AI**.
 3. **Sets A to D** makes four papers of the same difficulty. **Print** gives each with its key and a bubble sheet.
 
 ### J9 · An objection to the key (BNK-06, Part 3)
@@ -533,7 +540,7 @@ In `itemDefinition` (`lib/models/assessment.ts`), so the test, the bank and the 
 | `prompt`, `options[].text`, `answer` | required by the model | no longer: an unfinished question is stored as it stands. `itemProblems` (§10.3) says what is missing, and a test with a problem that blocks cannot be published |
 | `aiDraft` | true for a draft of the AI nobody has read | **`unread`**: `'file'`, `'photo'`, `'ai'` or null. Who made the question, as long as nobody has said "This is right". `aiDraft: true` becomes `'ai'` (§13) |
 | `partialCredit` | each question earns its share, or all or nothing | stays; **`partRule`** `'share'` (today's) or `'each'` (JEE Advanced, §10.5) says how, for several-answer questions |
-| `origin` | — | `{ importId, page, box: [x, y, w, h], text ≤ 4,000 }`: the piece of the teacher's own paper beside the card. Dropped when the import's files go |
+| `origin` | — | `{ importId, page, box: [x, y, w, h], text ≤ 4,000 }`: the piece of the teacher's own paper beside the question. Dropped when the import's files go |
 | `pin` | — | true on an option that must stay last ("None of the above"); set by itself (§10.3), changed by the teacher |
 
 A formula is stored as it was written (TeX) and turned into HTML with MathML once, when the paper is packed or a page is shown; no phone loads a formula library. Pictures are uploads of purpose `question-picture` (§5.11). A question stays at most 100 KB and a test 12 MB, as today.
@@ -551,13 +558,16 @@ A formula is stored as it was written (TeX) and turned into HTML with MathML onc
 
 ### 5.4 Part 2 · `paperimports` (new, `lib/models/paper-import.ts`)
 
-One for each paper a teacher brought in, so that the original can be shown beside the cards, a long read survives a closed page, and the month's pages can be counted.
+One for each file a teacher brought in, or for the photographs of one paper, so that the original can be shown beside its questions, a long read survives a closed page, and the month's pages can be counted. Files read together share `batch`.
 
 | Field | Type | Limits and meaning |
 |---|---|---|
 | `assessmentId` | ObjectId \| null | the test, or null for the bank |
 | `by` | ObjectId | who brought it |
-| `kind` | String | `paste`, `docx`, `pdf`, `photos` |
+| `kind` | String | `paste`, `docx`, `pdf`, `xlsx`, `photos` |
+| `batch` | ObjectId | the same for the files chosen together, ≤ 10; they are laid on the sheet in the order of `place` |
+| `place` | Number | 0 to 9 |
+| `keyOf` | ObjectId \| null | this file is the answer key of that one; null: a question paper |
 | `name` | String | the file's name, ≤ 200 |
 | `files` | String[] | keys of `paper-source` uploads, ≤ 60; none for a paste |
 | `pages` | Number | 0 to 60; counted towards the month's pages only when a model read them |
@@ -565,7 +575,7 @@ One for each paper a teacher brought in, so that the original can be shown besid
 | `reason` | String | why it failed, a sentence for the teacher, ≤ 200 |
 | `read` | `{ found, asked, model, tokensIn, tokensOut }` | what came out of it, and what it used |
 
-Indexes: `{ workspaceId: 1, assessmentId: 1, createdAt: -1 }` (the sheet), `{ workspaceId: 1, createdAt: 1 }` (the month). Its files and the `origin` of its questions are dropped 30 days after the test was published, or after nobody has opened the import for 30 days.
+Indexes: `{ workspaceId: 1, assessmentId: 1, createdAt: -1 }` (the sheet), `{ workspaceId: 1, createdAt: 1 }` (the month). Its files and the `origin` of its questions are dropped 30 days after the test was published, or after nobody has opened the import for 30 days: two rows more for `KEPT_DAYS` and `pastFiles` (T8).
 
 ### 5.5 Part 3 · The bank
 
@@ -727,18 +737,23 @@ A new kind of person, **Marker**, is not made: a school that invites outside exa
 
 Patterns from 04-UX §2, controls from 04-UX §3. Every screen has one main button (UX-25), and its main information and button on the first screen at 1366×768 and 360×800 (UX-21). **No screen of Parts 2 to 7 is built before the owner has seen it drawn** at 1440, 834 and 390; what stands here is what the drawing must hold. Part 1 changes words and adds one section to a page that exists, in the looks there are.
 
-Two exceptions to 04-UX are asked for, and go into its §6 with the task that builds them:
+Exceptions, which go into 04-UX §6 and §2 and 03 §6.3 with the task that builds the screen. The six of the question sheet were allowed by the owner on 2 Jan 2027, for that page alone:
 
 | Screen | Rule | Why |
 |---|---|---|
-| The question sheet and the marking desk | UX-06 | two more full-screen editors: each is where somebody works for an hour |
-| The question sheet | UX-22 | fifty questions are longer than two screens. Questions are folded to one line each, 25 at a time, and the open card, the count and the main button stay in view |
+| The question sheet | UX-22 | fifty questions are longer than two screens. A question is one line, 25 at a time, and the sheet's own line with the count and **Contents** stays in view |
+| | UX-12 | a question opens where it stands, between its neighbours, and not in a side panel: a paper is read in its order |
+| | UX-15, UX-20 | no right answer is chosen beforehand: one nobody gave would mark a whole class wrong |
+| | UX-18 | a question in two languages stands side by side, so that both can be compared |
+| | 04-UX §2 | the panel **Sections and marks** is wider than others (42rem): a section is one row of boxes |
+| | 03 §6.3 | its boxes are ruled lines and not frames: the page is a paper |
+| The marking desk | UX-06 | one more full-screen editor, where somebody works for an hour. Asked for with its drawing (Part 5) |
 
 ### 7.0 Our own names, and one look with the whole app
 
 The owner, 2 January 2027, while Part 1 was being built: "we should have our own naming convention more user friendly more ui ux and mostly this is the part of the whole system and should have ui ux inspired from top websites from the awwars". It binds every screen of this milestone:
 
-- **One name for one thing, in the words a teacher or a student would use**, and the same name in every menu, button, message and file (UX-32). These are ours: *question sheet*, *open card*, *Bring a paper*, *Ready* and *Please look* · *From a plan* · *Objections and mistakes* · *Check my device* and *Ready on this phone* · *Photograph your pages*, *receipt* · *marking desk*, *marking points*, *How this is marked* · *review list*, *Sit without a camera* · *Results are final* · *Practise my mistakes* · *Where my time and marks went* · *Send to my parent* · *Read paper sheets*, *Doubts* · *Codes*, *I have a code* · *Came after the end*. A new one is added here with the screen that first uses it.
+- **One name for one thing, in the words a teacher or a student would use**, and the same name in every menu, button, message and file (UX-32). These are ours: *question sheet*, *Papers you have*, *Photograph a paper*, *Copied text*, *Your question bank*, *Create with AI* · *Unfinished* (with what is missing), *Unread*, *This is right* · *Contents*, *New questions get*, *Write question 11*, *Details*, *Choose several* and *Done choosing* · *Sections and marks*, *Students answer 5 of 7*, *Save as our own pattern* · *From a plan* · *Objections and mistakes* · *Check my device* and *Ready on this phone* · *Photograph your pages*, *receipt* · *marking desk*, *marking points*, *How this is marked* · *review list*, *Sit without a camera* · *Results are final* · *Practise my mistakes* · *Where my time and marks went* · *Send to my parent* · *Read paper sheets*, *Doubts* · *Codes*, *I have a code* · *Came after the end*. A new one is added here with the screen that first uses it.
 - **It is a part of Aaksharkul, not a product inside it.** Every screen uses the app's own shell, cards, colours, type and pictures (04 §4, 03 §6), so nobody can tell where "the exam part" begins.
 - **The ideas come from award-winning sites**, from Awwwards first: how type, space and movement guide the eye. Each drawing names the site or design behind each of its parts, as with M20 to M25. It is never drawn after another exam product's screen.
 - **Checked before he sees it:** the screen's words and layout against other exam products we know, and against 04-UX rule by rule.
@@ -773,39 +788,49 @@ The owner, 2 January 2027, while Part 1 was being built: "we should have our own
 
 ### 7.2 The question sheet (Part 2)
 
-- Pattern: full-screen editor (UX-06), route group `app/(question-editor)`, one for a test, a quiz and a bank: `/tests/[aid]/questions`, `/courses/[offeringId]/assessments/[aid]/questions`, `/tests/bank/new`. Component `components/question-sheet.tsx` (client). Who: whoever may change the test. Region: live.
-- **Top bar:** "← Test" · its title with "Saved", "Saving…", "Saved on this computer, sending…" or "No connection, kept on this computer" under it · the count "50 questions · 200 marks · 3 need you" · a menu **More** (Preview as a student, Print, Sections and marks, Choose several) · the main button **Publish**, which names what is left instead of refusing silently.
-- **The paper** in the middle, as wide as a printed page: sections with their titles, questions as on paper. A question is one folded line (number, first words, the letter of the right option, marks) until it is opened in place. A question that needs something has the words **Please look** and a sign, never colour alone.
-- **The open card** at the foot, always there. Above it, one line: "Each new question: +4, −1, Section A, Kinematics · *Change*". It holds boxes, not a text with codes: the question, its options, "Which one is right?" answered by a letter, and **More** (explanation, level, outcome, picture, another kind of question, second language).
-- **Left, on a laptop:** the numbers of the questions, as on an answer sheet, to jump; on a phone a button "Questions" opens them.
+Drawn at 1440, 834 and 390, and approved on 2 Jan 2027 (T10). It is built as drawn.
+
+- **Where:** the first tab, **Questions**, of a test's page, which stays as it is around it: the app's sidebar and top bar, the test's head with **Publish**, its other tabs. The same for a test of its own (`/tests/[aid]/edit`) and a quiz in a course (`/courses/[offeringId]/assessments/[aid]/edit`), in every kind of workspace that has the module. Component `components/question-sheet.tsx` (client). Who: whoever may change the test; whoever may only see it gets the same paper to read. Region: live.
+- **The sheet** is a card like every other, with a margin line down its left where the numbers stand, and ruled lines. **Its own line** stays under the top bar while the page scrolls: "Saved", "Saving…" or "No connection, kept on this computer" · "3 unfinished", which opens the next of them · "50 questions · 200 marks" · **Write question 51** · **Contents** · **More** (Papers you have, Sections and marks, Choose several, Print).
+- **A question is one line:** its number, its first words, **Unfinished** with a sign or **Unread** where it is, the letter of the right answer, its marks. It opens where it stands, with its words, options and right answer on ruled lines, its handle in the margin, **Formula**, **Picture** and **Details** (kind of question, level, outcome, explanation, a second language), and its menu: Move up, Move down, Save to the bank, Delete. 25 stand on the page, then **Show the next 25**.
+- **The empty line at the foot** is the next question. Above it: "New questions get +4, −1, Section A, Kinematics · *Change*", a small window. It is nothing else than the paper going on: no bar at the foot of the window, no bubble, no send button. Under it stands **Papers you have**, with what it takes in one line.
 
 | Key | Does |
 |---|---|
 | Enter in the question | the first option |
 | Enter in an option | the next option; on an empty one, "Which one is right?" |
-| a to h, or 1 to 8 | that option is right; the card folds and the next is open |
-| Enter on an imported card | "This is right", and on to the next |
-| Alt + ↑, Alt + ↓ | the card up or down (also buttons, for those who do not use keys) |
+| a to h, or 1 to 8 | that option is right; Enter, and the next empty line is open |
+| Enter on a question brought in | **This is right**, and on to the next |
+| Alt + ↑, Alt + ↓ | the question up or down (also in its menu) |
 | Ctrl or ⌘ + Z | Undo |
-| Esc | folds the card |
+| Esc | closes the question |
 
-- **On a phone** the card fills the width, "Which one is right?" is a row of buttons of 44 px, **Next question** is the button at the foot, and the camera stands beside "Paste a paper".
-- **Controls** (UX-15): marks and "taken off for a wrong answer" are text boxes with numbers and no arrows; the level is three radio buttons; the outcome a dropdown; the kind of question a dropdown under **More**, with single choice filled in (UX-20).
-- **Several at once:** **Choose several** shows a tick box before each line; a bar at the foot says "12 chosen" with **Change marks**, **Move**, **Delete**, each with Undo.
-- **Bringing in a paper:** pasting or dropping more than one question, or **Bring a paper** (a file, photographs, the bank, a plan), fills cards. While it reads: "Reading 12 pages on your computer…". Then the count, and **Go to the first**.
-- **An imported card** has the piece of the original beside it (above it on a phone), and its question, if any, with the remedy as buttons (§10.3). The original is enlarged by pressing it.
+- **An empty test** shows the first empty question and, under it, **Or begin with papers you have**: the button **Choose from this computer**, what each kind is for ("Word, PDF and Excel: typed papers and lists, read on this computer at once" · "Photographs and scans" · "An answer key: in a file of its own, or at the end of the paper" · "Copied text"), and **Without a paper**: Your question bank, Create with AI. Later the same stands in the window **Papers you have**. Files dropped anywhere on the page are taken: "Drop 3 files on the sheet".
+- **Your files:** a row for each: its name, its kind and pages, **What it is** (a dropdown: Question paper, or Answer key of one of the others), and a menu with Move up, Move down and Take out. One that cannot be read says why and what to do, and holds up no other. **Read 3 files**.
+- **While it reads:** "Reading 3 files on your computer…", a line for each file, **Stop**. The first questions can be opened meanwhile. Then, over the paper: "50 questions came in. 3 are unfinished, 47 unread.", from which file each came, and **Open question 7**.
+- **A question brought in** opens as a card with what it asks as its heading and the answers as buttons (§10.3), and the piece of the original beside it, above it on a phone. The original is enlarged by pressing it. "Unfinished, 1 of 3" says how many are left.
+- **Contents** is a side panel, on a phone from below: what is unfinished with its reason, then the sections with their questions, 25 to a line, and **Go to question**.
+- **Several at once:** **Choose several** puts a tick box before each line, and in place of the sheet's own line, on a phone at the foot: "12 chosen" · Choose all 50 · **Change marks**, **Move**, **Delete**, each with Undo · **Done choosing**.
+- **Sections** are headings on the paper with what they hold ("One answer, 20 questions"), and a menu: Add a passage, Change what is drawn, Sections and marks, Delete this section. A passage stands under its heading with **Edit**. Questions drawn from the bank are one line, "5 questions drawn from your bank, others for each student", with **Edit**.
+- **On a phone** the same, one column: the letters in a row of four, 44 px high; **Next question** at the foot while one is written, else **Write question 11**; the question's problem with its remedies at the foot, by the thumb; **Photograph a paper** first among the papers.
+- **Controls** (UX-15): marks and "Taken off if wrong" are number boxes without arrows; the level three radio buttons; the outcome and the kind of question dropdowns, with one answer filled in (UX-20).
+- **Publish** with something open says "Not ready for students yet", names what it is and leads to the first; what does not stop it ("12 questions have no explanation") is said as such.
 
-**Sections and marks** opens a side panel over the sheet: **Exam pattern** (a dropdown: "No pattern", "JEE (Main) 2026", …, the workspace's own), then the sections as rows of boxes (name, how many questions, marks, taken off, "Answer any … of …", least marks, minutes), then the time and the pass mark. **Save as our own pattern** asks for a name.
+**Sections and marks** opens a side panel over the sheet: **Exam pattern** (a dropdown: "No pattern", "JEE (Main) 2026", …, the workspace's own) with its source under it, then the sections as rows of boxes (name, kind of question, questions, marks, taken off), each with **More rules** ("Students answer 5 of 7", least marks, minutes, "No going back once a student leaves it"), then the time and the pass mark. **Save as our own pattern** asks for a name.
 
-**A formula** is a small window over the card (UX-07 allows it: the card is no modal): a visual box with keys for fractions, roots, powers, sums, arrows and Greek letters; what is typed as shorthand is drawn beside it. **Put it in**.
+**A formula** is written in the box itself: as typed on the left, as students see it on the right, and under them one row of signs (fraction, root, power, sum, arrow, Greek letters) with **More signs**. Enter puts it in.
+
+**What the sheet keeps** of today's page: passages, questions drawn from the bank, a section without going back and with its own time, drafts by AI read one by one, marking points, part marks, the thinking level, a second language, code questions with their tests. Nothing a test can hold today is lost (T13's own list).
+
+**In the bank** there is no order and no section, so there is no sheet: its window for one question holds the same lines as an open question of the sheet. That window is not drawn yet; the owner sees it before T13 builds it.
 
 ### 7.3 The bank (Part 3)
 
 - The list as it is (UX-12), with two filters more (State, Subject) and one column more: "62 % right · 184 students", or "Too early to tell". Six columns at most (UX-23).
-- **A question's panel:** the question as students see it; "Used in 2 tests by 184 students"; its facts as sentences (§10.8); "Please check the key" as a notice when it applies, with **Look at the answers**; its versions as a closed section, each with its day and who; then **Edit**, which opens the sheet with this one card.
+- **A question's panel:** the question as students see it; "Used in 2 tests by 184 students"; its facts as sentences (§10.8); "Please check the key" as a notice when it applies, with **Look at the answers**; its versions as a closed section, each with its day and who; then **Edit**, which opens the window of one question (§7.2).
 - **Saving a change to a used question** asks once (a short confirm): "Is the question still the same?" **Only the writing changed** · **It asks something else now**.
 - **In review** (only where the workspace asks for a second person): a filter with its count; **Approve** and **Send back** with a reason, one by one or several at once.
-- **From a plan** (`/tests/[aid]/questions?plan=1`, a side panel): rows of boxes, one line each, "Subject", "Topic", "How hard", "How many", "Marks"; under them "28 of 30 found" and what is missing with its three ways out. Main button **Fill the paper**. Every filled question can be exchanged for another by one press.
+- **From a plan** (a side panel over the sheet, with its own address, UX-14): rows of boxes, one line each, "Subject", "Topic", "How hard", "How many", "Marks"; under them "28 of 30 found" and what is missing with its three ways out. Main button **Fill the paper**. Every filled question can be exchanged for another by one press.
 - **Print:** a window with what to print (the paper, the key, bubble sheets), how many sets (1 to 4, radio buttons), and the language; **Make the files**.
 - **Objections and mistakes:** a tab of the results page with one line for each question ("9 students object, 7 say (b)"), most first; the panel lists what was written, without names until **Show names**; **Answer once for all** is the correction window of M20b with one remedy more.
 
@@ -922,10 +947,10 @@ While a test is a draft its page works out the paper's weight (§10.2). Over the
 
 ### 8.3 A question's content (Part 2)
 
-- **Saving.** `saveQuestion` takes one card whole, finished or not, and answers with its problems (§10.3). It is called 800 ms after the last key, at once when a card folds, and never holds up the typing: the browser keeps the card first (IndexedDB), the server second. Two people on one test: the newest change of a card stands and the other sees "Changed by Ravi a moment ago" with **Use mine**. A card has a counter, like an answer.
-- **Undo** is the card before the change, sent again; deletes are kept for the page's life. No second history is built.
-- **Formulas** are turned into HTML with MathML by our server, once, in `lib/formula.ts` (KaTeX with `trust: false`, a size limit and no macros of the teacher's). One that cannot be drawn is a problem of its card, never a broken page.
-- **Pictures** are made small in the browser and go straight to R2; the card says "Sending…" and is complete only when the picture can be read back.
+- **Saving.** `saveQuestion` takes one question whole, finished or not, and answers with its problems (§10.3). It is called 800 ms after the last key, at once when a question closes, and never holds up the typing: the browser keeps the question first (IndexedDB), the server second. Two people on one test: the newest change of a question stands and the other sees "Changed by Ravi a moment ago" with **Use mine**. A question has a counter, like an answer.
+- **Undo** is the question before the change, sent again; deletes are kept for the page's life. No second history is built.
+- **Formulas** are turned into HTML with MathML by our server, once, in `lib/formula.ts` (KaTeX with `trust: false`, a size limit and no macros of the teacher's). One that cannot be drawn is a problem of its question, never a broken page.
+- **Pictures** are made small in the browser and go straight to R2; the question says "Sending…" and is complete only when the picture can be read back.
 - Students' pages load no editor, no formula library and no reader: they get finished HTML, as today.
 
 ### 8.4 Reading a paper on the teacher's device (Part 2)
@@ -937,9 +962,12 @@ While a test is a draft its page works out the paper's weight (§10.2). Over the
 | A paste | the clipboard's formatted copy first (bold, lists, tables), its plain text if there is none |
 | A Word file | `mammoth`, which keeps tables, pictures and bold; Word's own formulas (OMML) turned into TeX by our own small table, and the equation's picture kept when a sign is not in it |
 | A typed PDF | `pdfjs-dist`: words with their place on the page, joined into lines and columns; pictures cut from the page as drawn |
+| An Excel list | `read-excel-file`, which the app has: one question a row, its columns found by their headings in English or Hindi (question, option a to h, answer, marks, taken off, explanation); without headings, taken in that order |
 | A scan, a photograph, a page whose letters are scrambled | §8.5 |
 
-The reader looks for the numbering of the **whole** paper first and only then inside each question (§10.4). Nothing unknown is changed in silence, one bad question never stops the others, and the text that came in is kept, so that a better reader can be run on it again. Files are not sent to us for reading; the original is uploaded beside the cards so that it can be shown on another device.
+**Several files** (at most ten, 60 pages in each) are read one after another and laid on the sheet in the order of **Your files**. What a file is, a question paper or the answer key of another, is guessed from its words (a list of numbers and letters, and no options) and shown before anything is read; the person decides. A key goes to its questions by the printed number (§10.4, step 4); one whose numbers do not fit the paper is not used, and says so.
+
+The reader looks for the numbering of the **whole** paper first and only then inside each question (§10.4). Nothing unknown is changed in silence, one bad question never stops the others, and the text that came in is kept, so that a better reader can be run on it again. Files are not sent to us for reading; the original is uploaded so that it can be shown beside its questions on another device.
 
 **Old Hindi fonts** (QST-06): a piece of text whose font is one of the known old ones is turned into Unicode by one of the two free converters of §2.4, whichever does better on ten real papers; English inside it is left alone; what has more than 5 impossible marks in 1,000 afterwards goes to §8.5.
 
@@ -947,12 +975,12 @@ The reader looks for the numbering of the **whole** paper first and only then in
 
 ### 8.5 Reading by a model (Part 2)
 
-A job, `readPages` (compute queue), one page at a time so that the first cards come after seconds:
+A job, `readPages` (compute queue), one page at a time so that the first questions come after seconds:
 
-1. The browser asks `startReading`: the module is on, the pages are within the month's number (§11), the test is the viewer's. It uploads the pages and queues them.
+1. The browser asks `startReading`: the module is on, the pages are within the month's number (§11), the test is the viewer's. It uploads the pages and queues them. Without the module, or with the month's pages used up, the page says so before a photograph is taken, and typed files are read as ever.
 2. For each page the job sends the picture and a fixed instruction: write down what stands there, in the page's own words and order; formulas as TeX; for each picture or table its box on the page; `unreadable` for what cannot be read; **never answer, complete or improve**. It gives the class level and the language of the test. The reply has a fixed form, checked by Zod; what does not fit it is thrown away and the page is asked once more.
 3. Questions that run over a page are joined by their numbers, by the same rules as §8.4. A key is taken only where it is printed.
-4. Cards arrive with `unread: 'photo'` and each must be confirmed (QST-04). The model's words pass the same `itemProblems` as typed ones.
+4. Questions arrive with `unread: 'photo'` and each must be confirmed (QST-04). The model's words pass the same `itemProblems` as typed ones.
 5. What was used (pages, tokens) is added to the import and to the workspace's month.
 
 A page that fails twice says "We could not read page 5" and leaves the photograph, from which the teacher types or crops. A job that is run again reads only the pages that have no result.
@@ -964,7 +992,7 @@ A page that fails twice says "We could not read page 5" and leaves the photograp
 - **Facts**: the job that settles results (`testStats`) writes the rows of `questionfacts` for its test, whole, and then the sums on the question. Run again, it writes the same. A correction of a key writes them again.
 - **From a plan**: `fillFromPlan` (§10.9) works in memory on at most 2,000 approved questions of the chosen topics, by an index, and answers which were taken and what is missing.
 - **Twins**: the key of the words is written with each save; the sheet and the bank ask by it.
-- **A second call for AI drafts**: each drafted question is given to the model once more without its key; where the answers differ the card says "We got another answer: (c). Please check." (BNK-02).
+- **A second call for AI drafts**: each drafted question is given to the model once more without its key; where the answers differ the question says "We got another answer: (c). Please check." (BNK-02).
 
 ### 8.7 One road for every test (Part 4)
 
@@ -1075,7 +1103,7 @@ The words after compressing, and the sum of the pictures, in bytes (a KB is a th
 
 The same function in the browser and on the server. Each problem has its words and its remedy. **Stops** means that the test cannot be published while it stands.
 
-| Problem | Words | Remedy on the card | Stops |
+| Problem | Words | Remedy at the question | Stops |
 |---|---|---|---|
 | No words and no picture | "This question is empty." | Delete it | yes |
 | No right answer | "No right answer yet. Which one is it?" | a, b, c, d | yes |
@@ -1083,12 +1111,12 @@ The same function in the browser and on the server. Each problem has its words a
 | The key names an option that is not there | "The key says (d), but there are three options." | a, b, c · Add option | yes |
 | Fewer options than the others | "Only three options. Is one missing?" | Add option · Three is right | yes, in a paper brought in |
 | An empty option | "Option c is empty." | Remove it | yes |
-| Two options the same | "Options a and d are the same." | goes to option d | yes |
+| Two options the same | "Options a and d are the same. Change one of them.", and at option d "Same as option a" | the box of option d | yes |
 | Part of the page | "This looks like part of the page: SPACE FOR ROUGH WORK." | Cut it · Keep it | yes |
 | A number is missing in the paper | "Question 14 is missing." | Show the page · There is none | yes |
 | A formula that cannot be drawn | "This formula cannot be drawn." | opens it, the original beside it | yes |
 | A picture that has not arrived | "The picture did not arrive." | Choose it again | yes |
-| Not read yet | "Read it once." | This is right | yes |
+| Not read yet | **Unread**; in the lists "Each asks to be read once" | This is right | yes |
 | No marks | "How many marks?" | the box | yes |
 | A credit course's question without an outcome | "Which outcome does it test?" | the outcomes | yes (CPP-05) |
 | The two languages differ in a number, a unit or the count of options | "The Hindi has 9.1, the English 9.8." | goes to the box | the count of options, yes; else it asks once |
@@ -1126,11 +1154,11 @@ Where every option a letter could mean names letters itself ("केवल A", "
 2. The numbering of the whole paper: the longest run that goes up by one, in one dress. Numbers that break it ("1.5 kg", "2026.", a list 1, 2, 3 inside a question) are not questions. A label needs a space after its stop.
 3. Only then each question is cut: its options are the **last** full run of labels before the key or the next number.
 4. Each key goes to the question with the number printed beside it, never by its place in the list.
-5. The doubts of §10.3 are written on the cards. Where two readings are possible, nothing is chosen: it asks.
+5. The doubts of §10.3 are written at the questions. Where two readings are possible, nothing is chosen: it asks.
 
 | Trap | Rule | Vector |
 |---|---|---|
-| Statements lettered A to D in the question | options are the last run; two runs in one question always show as Please look | "(A) Iron rusts. (B) Gold does not. Which is right? (a) A only (b) B only (c) both (d) neither" → four options, Please look |
+| Statements lettered A to D in the question | options are the last run; two runs in one question always make it Unfinished | "(A) Iron rusts. (B) Gold does not. Which is right? (a) A only (b) B only (c) both (d) neither" → four options, Unfinished |
 | Assertion and reason | "Assertion (A)" and "Reason (R)" are words of the question; the four usual options are offered ready-made | no option begins at "(A)" |
 | An option that begins with a letter in brackets | only a label that continues the run starts an option | "(c) (A) और (B) दोनों सही हैं" is option c |
 | A decimal or a year at a line's start | it does not continue the run | "4. A mass of / 1.5 kg falls" stays question 4 |
@@ -1139,7 +1167,7 @@ Where every option a letter could mean names letters itself ("केवल A", "
 
 **Scrambled letters.** Impossible marks (a vowel sign without its letter, two in a row, a halant at a word's end) for each 1,000 letters. Above 5 the page is not read by rules but offered to a model. Measured: ordinary Hindi 0 to 0.5; seven official PDFs 45 to 88.
 
-**What decides that it is good enough** is §12.3: on the sixteen public papers no question wrong without "Please look".
+**What decides that it is good enough** is §12.3: on the sixteen public papers no question is wrong without being Unfinished.
 
 ### 10.5 Marking schemes, "any 5 of 7", cut-offs — `lib/domain/grading.ts`
 
@@ -1469,7 +1497,7 @@ Everything of M20c §11 stands: no key at the edge, the paper locked until the b
 
 **AI.** 03 §5.11 gains three lines: a teacher's own paper may be sent when they press the button that says so; what is sent is the page and the instruction, never a name of a student; and the trial of answer pages is a script run by us on scripts given for it, with names cut out.
 
-**Limits**, all constants of one file: pages read by a model 300 a month for each workspace with `ai` on, 60 a paper, one paper at a time for each person; codes as above; reports 20 a test for each student; parents' links 20 alive for each student; **Check my device** ten an hour.
+**Limits**, all constants of one file: pages read by a model 300 a month for each workspace with `ai` on (the owner's word of 2 Jan 2027, a number of the platform's settings); files brought in together at most 10, 60 pages in each, and one such reading at a time for each test; codes as above; reports 20 a test for each student; parents' links 20 alive for each student; **Check my device** ten an hour.
 
 **In the audit log:** a decision on late answers or late pages, a point's new value with each mark that moved, every change of a plan after marking began, opening and closing of marking, a senior's mark, a request's decision, a decision on the review list, whoever opens a camera picture outside the list, the third remedy, results made final and opened again, a batch of codes made or stopped.
 
@@ -1513,7 +1541,7 @@ At list prices, before GST, ₹93 to the dollar; the first is measured, the othe
 | A save | 0.3 s for 95 of 100, as measured | unchanged |
 | Hand-ins into the database | 200 a second | groups side by side, written in bulk. The free plan of the database allows 100 operations a second and Flex 500: before the first test above 5,000 the plan is raised, said to the owner with its price then |
 | A late answer on the teacher's list | within a minute of the phone's connection; within two once all other sheets of the test are in | the queue, read every five seconds while a test's sheets are awaited, then once a minute for eight days |
-| The sheet with 200 questions | a typed letter shows within 0.1 s on a laptop of ₹30,000 | one open card; folded lines drawn only near the screen |
+| The sheet with 200 questions | a typed letter shows within 0.1 s on a laptop of ₹30,000 | one open question; lines drawn only near the screen |
 | A paper of 100 questions read on the device | 3 s for a PDF, 1 s for a paste | in a Web Worker |
 | A page photographed | made small within 2 s on a phone of ₹8,000, under 300 KB | drawn once, no library loaded |
 | The next script on the desk | within 0.3 s | the next two are fetched ahead |
@@ -1536,7 +1564,7 @@ Load is run again only where a road changes: Part 1 (100 starts locally, for the
 | 2 | 50 JEE maths questions from a file | not possible | 30 min |
 | 2 | A first-time teacher, no help, 10 questions ready | unknown | 9 of 10 teachers within 10 min |
 | 2 | Work lost when the tab or the phone dies | the open question | the last second on that device, the last 3 seconds on another |
-| 2 | Wrong questions without "Please look", on the sixteen public papers | 5 % of those checked | none |
+| 2 | Wrong questions not shown as Unfinished, on the sixteen public papers | 5 % of those checked | none |
 | 2 | Published questions without a right answer, with two equal options or a dead picture | possible | none |
 | 3 | A past paper after its question was edited | changes with the bank | unchanged |
 | 4 | The slowest first question | 5.2 s at 5,000 | 2 s at 500 here; at 5,000 and 50,000 in the tail |
@@ -1554,7 +1582,7 @@ The times under "Today" of Part 2 are a model. They are measured with five to ei
 - **Two versions side by side.** The service understands the page of yesterday and the page of today: a page opened before the deploy goes on to its end. So the order is always: the exam service, then our server and worker. No deploy of the service while a test is open (`infra/README.md` gains that line; the deploy script asks the room count).
 - **The key** (T7): `EDGE_PAPER_KEY` is on the server before the push, or the new release does not start and the running one goes on. Tests packed from then on are locked with it. A test packed before goes on with the tickets' key for as long as it is kept; nothing is locked again.
 - **Late answers** hold from the deploy on for every page opened after it, also of a test that is running. A page opened before goes on to its end as it began. The new page needs the new service, which is the order above. A draft an old page left on a device is not read by the new one: no real test is taken before the first customer comes.
-- **The old question window** stays until the sheet has taken its last caller, then it is deleted in the same part. **The old road of a test** likewise in Part 4: first all new tests, then, when no attempt is open on it, its code.
+- **The old question window** goes from a test's page in the task that builds the sheet; the bank's window for one question gets the sheet's lines in that same task, so there are never two ways to write a question. **The old road of a test** likewise in Part 4: first all new tests, then, when no attempt is open on it, its code.
 - **Settings that change what a school sees** (a second person approves, levels, patterns) are off or as today until somebody turns them on.
 - **Switching back:** each part is a deploy of its own. The sheet reads and writes the questions there are, so the old window could return; the plain paper is still stored beside the small one, and one line decides which is given; marking by plan is chosen for each exam, and the simple marking stays for everybody else.
 - **What the owner does, in no part before its time:** the names of markers at a first school; the lawyer's and the accountant's answers (§19) before Parts 6 and the shop; a phone number for care and grievance.
@@ -1582,13 +1610,13 @@ Seven parts, each live by itself and in this order; within a part the order is a
 
 | # | Task | Files | Done when | Size | Commit |
 |---|---|---|---|---|---|
-| T10 | **Drawings** of the sheet: typing, a paper brought in, a card that needs something, sections and marks, the phone | pictures for the owner | his yes, recorded in `PROGRESS.md` | S | – |
+| T10 | **Drawings** of the sheet: writing, papers brought in, a question that needs something, sections and marks, the phone | pictures for the owner | done: his yes of 2 Jan 2027, recorded in `PROGRESS.md` §3 | S | `M27(docs): the question sheet as the owner approved it` |
 | T11 | What a question holds (QST-01) | `lib/models/assessment.ts`, `lib/schemas/{assessment,common,uploads}.ts`, `lib/formula.ts`, `components/rich-text-view.tsx`, the pack, every page and file that shows a question; 03 §1, §4.4 | AC-M27-09 | L | `M27(questions): formulas, pictures and tables` |
 | T12 | Unfinished questions and what they still need | `lib/domain/questions.ts`, `lib/data/questions.ts`, publishing | the vectors of §10.3 pass; a test with one such question cannot be published | M | `M27(questions): an unfinished question is kept and never published` |
-| T13 | **The sheet as drawn** (QST-02) | `app/(question-editor)/**`, `components/question-sheet.tsx`, its actions, 03 §6.4, 04-UX §1, §6; `question-dialog.tsx` and `assessment-builder.tsx` go | AC-M27-10, AC-M27-16 | L | `M27(sheet): a test is written on one page` |
+| T13 | **The sheet as drawn** (QST-02) | `components/question-sheet.tsx` and its actions, in the Questions tab of `components/assessment-builder.tsx`, whose other tabs stay; `components/question-dialog.tsx` (the bank's window, drawn first); 03 §6.3, §6.4, 04-UX §1, §2, §6; the owner's answer to M27 Q6 | AC-M27-10, AC-M27-16 | L | `M27(sheet): a test is written on one page` |
 | T14 | Patterns, schemes, "any 5 of 7", cut-offs, pass mark (QST-05) | `lib/domain/{patterns,grading,results}.ts`, `lib/models/assessment.ts`, the panel Sections and marks, the results | AC-M27-14 | M | `M27(patterns): an exam's own rules, with their source` |
-| T15 | **The reader** (QST-03): a paste | `lib/domain/paper-reader.ts`, its worker in the browser, `tests/papers/` (the script that fetches the public papers, and what is expected of each) | AC-M27-11 | L | `M27(reader): a pasted paper becomes cards` |
-| T16 | A Word file, a typed PDF, the original beside each card | the same, `lib/models/paper-import.ts`, 03 §1 | AC-M27-12 | M | `M27(reader): Word and PDF, read on the teacher's own computer` |
+| T15 | **The reader** (QST-03): a paste | `lib/domain/paper-reader.ts`, its worker in the browser, `tests/papers/` (the script that fetches the public papers, and what is expected of each) | AC-M27-11 | L | `M27(reader): a pasted paper becomes questions` |
+| T16 | Word files, typed PDFs, an Excel list, several together with their key, the original beside each question | the same, `lib/models/paper-import.ts`, 03 §1 | AC-M27-12 | M | `M27(reader): Word, PDF and Excel, read on the teacher's own computer` |
 | T17 | Photographs, scans, scrambled Hindi (QST-04) | `lib/integrations/ai.ts`, `worker/jobs/read-pages.ts`, `lib/schemas/jobs.ts`, `components/page-camera.tsx`, 03 §5.11 | AC-M27-13 on twenty real papers | M | `M27(reader): photographed papers, read by a model and checked by a person` |
 | T18 | Old Hindi fonts, and sharing from WhatsApp (QST-06, QST-07) | `lib/domain/old-fonts.ts`, `app/manifest.ts`, a small service worker, `app/share/route.ts` | AC-M27-15 | M | `M27(share): a paper shared from WhatsApp opens on the sheet` |
 | T19 | The part as a whole, and the stopwatch | `tests/e2e/{sheet,ux}.spec.ts`, `docs/PROGRESS.md` | §15's Part 2 green; five to eight teachers timed (§12.3) | M | `M27(tests): part 2, and how long a question takes` |
@@ -1690,9 +1718,9 @@ Every vector of §10 is in the unit test beside its function. Every new function
 - A paper of version 1 and one of version 2 open to the same questions; one packed with the old key opens after the change. A scorecard in Hindi is looked at by a person, and its letters are read back from the PDF.
 
 **Part 2.**
-- *The sixteen public papers.* `tests/papers/fetch.ts` downloads them from their own public addresses into a folder git ignores; the repository holds only what is expected (how many questions, options, keys; for each question a hash of its words). Without the files the test says that it was not run. Pass: 455 of 455 in the seven clean ones, and in all sixteen no question that is wrong without "Please look".
+- *The sixteen public papers.* `tests/papers/fetch.ts` downloads them from their own public addresses into a folder git ignores; the repository holds only what is expected (how many questions, options, keys; for each question a hash of its words). Without the files the test says that it was not run. Pass: 455 of 455 in the seven clean ones, and in all sixteen no question that is wrong and not shown as Unfinished.
 - *Unit:* the accepted signs and the traps of §10.4, each in English and Hindi; the problems of §10.3; JEE's own example.
-- *In a browser:* ten questions typed without the mouse; the tab killed in the middle of a word and opened again, on that computer and on another; a Word file with a table, a picture and a formula; a card's remedy; fifty cards read with Enter; publishing refused and led to the first; a question with a formula, a picture and a table on the student's page, the result, the PDF and the Excel.
+- *In a browser:* ten questions typed without the mouse; the tab killed in the middle of a word and opened again, on that computer and on another; a Word file with a table, a picture and a formula; a question's remedy; fifty questions read with Enter; two papers and a key dropped together; publishing refused and led to the first; a question with a formula, a picture and a table on the student's page, the result, the PDF and the Excel.
 - *Reading by a model:* in the suites a stand-in that answers as the contract says; the real one only by hand, on twenty papers the owner or a teacher gave for it.
 
 **Part 3.** A bank question used, edited both ways, and the past paper read again; facts written twice; a plan that cannot be filled; 200 plans filled by seed without a twin; four sets whose keys mark the same answers alike; an objection answered while another arrives.
@@ -1745,10 +1773,10 @@ On published figures no Indian language reaches the second line today, English i
 | AC-M27-07 | A test that draws from a bank → its Excel holds the questions each student had; the student app is given its certificate; two alike Hindi answers are found and two different ones are not |
 | AC-M27-08 | Papers, sheets and pictures past their time → the nightly job → they are gone, and nothing else is |
 | AC-M27-09 | A question with a formula, a picture and a table, its options with formulas → is the same on the sheet, the student's phone, the result, the PDF and in the bank; a screen reader reads the formula and the picture's words |
-| AC-M27-10 | Ten questions with four options → are typed with the keyboard alone → no click, no wait, each folds ready; the tab is killed in the eleventh → it is there but for the last second |
+| AC-M27-10 | Ten questions with four options → are typed with the keyboard alone → no click, no wait, each becomes a line of the paper; the tab is killed in the eleventh → it is there but for the last second |
 | AC-M27-11 | The sixteen public papers → are pasted → §12.3's line holds |
-| AC-M27-12 | A Word file with automatic numbers, tables, pictures and formulas, and a PDF in two columns → are dropped → cards with the original beside each; what could not be read says so |
-| AC-M27-13 | Twelve photographed pages in two languages → are read → cards within a minute a page; none counts as read before a person said so; no right answer that is not printed on the page |
+| AC-M27-12 | A Word file with automatic numbers, tables, pictures and formulas, a PDF in two columns with its key in another file, and an Excel list → are dropped together → their questions in that order, the original beside each, the key's letters at the right numbers; a file that cannot be read says so and holds up no other |
+| AC-M27-13 | Twelve photographed pages in two languages → are read → questions within a minute a page; none counts as read before a person said so; no right answer that is not printed on the page |
 | AC-M27-14 | JEE (Advanced)'s own example, "any 5 of 7" both ways, a cut-off missed by one mark → the results are those of §10.5, on the result and in the file |
 | AC-M27-15 | An Android phone with Aaksharkul on its home screen → a PDF is shared from WhatsApp → the sheet opens with it. On an iPhone the same paper is chosen from Files |
 | AC-M27-16 | 200 questions on the sheet → a letter is typed → it shows within 0.1 s; the main button is in view at both sizes |
@@ -1787,8 +1815,8 @@ For the owner, on the live site, part by part. Each line says what to do and wha
 
 **Part 2**
 - [ ] **New test**, type ten questions without touching the mouse. Close the tab in the middle of the last. Open it again. → all there.
-- [ ] Drop one of your own papers as a Word file. → cards, the count, and how many need you. Press **Go to the first** and put three right.
-- [ ] Photograph a printed page. → the cards with the photograph above each.
+- [ ] Drop two of your own papers together, one with its key in a file of its own. → **Your files** says what each is; then the questions, how many are unfinished and how many unread. Press **Open question …** and put three right.
+- [ ] Photograph a printed page. → its questions, the photograph above each.
 - [ ] Share a PDF from WhatsApp on an Android phone. → the sheet.
 - [ ] Time yourself: fifty questions of a paper you have. → about twelve minutes.
 
@@ -1823,7 +1851,7 @@ For the owner, on the live site, part by part. Each line says what to do and wha
 | # | Question | Until then |
 |---|---|---|
 | Q1 | Which of the lines marked **(found)** in §3 shall be struck? | all stay; each is asked about once more when its part begins |
-| Q2 | Is 300 pages a month read by a model right for a workspace with AI help, or shall it cost extra? | 300, a number of the platform's settings |
+| Q2 | Is 300 pages a month read by a model right for a workspace with AI help, or shall it cost extra? | settled 2 Jan 2027: 300, without a price of its own |
 | Q3 | Who marks for a living and will try the drawings of the desk, and which five to eight teachers will be timed? | the drawings are shown to the owner alone |
 | Q4 | A landline and a mobile number for care and for grievances, and the name of the officer | the shop stays closed (SEL-05) |
 
