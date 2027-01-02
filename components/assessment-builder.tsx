@@ -90,10 +90,12 @@ import { wordsFor } from '@/lib/domain/words';
 import { formatDateTime, formatDuration, formatWindow, ITEM_LABEL, ordinal, statusTone } from '@/lib/format';
 import {
   ASSESSMENT_LIMITS,
+  LATE_RULES,
   MODE_ITEM_TYPES,
   PROCTOR_LIMITS,
   RELEASE_RULES,
   RESULT_LIMITS,
+  type LateRule,
 } from '@/lib/schemas/assessment';
 import { BRAND, type RichTextDoc } from '@/lib/schemas/common';
 import { BANK_LIMITS, DRAFT_TYPES } from '@/lib/schemas/bank';
@@ -476,6 +478,7 @@ export async function AssessmentBuilder({
                 ['Time limit', a.durationMin ? formatDuration(a.durationMin * 60) : 'None'],
                 ['Attempts', attemptsText(a)],
                 ['Shuffle', shuffleText(a)],
+                ['Answers after the end', LATE[a.lateAnswers]],
               ].map(([label, value]) => (
                 <div
                   key={label}
@@ -796,6 +799,8 @@ const shuffleText = ({ shuffleItems, shuffleOptions }: Builder['assessment']) =>
         ? 'Options'
         : 'No';
 
+const LATE: Record<LateRule, string> = { ask: 'Ask me', count: 'Count them' };
+
 function SettingsDialog({ b }: { b: Builder }) {
   const a = b.assessment;
   // Once students have started only the title and dates change; the rest is text on the page behind.
@@ -824,6 +829,15 @@ function SettingsDialog({ b }: { b: Builder }) {
       {b.parts.length > 0 && <CountsTowardField parts={b.parts} value={a.countsToward} />}
     </>
   );
+  const late = (
+    <Choice
+      name="lateAnswers"
+      label="Answers that arrive after the end"
+      hint="A phone can lose its connection in the last minutes. Its answers arrive later."
+      options={LATE_RULES.map((value) => ({ value, label: LATE[value] }))}
+      defaultValue={a.lateAnswers}
+    />
+  );
   return (
     <FormDialog
       openParam="settings"
@@ -832,7 +846,7 @@ function SettingsDialog({ b }: { b: Builder }) {
       title="Settings"
       description={
         fixed
-          ? `Students have started, so only the title, the dates${b.parts.length > 0 ? ' and what it counts toward' : ''} can change.`
+          ? `Students have started, so only the title, the dates${b.parts.length > 0 ? ', what it counts toward' : ''} and what becomes of late answers can change.`
           : 'Times are Indian Standard Time.'
       }
       action={updateAssessmentSettings}
@@ -841,7 +855,10 @@ function SettingsDialog({ b }: { b: Builder }) {
     >
       <input type="hidden" name="assessmentId" value={a.id} />
       {fixed ? (
-        when
+        <>
+          {when}
+          {late}
+        </>
       ) : (
         <>
           <DialogStep n={1}>{when}</DialogStep>
@@ -896,6 +913,7 @@ function SettingsDialog({ b }: { b: Builder }) {
                 Shuffle the options of each question
               </label>
             </div>
+            {late}
           </DialogStep>
         </>
       )}

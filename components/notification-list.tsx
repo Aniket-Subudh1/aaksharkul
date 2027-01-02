@@ -36,6 +36,7 @@ export const NOTICE: Record<NotificationKind, { label: string; icon: PageIconNam
   'test.given': { label: 'New test', icon: 'evaluation' },
   'test.tomorrow': { label: 'Test tomorrow', icon: 'deadline' },
   'test.corrected': { label: 'Marks changed', icon: 'results' },
+  'test.late': { label: 'Late answers', icon: 'results' },
   'certificate.issued': { label: 'Certificate ready', icon: 'trophy' },
   'access.ending': { label: 'Access ending', icon: 'deadline' },
   'live.soon': { label: 'Class starts soon', icon: 'live' },

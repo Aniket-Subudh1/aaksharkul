@@ -20,6 +20,7 @@ export const JOB_NAMES = {
     'gradeCode',
     'testStats',
     'remark',
+    'decideLate',
     'packPaper',
     'takenOut',
     'ingestSittings',
@@ -238,6 +239,16 @@ export const RemarkJob = z.object({
   undone: z.boolean().default(false),
 });
 export type RemarkJob = z.infer<typeof RemarkJob>;
+
+// `compute/decideLate` (M27, EXM-09): what `actorId` decided at `at` for every hand-in of a test whose late answers
+// waited then, after the first few.
+export const DecideLateJob = z.object({
+  assessmentId: objectId,
+  actorId: objectId,
+  counted: z.boolean(),
+  at: z.int().min(0),
+});
+export type DecideLateJob = z.infer<typeof DecideLateJob>;
 
 // `compute/packPaper` (M20c, EXM-01): a published test's paper packed for the edge, and its room told its rules.
 export const PackPaperJob = z.object({ assessmentId: objectId });

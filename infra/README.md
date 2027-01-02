@@ -115,7 +115,8 @@ environment:
    `PUT accounts/<id>/workers/domains`. Cloudflare makes the record and the certificate. A later
    `wrangler deploy` keeps it, though the settings file does not name it (seen on 29 Dec 2026). Ask the address after
    each deploy of the service all the same (a stranger gets 403). When a change touches both the service and the app, the
-   service goes first: the app may ask what an older one cannot answer.
+   service goes first: the app may ask what an older one cannot answer. Neither while a test is open: a new version of
+   the service closes every connection for a moment, and a page that was open goes on as it was built.
 4. The key it shares with our server, 32 characters or more, typed or piped and never printed: `npx wrangler secret put
    EDGE_TICKET_KEY --config edge/wrangler.jsonc`. For some seconds after it is set, a call may still be refused.
    The attempts' ids and the papers' locks are worked out from it, and a paper already packed is not locked again by

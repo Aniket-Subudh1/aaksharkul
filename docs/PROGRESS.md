@@ -38,7 +38,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M24 University pack | In progress: T0 to T13 built and live | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). Part 1, T0 to T5, is live since 31 Dec 2026 (`dcd9164`), its screens as the owner approved them; the walk of the milestone's §17 is his. Part 2, T6 to T9, is live since the same day (`5bc22f0`), its screens as he approved them too, and its part of that walk is his. Part 3, T10 to T13, is live since that evening (`61e5cdd`), its screens as he approved them (§3, M24 T13), and its part of the walk is his |
 | M25 Own domain and site builder | In progress | Started 31 Dec 2026 on a plan the owner approved that evening (D40), after the milestone of mid-December was read against the code: everything comes straight from our own server, and nothing goes through Cloudflare. Three parts, each live by itself: shared and found, for every workspace (T1 to T4), live since 31 Dec 2026 (`4ff2958`); a workspace's own domain (T5 to T11): its data, its looks and its screens (T6 to T11) live since 1 Jan 2027 (`3f0a5bf`, then `56efa9c` that evening with what the one review found) with the add-on off everywhere; since that evening the main server lets other names in and the bucket answers a page of any origin (T5's first step; M25 Q3, Q4). Open in this part: one certificate for every address (T5's second step) and a real domain connected on the live site (AC-M25-07); a scorecard and a certificate in the workspace's own name (M25 Q5) are live since `6b181bf`; the landing page (T12 to T15), three templates and a full-screen editor, is live since 1 Jan 2027, 22:14 IST (`6b181bf`). All of the milestone's code is built; the owner's walk of §17 is open. Mail from a workspace's own domain waits for the mail service of M26 |
 | M26 Hardening and launch | In progress: part 1 | Split in two by the owner on 29 Dec 2026 (D35). Part 1, ready to sell (M26 §3.4), comes before M24: P0, P2 and P4 to P8 done and live that day (`ac177ce`). P1 and P3 (copies) wait for the first real customer, on the owner's word; P9 (mail from our domain) and the monitor for his consoles; P10 (the load night) for his word and a larger database plan; P11 is the walk of Gate A |
-| M27 Exams | In progress: T0 done, no code yet | Started 2 Jan 2027 on the owner's answers of the evening before (D41): seven parts, each live by itself. The milestone is complete, and the work stops there on his word of 2 Jan 2027. Next, when he says so: part 1 (answers made without a connection, and twelve smaller faults found while the whole of tests was read), then a drawing of the question sheet for his approval. Nothing is bought, rented or load-tested at 50,000 before customers come |
+| M27 Exams | In progress: T1 built | Started 2 Jan 2027 on the owner's answers of the evening before (D41): seven parts, each live by itself. The milestone is complete. T1, answers made without a connection, built on his word of 2 Jan 2027 ("build this only and deploy"). Next, when he says so: the rest of part 1 (T2 to T9, the smaller faults found while the whole of tests was read), and a drawing of the question sheet for his approval. Nothing is bought, rented or load-tested at 50,000 before customers come |
 
 ## 3. Open questions
 
@@ -7369,3 +7369,44 @@ On the owner's answers of 1 Jan 2027 (D41; §3, "M27 scope"): "first make a very
 **Assumptions** — none new. **Open questions** — none new (M27 Q1 to Q5, §3).
 
 **Verification** — the fault, in a real browser on the exam service run locally, by a script that is not in the repository: a test of three questions and one minute, the second and third answered without a connection. While it was away the browser held both. Afterwards the page says "Handed in at …" and no more, the browser holds none, and the attempt in the local test database has question 1 alone, `graded`, with 2 marks. The script over the milestone, once more: every link, id, task and criterion as in the entry before this one. Not verified: the design itself, which is what T1's tests are for.
+
+### 2027-01-02 · M27/T1, late answers · Claude Code
+
+On the owner's word: "start with the lost answers fix build this only and deploy". The session that built it was cut off before its last checks; on his word of the same day another read it against the milestone, checked it again and wrote this. The fault: a phone with no connection when time ran out kept its last answers, and threw them away the moment the exam service said "handed in". Nobody was told.
+
+**Created**
+
+- `lib/domain/late-answers.ts` and its test: counting late answers and leaving them out again (`countLate`, `leaveLate`), and whether the test's own rule may count them (`lateRule`).
+- `lib/data/late-answers.ts`: what came late, kept beside the attempt; a person's decision, everyone's at once, and the rule's.
+- `worker/jobs/late-answers.ts`: `compute/decideLate`, for more than 50 at once.
+- `components/owed-answers.tsx`: sends what a closed test page still owed, from any page of the app and the sign-in screens.
+
+**Changed**
+
+- *The exam service:* `edge/sitting.ts`, `lib/domain/sitting.ts`, `lib/schemas/sitting.ts`. What comes after the end stands beside the sealed sheet and never in it; the sheet is delivered once more with it; **End for everyone** lets each device send its last seconds of typing first; a kit is good for seven days after the test and says whether the test counts late answers.
+- *The student:* `app/(attempt)/take/take.tsx`, `components/edge-sitting.tsx`, `assessment-runner.tsx`, `assessment-overview.tsx`, `device-store.ts`, `auth-screen.tsx`, `app/(auth)/sign-in/page.tsx`, the attempt's `actions.ts` (`sendLateAnswers`; `isMe`, whether late answers are of whoever is signed in). A copy is deleted only when the service names it as kept. Minutes given while a phone was away bring its questions back. Tests our own server takes (camera, files, code) go the same way, by `sendLateAnswers`.
+- *The teacher:* `components/hand-ins.tsx`, `grading-view.tsx`, `assessment-builder.tsx`, `notification-list.tsx`, `lib/format.ts`, `lib/data/assessments.ts`, `lib/data/sittings.ts`, the actions of tests, assessments and a course's content. A quiz inside a course starts with "Count them", every other test with "Ask me".
+- *Data and jobs:* `lib/models/{assessment,submission,notification}.ts` (`lateAnswers` on a test and on an attempt, one partial index, the notice `test.late`), `lib/schemas/{assessment,jobs,modules}.ts`, `lib/queue.ts`, `worker/jobs/{compute,ingest-sittings}.ts`.
+- `components/toaster.tsx` holds `OwedAnswers`, which says through it that answers arrived. As a part of its own in the app's frame it made a page on a phone draw twice while it loaded; here it does not (below).
+- Tests: `tests/e2e/sitting.spec.ts` (three cases new, among them the fault itself), `tests/edge/sitting.test.ts`, `tests/integration/{sittings,isolation}.test.ts`, `lib/domain/sitting.test.ts`; `scripts/seed.ts` has one late answer waiting, so the walk of the screen rules sees these screens.
+- Documents: `docs/milestones/M27-exams.md` (J1, J2, §5.1, §7.1, §8.1 as built), `docs/milestones/M20c-sittings.md` (§8, §10, §11), `docs/02-ARCHITECTURE.md` §12.5, `docs/03-ENGINEERING.md` (components, notices, audit lines, jobs), `infra/README.md` (never while a test is open), `docs/00-START-HERE.md`, this file.
+
+**Not done**
+
+- Nothing of T1.
+- **The phone app's side** is written down in M20c §11; there is no such app yet.
+
+**Assumptions**
+
+- An e-mail for each decision is not sent: the notice goes to the app and the phone, as every other change of a mark does today. J1 said e-mail; the milestone is put right.
+- Where a test's own rule counts late answers, the audit line names whoever made the test and says `byRule`: a rule has no account.
+
+**Open questions** — none new (M27 Q1 to Q5, §3).
+
+**Verification**
+
+- AC-M27-01 to 03: each line of §10.1's tables is a unit test, 62 → 66 → 62 among them; §15's list for the service and for our server is in `tests/edge/sitting.test.ts` and `tests/integration/sittings.test.ts`. `npx vitest run --project integration` for `sittings`, `isolation`, `assessments`, `tests-own`, `pack`, `results`, `tests` and the files these names match, 11 in all: 203 pass.
+- In a browser, on the final build: `sitting` 7 pass (11 min), with a phone, a closed page and two shared computers that lose the connection; `assessments`, `tests`, `tests-only`, `proctoring`, `code`, `results`, `simple-course`, `two-languages` 19 pass; `ux` for a student and a teacher 2 pass; `catalog`, `home`, `video` 6 pass; `live` 1 pass, with a LiveKit server of its own (without one it fails, with or without this change). The servers wrote no error.
+- A page of the app loaded 120 times on that build, at phone and laptop size, on a computer at full speed and one slowed four times: never drawn twice.
+- `npm run check`: lint (one warning, in `tests/integration/meetings.test.ts`, there before), types and 2,335 unit tests pass; `npm run test:edge`: 34 pass.
+- Not run on the final build: the other files of the browser suite, and `ux` for everyone but a student and a teacher. Those files had passed on the build before the last change (where `OwedAnswers` sits), one test of `members` apart, which that run did not reach.

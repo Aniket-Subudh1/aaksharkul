@@ -5,6 +5,7 @@ import {
   Ticket,
   type Change,
   type Held,
+  type Late,
   type Paging,
   type Permission,
   type Refusal,
@@ -185,34 +186,39 @@ const sameChange = (held: Held, change: Change) =>
 // Takes a save's changes into the sheet. For each question the higher counter wins, so a save sent twice, or late,
 // changes nothing. A question keeps the section it was first answered in, and a section that was left for good or ran
 // out of time takes nothing more; its time has the same grace as the test's. `held` names what was not taken, with
-// what the sheet has instead. The sheet comes back as the same object when nothing changed.
+// what the sheet has instead. The sheet comes back as the same object when nothing changed. `late` (M27, EXM-09) are the
+// newer answers to a section whose time ran out; one its student left for good stays as they left it.
 export function applySave(
   sheet: Sheet,
   changes: readonly Change[],
   terms: Terms,
   deadline: number,
   now: number,
-): { sheet: Sheet; held: Record<string, Held | null> } {
+): { sheet: Sheet; held: Record<string, Held | null>; late: Change[] } {
   const visits = visitsOf(sheet);
   const sent = new Date(now - SITTING_LIMITS.graceMs);
-  const takes = (sectionId: string | null) => {
-    if (sectionId === null) return true;
+  const standingOf = (sectionId: string | null): 'open' | 'timed out' | 'shut' => {
+    if (sectionId === null) return 'open';
     const rule = terms.sections.find((section) => section.id === sectionId);
     const visit = visits.find((v) => v.sectionId === sectionId);
-    return rule !== undefined && sectionOpen(rule, visit, sent, new Date(deadline));
+    if (!rule || !visit || visit.closedAt) return 'shut';
+    return sectionOpen(rule, visit, sent, new Date(deadline)) ? 'open' : 'timed out';
   };
   const items = { ...sheet.items };
   let count = Object.keys(items).length;
   let lastItemId = sheet.lastItemId;
   let changed = false;
   const held: Record<string, Held | null> = {};
+  const late: Change[] = [];
   for (const change of changes) {
     const { itemId, ...next } = change;
     const mine = items[itemId];
     if (mine && sameChange(mine, change)) continue;
     const newer = mine ? change.c > mine.c && change.sectionId === mine.sectionId : count < ASSESSMENT_LIMITS.items;
-    if (!newer || !takes(change.sectionId)) {
+    const section = standingOf(change.sectionId);
+    if (!newer || section !== 'open') {
       held[itemId] = mine ?? null;
+      if (newer && section === 'timed out') late.push(change);
       continue;
     }
     if (!mine) count++;
@@ -220,8 +226,50 @@ export function applySave(
     lastItemId = itemId;
     changed = true;
   }
-  return { sheet: changed ? { ...sheet, items, lastItemId } : sheet, held };
+  return { sheet: changed ? { ...sheet, items, lastItemId } : sheet, held, late };
 }
+
+// --- After the end (M27, EXM-09) ---
+
+// Takes what came too late beside the sheet: a change no newer than what the sheet or the late answers hold for its
+// question adds nothing, and then the same object comes back. Null when they would hold too much: nothing of it is kept.
+export function takeLate(
+  sheet: Sheet,
+  late: Late | null,
+  changes: readonly Change[],
+  now: number,
+): { late: Late | null } | null {
+  const items = { ...late?.items };
+  let changed = false;
+  for (const { itemId, ...next } of changes) {
+    if (next.c <= Math.max(sheet.items[itemId]?.c ?? 0, items[itemId]?.c ?? 0)) continue;
+    items[itemId] = next;
+    changed = true;
+  }
+  if (!changed) return { late };
+  const size = JSON.stringify(sheet).length + JSON.stringify(items).length;
+  if (Object.keys(items).length > ASSESSMENT_LIMITS.items || size > SITTING_LIMITS.size) return null;
+  return { late: { at: late?.at ?? now, lastAt: now, items } };
+}
+
+// What an answer says; the same for one that says nothing and for none.
+function saying(held: Held | undefined): string {
+  if (!held?.answer) return '';
+  const { type, ...given } = held.answer;
+  const empty = (value: unknown): boolean =>
+    value === null || value === undefined || value === '' || (Array.isArray(value) && value.every(empty));
+  return Object.values(given).every(empty) ? '' : JSON.stringify([type, given]);
+}
+
+// The questions whose late answer says something else than the sheet. A flag, or seconds on a question, are no answer.
+// The service and our server both count with this, so a student and their teacher read the same number.
+export const lateAnswers = (sheet: Pick<Sheet, 'items'>, late: Late | null): string[] =>
+  Object.entries(late?.items ?? {})
+    .filter(([itemId, held]) => {
+      const mine = sheet.items[itemId];
+      return held.c > (mine?.c ?? 0) && saying(held) !== saying(mine);
+    })
+    .map(([itemId]) => itemId);
 
 // Opens a section, by the rules of today's `enterSection`.
 export function openSection(

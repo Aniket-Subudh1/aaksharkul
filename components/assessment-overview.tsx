@@ -29,7 +29,7 @@ import {
 import type { Icon } from '@phosphor-icons/react';
 import { startAttempt } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
 import { FieldErrors } from '@/components/action-form';
-import { EdgeLobby } from '@/components/edge-sitting';
+import { EdgeLobby, OwedHere } from '@/components/edge-sitting';
 import { FormDialog } from '@/components/form-dialog';
 import { InLanguage, ReadIn } from '@/components/read-in';
 import { RichTextView } from '@/components/rich-text-view';
@@ -44,7 +44,16 @@ import { cn } from '@/lib/cn';
 import { getAssessmentPage, type AssessmentPage } from '@/lib/data/assessments';
 import { languagesOf } from '@/lib/domain/languages';
 import { assessmentPath } from '@/lib/domain/test-links';
-import { formatDate, formatDateTime, formatDue, formatDuration, MODE_LABEL, ordinal, statusTone } from '@/lib/format';
+import {
+  formatDate,
+  formatDateTime,
+  formatDue,
+  formatDuration,
+  lateAfter,
+  MODE_LABEL,
+  ordinal,
+  statusTone,
+} from '@/lib/format';
 
 type StudentPage = Extract<AssessmentPage, { view: 'student' }>;
 type ResultItem = NonNullable<StudentPage['result']>['items'][number];
@@ -71,6 +80,12 @@ export async function AssessmentOverview({ params }: { params: Promise<{ offerin
           <ArrowLeftIcon /> {offeringId ? 'All assessments' : 'All tests'}
         </Link>
       </Button>
+      <div className="mb-4 grid gap-2 empty:hidden">
+        <OwedHere path={page.path} me={page.viewerId} />
+        {attempts.map((attempt) => (
+          <LateLine key={attempt.attemptNo} attempt={attempt} one={attempts.length === 1} />
+        ))}
+      </div>
       {result ? (
         <Results page={page} />
       ) : (
@@ -390,6 +405,25 @@ function Attempts({ attempts }: { attempts: StudentPage['attempts'] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+// M27 (EXM-09): an attempt's answers that came after the end, and what became of them.
+function LateLine({ attempt, one }: { attempt: StudentPage['attempts'][number]; one: boolean }) {
+  const { lateAnswers: late, submittedAt } = attempt;
+  if (!late || !submittedAt) return null;
+  const { answers, counted, reason } = late;
+  return (
+    <p className="bg-muted rounded-md px-3 py-2 text-[0.8125rem]">
+      {!one && `Attempt ${attempt.attemptNo}: `}
+      {answers} {answers === 1 ? 'answer' : 'answers'} came {lateAfter(answers, late.arrivedAt, submittedAt)}.{' '}
+      {counted === null
+        ? 'Your teacher has not decided yet.'
+        : answers === 1
+          ? `It ${counted ? 'counts' : 'does not count'}.`
+          : `They ${counted ? 'count' : 'do not count'}.`}
+      {reason && ` Your teacher wrote: “${reason}”`}
+    </p>
   );
 }
 

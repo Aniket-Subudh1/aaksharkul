@@ -381,3 +381,18 @@ export function formatDue(due: Date, now: Date): string {
         : [Math.floor(minutes / 1440), 'day'];
   return `Due in ${n} ${unit}${n === 1 ? '' : 's'}`;
 }
+
+// M27 (EXM-09): what late answers came after. The first of them came before the hand-in only when its section's time was
+// over by then.
+export const lateAfter = (answers: number, at: Date | number, handedInAt: Date | number) =>
+  Number(at) < Number(handedInAt) ? `after the time of ${answers === 1 ? 'its' : 'their'} section` : 'after the end';
+
+// "2 answers reached us at 11:07 AM, after the end."
+export const formatLate = (late: { at: number; answers: number }, handedInAt: number): string =>
+  `${late.answers} ${late.answers === 1 ? 'answer' : 'answers'} reached us at ${formatTime(new Date(late.at))}, ${lateAfter(late.answers, late.at, handedInAt)}.`;
+
+// Who decides on them: the test's own rule, or the teacher.
+export const lateDecides = (countsLate: boolean, answers: number): string =>
+  countsLate
+    ? 'Late answers count in this test, unless the right answers were already out.'
+    : `Your teacher decides whether ${answers === 1 ? 'it counts' : 'they count'}.`;

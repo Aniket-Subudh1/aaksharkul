@@ -1202,6 +1202,14 @@ await withWorkspace(String(mocks._id), async () => {
         [String(three._id)]: { marks: 0, by: 'auto' },
       },
       total: 8,
+      // M27 (EXM-09): the third question answered again without a connection, for somebody to decide on.
+      lateAnswers: {
+        heardAt: first.opensAt,
+        arrivedAt: new Date(first.opensAt.getTime() + 7 * 60_000),
+        newestAt: new Date(first.opensAt.getTime() + 7 * 60_000),
+        open: true,
+        answers: { [String(three._id)]: { answer: pick(three, 0) } },
+      },
     });
   }
   await seriesSummary({ seriesId: String(series._id) }, new Date());

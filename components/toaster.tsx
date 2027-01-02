@@ -3,6 +3,7 @@
 import { createContext, use, useRef, useState, type ReactNode } from 'react';
 import { ArrowCounterClockwiseIcon, CircleNotchIcon, XIcon } from '@phosphor-icons/react';
 import { Toast } from 'radix-ui';
+import { OwedAnswers } from '@/components/owed-answers';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
 import type { ActionResult } from '@/lib/errors';
@@ -56,6 +57,8 @@ export function Toaster({ children }: { children: ReactNode }) {
       <ShowSaid value={(message) => show({ message })}>
         <Toast.Provider duration={SHOWN_MS} swipeDirection="down" label="Notice">
           {children}
+          {/* M27 (EXM-09). Here and not in a layout: as a part of its own there, every page on a phone was drawn twice. */}
+          <OwedAnswers tell={(message) => show({ message })} />
           {notes.map((note) => (
             <Note
               key={note.id}

@@ -345,6 +345,7 @@ const COPIED_QUIZ = {
   attemptPolicy: 1,
   shuffleItems: 1,
   shuffleOptions: 1,
+  lateAnswers: 1,
   proctoring: 1,
   results: 1,
   corrections: 1,

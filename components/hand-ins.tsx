@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 import { ArrowLeftIcon, PaperPlaneTiltIcon, WarningIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
 import { publishResults } from '@/app/(app)/courses/[offeringId]/assessments/actions';
+import { decideAllLate } from '@/app/(app)/tests/[aid]/actions';
 import { ActionForm } from '@/components/action-form';
 import { FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
@@ -24,7 +25,7 @@ const Search = z.object({
   page: pageParam.catch(1),
   q: z.string().trim().max(80).optional().catch(undefined),
   status: z.enum(['to_grade', 'graded', 'in_progress']).optional().catch(undefined),
-  late: z.enum(['late', 'on_time']).optional().catch(undefined),
+  late: z.enum(['late', 'on_time', 'waiting']).optional().catch(undefined),
 });
 
 const STATUS: Record<HandIns['rows'][number]['status'], { label: string; tone: string }> = {
@@ -45,7 +46,9 @@ export async function HandInsView({
   await connection();
   const { offeringId, aid } = await params;
   const { page, q, status, late } = Search.parse(await searchParams);
-  const list = await listSubmissions(aid, { q, status, late: late === undefined ? undefined : late === 'late' }, page);
+  const waiting = late === 'waiting';
+  const filter = { q, status, waiting, late: late === undefined || waiting ? undefined : late === 'late' };
+  const list = await listSubmissions(aid, filter, page);
   if (list.path !== assessmentPath(offeringId ?? null, aid)) notFound();
   const base = `${list.path}/grade`;
   const query = { ...(q ? { q } : {}), ...(status ? { status } : {}), ...(late ? { late } : {}) };
@@ -61,6 +64,7 @@ export async function HandInsView({
     { icon: <PageIcon name="deadline" className="size-7" />, value: counts.late, label: 'Late' },
   ];
   const ready = a.status === 'published' && a.state === 'closed';
+  const waits = `${list.waiting} ${list.waiting === 1 ? 'student' : 'students'}`;
   return (
     <>
       <Button asChild variant="ghost" size="sm" className="mb-3 -ml-2">
@@ -124,6 +128,41 @@ export async function HandInsView({
             {counts.inProgress > 0 && `${counts.inProgress} still writing.`}
           </p>
         )}
+        {list.waiting > 0 && (
+          <div className="bg-brand-soft flex flex-wrap items-center gap-x-4 gap-y-2.5 rounded-md px-3.5 py-3 text-[0.8125rem]">
+            <p className="min-w-56 flex-1">
+              {waits} {list.waiting === 1 ? 'has' : 'have'} answers that came after the end.{' '}
+              {!waiting && (
+                <Link href={`${base}?late=waiting`} className="font-medium underline underline-offset-4">
+                  Look at them
+                </Link>
+              )}
+            </p>
+            {list.canDecide && (
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { counted: true, label: 'Count all', title: `Count the late answers of ${waits}?` },
+                  { counted: false, label: 'Leave all out', title: `Leave out the late answers of ${waits}?` },
+                ].map(({ counted, label, title }) => (
+                  <ActionForm
+                    key={label}
+                    action={decideAllLate}
+                    submitLabel={label}
+                    submitVariant="outline"
+                    submitSize="sm"
+                    confirm={{
+                      title,
+                      message: 'They are told at once. You can still change it for one of them, with a reason.',
+                    }}
+                  >
+                    <input type="hidden" name="assessmentId" value={aid} />
+                    <input type="hidden" name="counted" value={String(counted)} />
+                  </ActionForm>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         <FilterForm
           action={base}
           submitLabel="Search"
@@ -152,6 +191,7 @@ export async function HandInsView({
             options={[
               { value: 'late', label: 'Late' },
               { value: 'on_time', label: 'On time' },
+              { value: 'waiting', label: 'Came after the end' },
             ]}
             defaultValue={late}
           />
@@ -192,6 +232,11 @@ export async function HandInsView({
                 <span className="flex flex-wrap items-center gap-2">
                   <span className="whitespace-nowrap">{row.submittedAt ? formatDateTime(row.submittedAt) : '—'}</span>
                   {row.late && <Badge variant="warning">Late</Badge>}
+                  {row.waits && (
+                    <Badge variant="warning" className="normal-case">
+                      Came after the end
+                    </Badge>
+                  )}
                   {row.autoSubmitted && <Badge variant="secondary">By the timer</Badge>}
                   {row.endedBy && (
                     <Badge variant="destructive">

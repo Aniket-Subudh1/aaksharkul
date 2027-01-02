@@ -10,6 +10,7 @@ import {
   DRAW_FROM,
   ITEM_TYPES,
   PROCTOR_LIMITS,
+  LATE_RULES,
   RELEASE_RULES,
   RESULT_LIMITS,
 } from '@/lib/schemas/assessment';
@@ -271,6 +272,8 @@ const assessmentSchema = new Schema(
     attemptPolicy: { type: String, enum: ATTEMPT_POLICIES, required: true, default: 'best' },
     shuffleItems: { type: Boolean, required: true, default: false },
     shuffleOptions: { type: Boolean, required: true, default: false },
+    // M27 (EXM-09): whether answers that came after the end count by themselves (`lateRule`).
+    lateAnswers: { type: String, enum: LATE_RULES, required: true, default: 'ask' },
     // TP-07: extra minutes for named people (at most ASSESSMENT_LIMITS.extraTime), read when an attempt starts.
     extraTime: {
       type: [

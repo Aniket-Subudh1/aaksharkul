@@ -3,12 +3,13 @@
 import { useEffect, useEffectEvent, useState, useSyncExternalStore, type ReactNode } from 'react';
 import Link from 'next/link';
 import { leaveSharedComputer } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
-import { emptyOf, Runner, type Line } from '@/components/assessment-runner';
-import { deviceStorage, writeStore } from '@/components/device-store';
+import { emptyOf, Runner, SECTION_OVER, TimeOver, type Line } from '@/components/assessment-runner';
+import { OWED, writeStore } from '@/components/device-store';
 import {
   ANSWER_MS,
   forget,
   kept,
+  owedAt,
   prepare,
   readReply,
   REFUSED,
@@ -31,15 +32,14 @@ import {
   type Outbox,
 } from '@/lib/domain/outbox';
 import { itemsOf, unlock } from '@/lib/domain/pack';
-import { formatTime } from '@/lib/format';
+import { formatLate, formatTime, lateDecides } from '@/lib/format';
 import { objectId } from '@/lib/schemas/common';
 import {
-  Draft,
   Pack,
   PaperOrder,
-  type HandedIn,
   type Held,
   type Kit,
+  type Owed,
   type Refusal,
   type SittingMessage,
   type SittingReply,
@@ -48,6 +48,7 @@ import {
 // --- The line to the service (EXM-02, EXM-03) ---
 
 type Started = Extract<SittingReply, { t: 'started' }>;
+type Over = Pick<Extract<SittingReply, { t: 'handed-in' }>, 'handedInAt' | 'by' | 'late'>;
 type State = {
   // What the service said of this sitting; null until its first answer.
   sitting: Omit<Started, 't' | 'now' | 'items'> | null;
@@ -59,10 +60,14 @@ type State = {
   offline: boolean;
   // The last save was refused, and goes again.
   refused: boolean;
-  handing: boolean;
+  // Who hands in: the student, or the clock, which takes it back when it hears of more minutes (M27, J1).
+  handing: 'student' | 'time' | null;
   notice: string | null;
   opensAt: number | null;
-  end: HandedIn | { refused: Refusal } | null;
+  // It is handed in. That is the end only once the service has every answer this device owes (M27, EXM-09), or will not
+  // take them however often they are sent.
+  over: Over | null;
+  end: Over | { refused: Refusal } | null;
 };
 
 const SAVE_AFTER_MS = 2_000;
@@ -71,31 +76,26 @@ const SAVE_AT_MOST_MS = 10_000;
 const BETWEEN_MS = 1_000;
 const AGAIN_MS = 5_000;
 const RECONNECT_MOST_MS = 15_000;
+// Less than this is not more time, but two clocks that differ.
+const MORE_MS = 5_000;
 const NO_CONNECTION = 'No connection. Try again in a moment.';
-
-function draftAt(key: string): Record<string, Held> {
-  try {
-    return Draft.safeParse(JSON.parse(deviceStorage()?.getItem(key) ?? '{}')).data ?? {};
-  } catch {
-    return {};
-  }
-}
 
 // One conversation with a sitting: a message at a time, and nothing is taken as said until it was answered. Lost, it is
 // opened again, begins with `start`, and sends what is still owed.
 function lineTo(kit: Kit, agree: boolean) {
-  const draftKey = `lms-attempt-${kit.submissionId}`;
+  const copyKey = OWED + kit.submissionId;
   let state: State = {
     sitting: null,
-    box: fromDraft(draftAt(draftKey)),
+    box: fromDraft(owedAt(copyKey)?.items ?? {}),
     redrawn: {},
     ahead: 0,
     at: 0,
     offline: false,
     refused: false,
-    handing: false,
+    handing: null,
     notice: null,
     opensAt: null,
+    over: null,
     end: null,
   };
   let notify = () => {};
@@ -114,16 +114,20 @@ function lineTo(kit: Kit, agree: boolean) {
   let section: { to: string; done: (refused: string | null) => void } | null = null;
   const flushes: (() => void)[] = [];
   let handed = () => {};
+  // Lets other pages send what this one owes: until then it is this page's alone (`sendOwed`).
+  let letGo = () => {};
   const timers = { next: 0, answer: 0, open: 0 };
 
   function set(next: Partial<State>) {
     const before = state;
     state = { ...state, ...next };
-    if (next.box && next.box !== before.box) {
-      const draft = draftOf(state.box);
-      writeStore(draftKey, Object.keys(draft).length > 0 ? JSON.stringify(draft) : null);
-    }
+    if (state.box !== before.box && !state.end) writeDown(kit.notAfter);
     notify();
+  }
+  function writeDown(notAfter: number) {
+    const { ticket, socket, title, path, shared } = kit;
+    const copy: Owed = { ticket, socket, notAfter, title, path, shared, items: draftOf(state.box) };
+    writeStore(copyKey, owes() ? JSON.stringify(copy) : null);
   }
   const owes = () => Object.keys(state.box.owed).length > 0;
   const flushed = () => flushes.splice(0).forEach((done) => done());
@@ -143,6 +147,7 @@ function lineTo(kit: Kit, agree: boolean) {
   function open() {
     window.clearTimeout(timers.open);
     if (!live || socket || state.end) return;
+    if (Date.now() > kit.notAfter) return finish(state.over ?? { refused: 'closed' });
     const mine = new WebSocket(sittingUrl(kit));
     socket = mine;
     timers.answer = window.setTimeout(lost, ANSWER_MS);
@@ -198,16 +203,17 @@ function lineTo(kit: Kit, agree: boolean) {
     };
     if (now < quietUntil) return at(quietUntil);
     if (!joined) return say({ t: 'start', agree });
-    const urgent = section !== null || state.handing || flushes.length > 0;
+    const urgent = state.over !== null || section !== null || state.handing !== null || flushes.length > 0;
     if (urgent ? !(state.handing && stuck) : owes()) {
       const due = Math.max(sentAt + BETWEEN_MS, Math.min(changedAt + SAVE_AFTER_MS, owedSince + SAVE_AT_MOST_MS));
       if (!urgent && now < due) return at(due);
-      const save = nextSave(state.box, urgent);
+      const save = nextSave(state.box, urgent && !state.over);
       if (save) {
         set({ box: save.box });
         return say({ t: 'save', n: save.n, changes: save.changes });
       }
     }
+    if (state.over) return finish(state.over);
     flushed();
     if (section) say({ t: 'section', to: section.to });
     else if (state.handing) say({ t: 'hand-in' });
@@ -219,9 +225,14 @@ function lineTo(kit: Kit, agree: boolean) {
       const { sitting } = state;
       const { now, deadlineAt, messages } = reply;
       set({ sitting: sitting && { ...sitting, deadlineAt, messages }, ahead: now - Date.now() });
-      return;
+      return goOn();
     }
-    if (reply.t === 'handed-in') return finish({ handedInAt: reply.handedInAt, by: reply.by });
+    if (reply.t === 'handed-in') {
+      const { handedInAt, by, late } = reply;
+      set({ over: { handedInAt, by, late } });
+      // Said to every device at the end; the save under way has an answer of its own.
+      if (asked === 'save' && reply.n === undefined) return;
+    }
     const answered = asked;
     asked = null;
     window.clearTimeout(timers.answer);
@@ -232,20 +243,36 @@ function lineTo(kit: Kit, agree: boolean) {
       joined = true;
       tries = 0;
       set({ sitting, redrawn: redrawn(box), box, ahead: now - Date.now(), at: now, offline: false, opensAt: null });
+      goOn();
+    } else if (reply.t === 'handed-in') {
+      joined = true;
+      tries = 0;
+      stuck = false;
+      // All of the save it answers is kept, whatever the sheet has (M27, EXM-09).
+      const box = reply.n === undefined ? unsent(state.box) : saved(state.box, reply.n, {}).box;
+      set({ box, offline: false });
     } else if (reply.t === 'saved') {
       const sent = state.box.under?.counters ?? {};
       const { box, replaced } = saved(state.box, reply.n, reply.held);
       // Another device's answer has the same or a higher counter; a lower one, or none, means the section had closed.
-      const newer = replaced.some((id) => (reply.held[id]?.c ?? 0) >= sent[id]);
+      const shut = replaced.filter((id) => (reply.held[id]?.c ?? 0) < sent[id]);
+      // Its student left the section for good, here or on another device; else its own time ran out.
+      const left = shut.some((id) => {
+        const visit = state.sitting?.visits.find((one) => one.sectionId === state.box.items[id].sectionId);
+        return visit?.closedAt !== null;
+      });
       stuck = false;
       set({
         redrawn: replaced.length > 0 ? redrawn(box) : state.redrawn,
         box,
         refused: false,
         ...(replaced.length > 0 && {
-          notice: newer
-            ? 'You answered this on another device later, so that answer is kept.'
-            : 'The time for that section is over, so your last change there was not kept.',
+          notice:
+            shut.length === 0
+              ? 'You answered this on another device later, so that answer is kept.'
+              : left
+                ? 'You had left that section for good, so your last change there was not kept.'
+                : SECTION_OVER,
         }),
       });
       owedSince = owes() ? Date.now() : 0;
@@ -266,6 +293,7 @@ function lineTo(kit: Kit, agree: boolean) {
       );
     } else {
       stuck = reply.why === 'too_big' || reply.why === 'unreadable';
+      if (stuck && state.over) return finish(state.over);
       // Time is up here before it is there, or the sitting is not known: a start says which.
       if (reply.why === 'over' || reply.why === 'not_started') joined = false;
       set({ box: unsent(state.box), refused: answered === 'save' });
@@ -276,8 +304,20 @@ function lineTo(kit: Kit, agree: boolean) {
     next();
   }
 
+  // More minutes came while this device was handing in because its time was over (M27, J1).
+  function goOn() {
+    const { handing, sitting, ahead } = state;
+    if (handing !== 'time' || !sitting || sitting.deadlineAt < Date.now() + ahead + MORE_MS) return;
+    set({ handing: null });
+    handed();
+  }
+
+  // What is still owed now will never be taken. Its copy stays for the test's page, which says so to the student; on a
+  // shared computer only this page does.
   function finish(end: NonNullable<State['end']>) {
-    set({ end, ...('handedInAt' in end && { box: fromDraft({}) }) });
+    set({ end });
+    if (kit.shared) writeStore(copyKey, null);
+    else writeDown(0);
     hangUp();
     leftSection(null);
     flushed();
@@ -300,9 +340,16 @@ function lineTo(kit: Kit, agree: boolean) {
       window.addEventListener('online', online);
       window.addEventListener('offline', lost);
       document.addEventListener('visibilitychange', seen);
+      // Not there in an old browser, where no other page sends while the test runs.
+      if ('locks' in navigator) {
+        void navigator.locks.request(copyKey, () =>
+          live ? new Promise<void>((done) => (letGo = done)) : Promise.resolve(),
+        );
+      }
       open();
       return () => {
         live = false;
+        letGo();
         notify = () => {};
         window.removeEventListener('online', online);
         window.removeEventListener('offline', lost);
@@ -335,10 +382,11 @@ function lineTo(kit: Kit, agree: boolean) {
         next();
       });
     },
-    handIn(): Promise<void> {
+    handIn(timeUp: boolean): Promise<void> {
       return new Promise((done) => {
         handed = done;
-        set({ handing: true, notice: null });
+        set({ handing: timeUp ? 'time' : 'student', notice: null });
+        goOn();
         next();
       });
     },
@@ -526,13 +574,26 @@ function Sitting({ aid, agree, ready, onStale }: { aid: string; agree: boolean; 
     if (removed) void forget(aid);
   }, [aid, removed]);
 
+  const owed = Object.keys(box.owed);
   if (end) {
-    if ('handedInAt' in end) return <HandedInAt aid={aid} kit={kit} end={end} />;
+    const unsent = owed.length > 0 && <Unsent answers={owed.length} />;
+    if ('handedInAt' in end) return <HandedInAt aid={aid} kit={kit} end={end} unsent={unsent} />;
     return (
       <Said
         title={REFUSED[end.refused] ?? 'Start the test from its page, once you have read its rules.'}
         href={kit.path}
         back="Back to the test"
+      >
+        {unsent}
+      </Said>
+    );
+  }
+  if (state.over) {
+    return (
+      <TimeOver
+        title={`Handed in at ${formatTime(new Date(state.over.handedInAt))}.`}
+        owes={owed.length > 0}
+        offline={state.offline}
       />
     );
   }
@@ -585,7 +646,6 @@ function Sitting({ aid, agree, ready, onStale }: { aid: string; agree: boolean; 
     items: paper.items,
     preview: false,
   };
-  const owed = Object.keys(box.owed);
   const line: Line = {
     answers: Object.fromEntries(paper.items.map((item) => [item.id, box.items[item.id]?.answer ?? emptyOf(item)])),
     change: (item, answer) => to.change(item.id, item.sectionId, { answer }),
@@ -597,6 +657,7 @@ function Sitting({ aid, agree, ready, onStale }: { aid: string; agree: boolean; 
     handIn: to.handIn,
     refresh: () => Promise.resolve(to.look()),
     status: state.offline ? 'offline' : state.refused ? 'error' : owed.length > 0 ? 'saving' : 'saved',
+    owes: owed.length > 0,
     isUnsaved: (itemId) => state.refused && itemId in box.owed,
     notice:
       state.handing && state.offline
@@ -624,30 +685,50 @@ function Sitting({ aid, agree, ready, onStale }: { aid: string; agree: boolean; 
   );
 }
 
-// J1's end. On a shared computer the browser is signed out, as after a hand-in to our server; while that does not
-// answer it is asked again.
-function HandedInAt({ aid, kit, end }: { aid: string; kit: Kit; end: HandedIn }) {
-  const { shared, atOnce } = kit;
-  const { handedInAt, by } = end;
+// J1's end. On a shared computer the browser is signed out, as after a hand-in to our server, and the sign-in page says
+// the same; while that does not answer it is asked again. Answers that could not be sent are said nowhere else there,
+// so this page stays.
+function HandedInAt({ aid, kit, end, unsent }: { aid: string; kit: Kit; end: Over; unsent: ReactNode }) {
+  const { shared, atOnce, countsLate } = kit;
+  const { handedInAt, by, late } = end;
+  const stays = Boolean(unsent);
   useEffect(() => {
     void forget(aid);
     if (!shared) return;
     let timer = 0;
     const login = new URL('/login', window.location.href);
     login.searchParams.set('handed', String(handedInAt));
+    if (late) {
+      login.searchParams.set('late', String(late.at));
+      login.searchParams.set('answers', String(late.answers));
+      if (countsLate) login.searchParams.set('counts', '');
+    }
     async function leave() {
       const left = await leaveSharedComputer({}).catch(() => null);
-      if (left) window.location.assign(login);
-      else timer = window.setTimeout(() => void leave(), AGAIN_MS);
+      if (!left) timer = window.setTimeout(() => void leave(), AGAIN_MS);
+      else if (!stays) window.location.assign(login);
     }
     void leave();
     return () => window.clearTimeout(timer);
-  }, [aid, shared, handedInAt]);
+  }, [aid, shared, handedInAt, late, countsLate, stays]);
   return (
     <Said title={`Handed in at ${formatTime(new Date(handedInAt))}.`} href={kit.path} back="Back to the test">
+      {unsent}
+      {late && (
+        <span className="text-foreground mb-2 block">
+          {formatLate(late, handedInAt)} {lateDecides(countsLate, late.answers)}
+        </span>
+      )}
       {by === 'teacher' && 'Your teacher ended the test. '}
       {resultComes(atOnce, 'on the test’s page')}
       {shared && ' You are being signed out of this computer.'}
     </Said>
   );
 }
+
+// Answers the service will not take: the seven days are over, or they are too long.
+const Unsent = ({ answers }: { answers: number }) => (
+  <span className="text-foreground mb-2 block font-medium">
+    Your last {answers === 1 ? 'answer' : `${answers} answers`} could not be sent. Show this page to your teacher.
+  </span>
+);

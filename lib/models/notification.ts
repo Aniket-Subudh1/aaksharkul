@@ -33,6 +33,8 @@ export const NOTIFICATION_KINDS = [
   'test.given',
   'test.tomorrow',
   'test.corrected',
+  // M27 (EXM-09): a teacher decided on answers that came after the end.
+  'test.late',
   // M21 (STO-12): a finished course's certificate is ready.
   'certificate.issued',
   // M21 (STO-16): what a learner bought for a time closes in a week.
@@ -78,6 +80,7 @@ export const NOTICE_MODULES: Record<NotificationKind, readonly ModuleKey[]> = {
   'test.given': ['tests'],
   'test.tomorrow': ['tests'],
   'test.corrected': ['tests'],
+  'test.late': ['assessments', 'tests'],
   'certificate.issued': ['store'],
   'access.ending': ['store'],
   'live.soon': ['live'],

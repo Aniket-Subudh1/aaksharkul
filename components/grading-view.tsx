@@ -8,6 +8,7 @@ import {
   CaretLeftIcon,
   CaretRightIcon,
   CheckIcon,
+  ClockCountdownIcon,
   CodeIcon,
   FileIcon,
   LockIcon,
@@ -17,7 +18,9 @@ import {
 } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
 import { gradeSubmission, rerunCode, waivePenalty } from '@/app/(app)/courses/[offeringId]/assessments/actions';
-import { ActionForm, FieldErrors } from '@/components/action-form';
+import { decideLate } from '@/app/(app)/tests/[aid]/actions';
+import { ActionForm, Field, FieldErrors } from '@/components/action-form';
+import { FormDialog } from '@/components/form-dialog';
 import { NumberInput } from '@/components/number-input';
 import { RichTextView } from '@/components/rich-text-view';
 import { SuggestMarks } from '@/components/suggest-marks';
@@ -25,19 +28,28 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { getSubmissionForGrading, type AnswerValue, type GradingView, type TeacherItem } from '@/lib/data/assessments';
+import {
+  getSubmissionForGrading,
+  type AnswerValue,
+  type GradingView,
+  type LateView,
+  type TeacherItem,
+} from '@/lib/data/assessments';
+import { cn } from '@/lib/cn';
 import { normalizeBlank } from '@/lib/domain/grading';
 import { assessmentPath } from '@/lib/domain/test-links';
 import {
   formatDateTime,
   formatDuration,
+  formatTime,
   formatTimeSeconds,
   initials,
   ITEM_LABEL,
+  lateAfter,
   PROCTOR_EVENT_LABEL,
   statusTone,
 } from '@/lib/format';
-import { OBJECTIVE_TYPES, type RunStatus } from '@/lib/schemas/assessment';
+import { ASSESSMENT_LIMITS, OBJECTIVE_TYPES, type RunStatus } from '@/lib/schemas/assessment';
 
 // T6: one hand-in. Each answer sits beside the key and its marks (automatic marks can be changed), a rubric question's
 // criteria, and a comment; "Save and open the next" goes to the next hand-in waiting for marks (M04 decision 5).
@@ -139,6 +151,7 @@ export async function GradingPage({
           </p>
         </div>
       </section>
+      {view.late && s.submittedAt && <LateAnswers view={view} late={view.late} submittedAt={s.submittedAt} />}
       {view.proctor && <Proctoring view={view} proctor={view.proctor} />}
       {view.similar.length > 0 && (
         <section className="surface border-warning/40 mb-4 grid gap-1 border p-4 text-[0.8125rem] sm:p-5">
@@ -219,6 +232,7 @@ export async function GradingPage({
           }
         >
           <input type="hidden" name="submissionId" value={s.id} />
+          <input type="hidden" name="lateAt" value={s.lateAt ?? 0} />
           {view.aiReady && view.items.some((item) => item.type === 'text' || item.type === 'code') && <SuggestMarks />}
           {questions}
         </ActionForm>
@@ -226,6 +240,151 @@ export async function GradingPage({
         questions
       )}
     </>
+  );
+}
+
+// M27 (EXM-09, J2): answers that came after the end, each beside what it would replace, with the marks without them and
+// with them. Open while somebody must decide; afterwards the decision, and the rest folded.
+function LateAnswers({ view, late, submittedAt }: { view: GradingView; late: LateView; submittedAt: Date }) {
+  const { heardAt, bySaves, arrivedAt, newestAt, open, decision, canDecide, questions, unmarked } = late;
+  const n = questions.length;
+  const minutes = Math.floor((arrivedAt.getTime() - submittedAt.getTime()) / 60_000);
+  const itemOf = new Map(view.items.map((item) => [item.id, item]));
+  const fields = (counted: boolean) => (
+    <>
+      <input type="hidden" name="submissionId" value={view.submission.id} />
+      <input type="hidden" name="counted" value={String(counted)} />
+      <input type="hidden" name="seenAt" value={newestAt.getTime()} />
+    </>
+  );
+  const answers = (
+    <div className="grid gap-3">
+      <div className="text-muted-foreground grid gap-1 text-[0.8125rem]">
+        <p>
+          {heardAt === null
+            ? 'Nothing came before the end.'
+            : bySaves
+              ? `Their last answer before the end came at ${formatTime(heardAt)}.`
+              : `Their device was last heard from at ${formatTime(heardAt)}.`}{' '}
+          {n === 1 ? 'This one' : `These ${n}`} came at {formatTime(arrivedAt)},{' '}
+          {minutes > 0
+            ? `${minutes} ${minutes === 1 ? 'minute' : 'minutes'} after the end`
+            : lateAfter(n, arrivedAt, submittedAt)}
+          {newestAt.getTime() - arrivedAt.getTime() >= 60_000 && `, the last at ${formatTime(newestAt)}`}.
+        </p>
+        <p>
+          Nobody can prove when they were written. The page takes no answers once time is over, but a clever person
+          could get round it.
+        </p>
+      </div>
+      <ul className="grid gap-2">
+        {questions.map(({ itemId, number, section, before, late: came }) => {
+          const item = itemOf.get(itemId);
+          return (
+            item && (
+              <li key={itemId} className="ring-border/70 grid gap-2.5 rounded-md px-3.5 py-3 text-[0.8125rem] ring-1">
+                <p className="flex flex-wrap items-baseline gap-x-2">
+                  <b className="font-semibold">Question {number}</b>
+                  {section && <span className="text-muted-foreground text-xs">after the time of {section}</span>}
+                  <span className="ml-auto whitespace-nowrap tabular-nums">
+                    {before.marks ?? '—'} → {came.marks ?? '—'}
+                  </span>
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {[
+                    { label: 'Before', answer: before.answer },
+                    { label: 'Came late', answer: came.answer },
+                  ].map(({ label, answer }) => (
+                    <div key={label} className="grid min-w-0 content-start gap-1">
+                      <span className="text-muted-foreground text-xs">{label}</span>
+                      {(answer.type === 'text' && answer.text) || (answer.type === 'code' && answer.source) ? (
+                        <details>
+                          <summary className="cursor-pointer py-1 font-medium pointer-coarse:py-3">Read it</summary>
+                          <AnswerView item={item} answer={answer} view={view} />
+                        </details>
+                      ) : (
+                        <AnswerView item={item} answer={answer} view={view} />
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </li>
+            )
+          );
+        })}
+      </ul>
+      {unmarked.length > 0 && (
+        <p className="text-muted-foreground text-[0.8125rem]">
+          Not in these marks: question{unmarked.length === 1 ? '' : 's'} {unmarked.join(', ')}, still to be marked.
+        </p>
+      )}
+    </div>
+  );
+  return (
+    <section
+      aria-label={`Came after the end (${n})`}
+      className={cn('surface mb-4 grid gap-3 p-4 sm:p-5', open && 'border-warning/40 border')}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="flex items-center gap-2 text-[0.9375rem] font-semibold">
+          <ClockCountdownIcon className="text-muted-foreground size-5" /> Came after the end ({n})
+        </h2>
+        <b className="text-xl font-semibold tabular-nums">
+          {late.without} → {late.with}
+        </b>
+      </div>
+      {decision && (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-[0.8125rem]">
+          <p>
+            {decision.counted ? 'Counted' : 'Left out'} by {decision.by ?? 'the test’s own rule'} on{' '}
+            {formatDateTime(decision.at)}.{decision.reason && ` “${decision.reason}”`}
+            {open && ` More came at ${formatTime(newestAt)}, after that.`}
+          </p>
+          {canDecide && !open && (
+            <FormDialog
+              trigger={
+                <Button variant="outline" size="sm">
+                  Change
+                </Button>
+              }
+              title={decision.counted ? 'Leave these answers out' : 'Count these answers'}
+              description="They are told at once, with your reason."
+              action={decideLate}
+              submitLabel={decision.counted ? 'Leave them out' : 'Count them'}
+              successMessage="Changed."
+            >
+              {fields(!decision.counted)}
+              <Field name="reason" label="Why">
+                <Textarea name="reason" required minLength={3} maxLength={ASSESSMENT_LIMITS.reason} rows={3} />
+              </Field>
+            </FormDialog>
+          )}
+        </div>
+      )}
+      {open ? (
+        answers
+      ) : (
+        <details className="text-[0.8125rem]">
+          <summary className="cursor-pointer py-1 font-medium pointer-coarse:py-3">What came late</summary>
+          <div className="pt-3">{answers}</div>
+        </details>
+      )}
+      {open && canDecide && (
+        <div className="flex flex-wrap gap-2">
+          {[
+            { counted: true, label: 'Count these answers' },
+            { counted: false, label: 'Leave them out' },
+          ].map(({ counted, label }) => (
+            <ActionForm key={label} action={decideLate} submitLabel={label} submitVariant="outline">
+              {fields(counted)}
+            </ActionForm>
+          ))}
+        </div>
+      )}
+      {open && !canDecide && !view.locked && (
+        <p className="text-muted-foreground text-[0.8125rem]">Whoever manages this test decides whether they count.</p>
+      )}
+    </section>
   );
 }
 

@@ -4,13 +4,38 @@ import { useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { CheckCircleIcon, CircleNotchIcon, WarningIcon } from '@phosphor-icons/react';
 import { z } from 'zod';
-import { sittingTicket } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
+import {
+  isMe,
+  sendLateAnswers,
+  sittingTicket,
+} from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
+import { ActionForm } from '@/components/action-form';
 import { FormDialog } from '@/components/form-dialog';
+import {
+  deviceStorage,
+  keysUnder,
+  OWED,
+  OWED_TO_US,
+  useOnline,
+  useStoredUnder,
+  writeStore,
+} from '@/components/device-store';
 import { KEPT_TESTS } from '@/components/forget-tests';
 import { Countdown, ThisDevice } from '@/components/test-lobby';
 import { Button } from '@/components/ui/button';
+import { fromDraft, nextSave, rejoined, saved } from '@/lib/domain/outbox';
 import { formatTime } from '@/lib/format';
-import { Kit, SittingReply, type Refusal, type SittingMessage } from '@/lib/schemas/sitting';
+import { objectId } from '@/lib/schemas/common';
+import {
+  Kit,
+  Owed,
+  SentAnswer,
+  SittingReply,
+  Ticket,
+  type Held,
+  type Refusal,
+  type SittingMessage,
+} from '@/lib/schemas/sitting';
 
 // M20c (EXM-01, EXM-02): a test taken at the edge, on the student's device. The test's page gets it ready: the locked
 // paper and the ticket, kept in the browser's own cache of files. From then on the test can be started, taken and gone
@@ -75,7 +100,8 @@ export async function prepare(aid: string, key: string): Promise<Prepared> {
   return { is: 'ready', kit, paper };
 }
 
-export const sittingUrl = ({ socket, ticket }: Kit) => `${socket}?ticket=${encodeURIComponent(ticket)}`;
+type Way = Pick<Kit, 'socket' | 'ticket'>;
+export const sittingUrl = ({ socket, ticket }: Way) => `${socket}?ticket=${encodeURIComponent(ticket)}`;
 export const ANSWER_MS = 8_000;
 
 export function readReply(data: unknown): SittingReply | null {
@@ -87,20 +113,184 @@ export function readReply(data: unknown): SittingReply | null {
   }
 }
 
-// What the service knows of this attempt, asked once and without beginning it. Null when it does not say.
-function ask(kit: Kit): Promise<SittingReply | null> {
+// What the service knows of this attempt, asked without beginning it, once it has every answer of `items`. Null when it
+// does not say.
+function ask(way: Way, items: Record<string, Held> = {}): Promise<SittingReply | null> {
   return new Promise((done) => {
-    const socket = new WebSocket(sittingUrl(kit));
+    const socket = new WebSocket(sittingUrl(way));
+    let box = fromDraft(items);
+    let timer = 0;
     const end = (reply: SittingReply | null) => {
       window.clearTimeout(timer);
+      socket.onclose = null;
       socket.close();
       done(reply);
     };
-    const timer = window.setTimeout(() => end(null), ANSWER_MS);
-    socket.onopen = () => socket.send(JSON.stringify({ t: 'start', agree: false } satisfies SittingMessage));
-    socket.onmessage = (event) => end(readReply(event.data));
-    socket.onerror = () => end(null);
+    const wait = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => end(null), ANSWER_MS);
+    };
+    const say = (message: SittingMessage) => {
+      socket.send(JSON.stringify(message));
+      wait();
+    };
+    wait();
+    socket.onopen = () => say({ t: 'start', agree: false });
+    socket.onclose = () => end(null);
+    socket.onmessage = (event) => {
+      const reply = readReply(event.data);
+      if (!reply || reply.t === 'refused') return end(reply);
+      // Told to every device, and no answer to what this one said.
+      if (reply.t === 'told' || (reply.t === 'handed-in' && box.under && reply.n === undefined)) return;
+      if (reply.t === 'started') box = rejoined(box, reply);
+      else if (reply.t === 'saved') box = saved(box, reply.n, reply.held).box;
+      else if (reply.t === 'handed-in' && reply.n !== undefined) box = saved(box, reply.n, {}).box;
+      const save = nextSave(box);
+      if (!save) return end(reply);
+      box = save.box;
+      say({ t: 'save', n: save.n, changes: save.changes });
+    };
   });
+}
+
+// --- Answers a page could not send before it was closed (M27, EXM-09) ---
+
+const parsed = (text: string | null): unknown => {
+  try {
+    return JSON.parse(text ?? 'null');
+  } catch {
+    return null;
+  }
+};
+const copyOf = (text: string | null): Owed | null => Owed.safeParse(parsed(text)).data ?? null;
+export const owedAt = (key: string): Owed | null => copyOf(deviceStorage()?.getItem(key) ?? null);
+
+// Whose answers they are: the ticket says it, and only the service and our server need to know that it is a true one.
+const ownerOf = ({ ticket }: Owed): string | null => {
+  const [payload = ''] = ticket.split('.');
+  try {
+    return Ticket.parse(JSON.parse(atob(payload.replaceAll('-', '+').replaceAll('_', '/')))).studentId;
+  } catch {
+    return null;
+  }
+};
+
+// The refusals that asking again changes nothing about. `rules`: the service no longer knows the attempt.
+const NEVER: readonly Refusal[] = ['rules', 'not_started', 'closed', 'removed', 'too_big', 'unreadable'];
+
+// Sends one copy, unless its own page is open and does (`lineTo`). Whether to try again later.
+async function sendCopy(key: string, signedIn: boolean, tell: (message: string) => void): Promise<boolean> {
+  const text = deviceStorage()?.getItem(key) ?? null;
+  const copy = copyOf(text);
+  if (!copy || copy.notAfter === 0) return false;
+  // Changed meanwhile, it is its page's again.
+  const put = (value: string | null) => {
+    if (deviceStorage()?.getItem(key) === text) writeStore(key, value);
+  };
+  // Kept for the test's page to say so (`OwedHere`); on a shared computer nobody is left to read it.
+  const giveUp = () => {
+    put(copy.shared ? null : JSON.stringify({ ...copy, notAfter: 0 } satisfies Owed));
+    return false;
+  };
+  if (copy.notAfter <= Date.now()) return giveUp();
+  // An old browser cannot say whether the test is still open in another tab: then only once it is over.
+  if (!('locks' in navigator) && (await ask(copy))?.t !== 'handed-in') return true;
+  const reply = await ask(copy, copy.items);
+  if (!reply) return true;
+  if (reply.t === 'refused') return NEVER.includes(reply.why) ? giveUp() : true;
+  put(null);
+  const userId = ownerOf(copy);
+  if (reply.t !== 'handed-in' || !reply.late || !signedIn || copy.shared || !userId) return false;
+  const { answers } = reply.late;
+  const mine = await isMe({ userId }).catch(() => null);
+  if (mine?.ok && mine.data) {
+    tell(`${answers} ${answers === 1 ? 'answer' : 'answers'} of ${copy.title} reached your teacher.`);
+  }
+  return false;
+}
+
+// The same for a test taken through our own server, which knows by itself whose answers they are and what time it is.
+const ToUs = z.record(z.string(), SentAnswer);
+async function sendToUs(key: string, tell: (message: string) => void): Promise<boolean> {
+  const text = deviceStorage()?.getItem(key) ?? null;
+  const answers = ToUs.safeParse(parsed(text)).data;
+  const submissionId = key.slice(OWED_TO_US.length);
+  if (!answers || !objectId.safeParse(submissionId).success) return false;
+  const sent = await sendLateAnswers({
+    submissionId,
+    answers: Object.entries(answers).map(([itemId, answer]) => ({ itemId, answer })),
+  }).catch(() => null);
+  if (!sent || (!sent.ok && sent.code === 'RATE_LIMITED')) return true;
+  // The attempt still runs, or is another person's.
+  if (sent.ok ? sent.data.handedInAt === null : sent.code !== 'CLOSED') return false;
+  if (deviceStorage()?.getItem(key) === text) writeStore(key, null);
+  if (!sent.ok) tell(sent.message);
+  else if (sent.data.late) tell('Your last answers reached your teacher.');
+  return false;
+}
+
+// Everything this device still holds, sent; whether some of it is to be tried again. Of their answers only the student
+// is told, where they are signed in.
+export async function sendOwed(signedIn: boolean, tell: (message: string) => void): Promise<boolean> {
+  const again: boolean[] = [];
+  for (const key of keysUnder(OWED)) {
+    const send = () => sendCopy(key, signedIn, tell);
+    again.push(
+      'locks' in navigator
+        ? await navigator.locks.request(key, { ifAvailable: true }, (lock) => (lock ? send() : true))
+        : await send(),
+    );
+  }
+  if (signedIn) for (const key of keysUnder(OWED_TO_US)) again.push(await sendToUs(key, tell));
+  return again.includes(true);
+}
+
+const Copies = z.array(z.tuple([z.string(), z.string().nullable()]));
+
+// What the test's own page says to its student about them.
+export function OwedHere({ path, me }: { path: string; me: string }) {
+  const online = useOnline();
+  const kept = Copies.parse(JSON.parse(useStoredUnder(OWED)));
+  const mine = kept.flatMap(([key, text]) => {
+    const copy = copyOf(text);
+    return copy && copy.path === path && ownerOf(copy) === me ? [{ key, copy }] : [];
+  });
+  const line = 'bg-muted flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md px-3 py-2 text-[0.8125rem]';
+  return (
+    <>
+      {!online && mine.some(({ copy }) => copy.notAfter > 0) && (
+        <p className={line} role="status">
+          Your last answers are still on this <ThisDevice />. They are sent as soon as there is a connection.
+        </p>
+      )}
+      {mine.flatMap(({ key, copy }) => {
+        const answers = Object.keys(copy.items).length;
+        return copy.notAfter > 0 ? (
+          []
+        ) : (
+          <div key={key} className={line} role="status">
+            <p className="min-w-48 flex-1">
+              Your last {answers === 1 ? 'answer' : `${answers} answers`} could not be sent in time. Show this page to
+              your teacher.
+            </p>
+            <ActionForm
+              action={() => {
+                writeStore(key, null);
+                return Promise.resolve({ ok: true, data: null });
+              }}
+              submitLabel="Delete them"
+              submitVariant="outline"
+              submitSize="sm"
+              confirm={{
+                title: 'Delete these answers?',
+                message: 'They are on this device alone, so nobody can read them after that.',
+              }}
+            />
+          </div>
+        );
+      })}
+    </>
+  );
 }
 
 // Why a sitting could not begin, for the refusals that asking again does not change.

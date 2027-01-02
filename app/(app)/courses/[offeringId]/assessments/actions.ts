@@ -232,6 +232,8 @@ export const updateAssessmentSettings = action(
                   shuffleOptions: input.shuffleOptions,
                 }),
             ...(moved ? { countsToward } : {}),
+            // M27 (EXM-09): what becomes of answers still to come. Those that wait already are decided on by hand.
+            ...(input.lateAnswers && { lateAnswers: input.lateAnswers }),
           },
         },
         { session },
@@ -932,11 +934,19 @@ export const gradeSubmission = action({ input: GradeSubmission, can: 'member' },
     paperId: 1,
     paper: 1,
     proctor: 1,
+    'lateAnswers.decision.at': 1,
   }).lean();
   if (!attempt) throw new AppError('NOT_FOUND', 'Hand-in not found.');
   const { offeringId } = await requireMark(viewer, String(attempt.assessmentId));
   await assertUnlocked(offeringId);
   if (attempt.status === 'in_progress') throw new AppError('CONFLICT', 'This attempt is still running.');
+  // M27 (EXM-09): the marks are for the answers the page showed.
+  const lateAt = attempt.lateAnswers?.decision?.at ?? null;
+  const answersChanged = new AppError(
+    'CONFLICT',
+    'Late answers of this hand-in were decided on meanwhile. Reload the page and mark it again.',
+  );
+  if (input.lateAt !== undefined && input.lateAt !== (lateAt?.getTime() ?? 0)) throw answersChanged;
   const rules = await Assessment.findById(attempt.assessmentId, { proctoring: 1, status: 1, corrections: 1 }).lean();
   // M04b: the questions this attempt was given.
   const [paper] = await paperOf([attempt]);
@@ -1025,7 +1035,7 @@ export const gradeSubmission = action({ input: GradeSubmission, can: 'member' },
     const now = new Date();
     await mongoose.connection.transaction(async (session) => {
       const written = await Submission.updateOne(
-        { _id: attempt._id, status: { $ne: 'in_progress' } },
+        { _id: attempt._id, status: { $ne: 'in_progress' }, 'lateAnswers.decision.at': lateAt },
         {
           $set: {
             scores,
@@ -1036,7 +1046,7 @@ export const gradeSubmission = action({ input: GradeSubmission, can: 'member' },
         },
         { session },
       );
-      if (written.matchedCount === 0) throw new AppError('NOT_FOUND', 'Hand-in not found.');
+      if (written.matchedCount === 0) throw answersChanged;
       // Marks only, never answers or comments.
       await writeAudit(
         {

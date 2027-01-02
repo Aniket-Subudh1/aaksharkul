@@ -48,9 +48,10 @@ import {
   proctorBeat,
   runCode,
   saveAnswer,
+  sendLateAnswers,
   submitAttempt,
 } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
-import { deviceStorage, useStored, writeStore } from '@/components/device-store';
+import { deviceStorage, OWED_TO_US, useOnline, useStored, writeStore } from '@/components/device-store';
 import { FileUpload } from '@/components/file-upload';
 import { LanguageChoice, useReadIn } from '@/components/read-in';
 import { RichTextEditor } from '@/components/rich-text-editor';
@@ -83,7 +84,7 @@ import type { AnswerValue, AttemptDTO } from '@/lib/data/assessments';
 import type { SampleRun } from '@/lib/data/code';
 import { languagesOf, wordsIn } from '@/lib/domain/languages';
 import { BEAT_MS } from '@/lib/domain/proctoring';
-import { formatClock, formatTime, ITEM_LABEL, ordinal } from '@/lib/format';
+import { formatClock, formatLate, formatTime, ITEM_LABEL, lateDecides, ordinal } from '@/lib/format';
 import { PROCTOR_LIMITS, type ReportedEvent, type RunStatus } from '@/lib/schemas/assessment';
 import { RichTextDoc } from '@/lib/schemas/common';
 
@@ -179,15 +180,6 @@ const unheard = (error: unknown): null => {
   unstable_rethrow(error);
   return null;
 };
-const onlineEvents = (notify: () => void) => {
-  window.addEventListener('online', notify);
-  window.addEventListener('offline', notify);
-  return () => {
-    window.removeEventListener('online', notify);
-    window.removeEventListener('offline', notify);
-  };
-};
-
 const never = () => () => {};
 const fullscreenEvents = (notify: () => void) => {
   document.addEventListener('fullscreenchange', notify);
@@ -500,10 +492,13 @@ export type Line = {
   flush: () => Promise<unknown>;
   // Opens a section; null once it is open, else why not.
   enter: (sectionId: string) => Promise<string | null>;
-  handIn: () => Promise<void>;
+  // `timeUp`: the clock hands in, not the student. Taken back when the end moved on meanwhile.
+  handIn: (timeUp: boolean) => Promise<void>;
   // Reads again which sections are open.
   refresh: () => Promise<void>;
   status: 'offline' | 'error' | 'saving' | 'saved';
+  // Whether an answer is on this device alone.
+  owes: boolean;
   isUnsaved: (itemId: string) => boolean;
   notice: string | null;
   setNotice: (notice: string | null) => void;
@@ -520,11 +515,14 @@ export type Line = {
   };
 };
 
+export const SECTION_OVER =
+  'The time for that section is over. Your last change there goes to your teacher, who decides whether it counts.';
+
 // Each answer saves 2 s after its last change and retries until saved, kept on this device while offline; the seconds
 // spent on each question go with its saves.
 function useServerLine(attempt: AttemptDTO): Line {
   const router = useRouter();
-  const backupKey = `lms-attempt-${attempt.submissionId}`;
+  const backupKey = OWED_TO_US + attempt.submissionId;
   const [answers, setAnswers] = useState<Record<string, Payload>>(() =>
     Object.fromEntries(attempt.items.map((item) => [item.id, payloadOf(item, item.saved)])),
   );
@@ -535,11 +533,10 @@ function useServerLine(attempt: AttemptDTO): Line {
   const timers = useRef(new Map<string, number>());
   const latest = useRef(new Map<string, Payload>());
   const spent = useRef(new Map<string, number>());
-  const online = useSyncExternalStore(
-    onlineEvents,
-    () => navigator.onLine,
-    () => true,
-  );
+  // M27 (EXM-09): what came too late for a save, until our server has it for the teacher; and the call that tells it.
+  const tooLate = useRef(new Map<string, Payload>());
+  const telling = useRef<Promise<boolean> | null>(null);
+  const online = useOnline();
   const backup = useStored(backupKey);
 
   function keepOnDevice(itemId: string, payload: Payload | null) {
@@ -573,13 +570,9 @@ function useServerLine(attempt: AttemptDTO): Line {
       return true;
     }
     if (result?.code === 'CLOSED') {
-      keepOnDevice(itemId, null);
-      if (result.message.startsWith('This section is closed')) {
-        setNotice(result.message);
-        setSaving((s) => ({ ...s, [itemId]: 'idle' }));
-        router.refresh();
-      } else setClosed(result.message);
-      return true;
+      tooLate.current.set(itemId, payload);
+      telling.current ??= sendLate();
+      return telling.current;
     }
     // Keep the newest answer and try again; a later change replaces it.
     if (!latest.current.has(itemId)) latest.current.set(itemId, payload);
@@ -587,6 +580,46 @@ function useServerLine(attempt: AttemptDTO): Line {
     setSaving((s) => ({ ...s, [itemId]: 'error' }));
     schedule(itemId, RETRY_MS);
     return result !== null;
+  }
+
+  // All that is too late together, one call at a time; tried again until our server has it. Whether it has.
+  async function sendLate(): Promise<boolean> {
+    while (tooLate.current.size > 0) {
+      const these = [...tooLate.current];
+      const sent = await sendLateAnswers({
+        submissionId: attempt.submissionId,
+        answers: these.map(([itemId, answer]) => ({ itemId, answer })),
+      }).catch(unheard);
+      if (!sent || (!sent.ok && sent.code !== 'CLOSED')) {
+        setSaving((s) => ({ ...s, ...Object.fromEntries(these.map(([itemId]) => [itemId, 'error' as const])) }));
+        for (const [itemId, payload] of these) {
+          tooLate.current.delete(itemId);
+          if (!latest.current.has(itemId)) latest.current.set(itemId, payload);
+          schedule(itemId, RETRY_MS);
+        }
+        telling.current = null;
+        return sent !== null;
+      }
+      for (const [itemId, payload] of these) {
+        if (tooLate.current.get(itemId) === payload) tooLate.current.delete(itemId);
+        if (!latest.current.has(itemId)) keepOnDevice(itemId, null);
+      }
+      setSaving((s) => ({ ...s, ...Object.fromEntries(these.map(([itemId]) => [itemId, 'idle' as const])) }));
+      if (!sent.ok) setClosed(sent.message);
+      else if (sent.data.handedInAt !== null) {
+        const { late, handedInAt, countsLate } = sent.data;
+        setClosed(
+          [ENDED.time, ...(late ? [formatLate(late, handedInAt), lateDecides(countsLate, late.answers)] : [])].join(
+            ' ',
+          ),
+        );
+      } else {
+        setNotice(sent.data.taken > 0 ? SECTION_OVER : 'This section is closed; its answers can no longer change.');
+        router.refresh();
+      }
+    }
+    telling.current = null;
+    return true;
   }
 
   function schedule(itemId: string, delay: number) {
@@ -634,7 +667,7 @@ function useServerLine(attempt: AttemptDTO): Line {
     return result.ok ? null : result.message;
   }
 
-  async function handIn() {
+  async function handIn(timeUp: boolean) {
     if (attempt.preview) {
       const graded = await gradePreview({
         assessmentId: attempt.assessmentId,
@@ -650,7 +683,7 @@ function useServerLine(attempt: AttemptDTO): Line {
     // Tried until our server takes it, and only once the answers before it have arrived.
     for (;;) {
       const handed = (await flush())
-        ? await submitAttempt({ submissionId: attempt.submissionId }).catch(unheard)
+        ? await submitAttempt({ submissionId: attempt.submissionId, timeUp }).catch(unheard)
         : null;
       if (handed?.ok) {
         writeStore(backupKey, null);
@@ -706,6 +739,7 @@ function useServerLine(attempt: AttemptDTO): Line {
     handIn,
     refresh,
     status: !online ? 'offline' : states.includes('error') ? 'error' : states.includes('saving') ? 'saving' : 'saved',
+    owes: states.includes('error') || states.includes('saving'),
     isUnsaved: (itemId) => saving[itemId] === 'error',
     notice,
     setNotice,
@@ -727,6 +761,43 @@ type RunnerProps = {
 // is saved by a Server Action. No key is ever in `attempt`.
 export function AssessmentRunner(props: RunnerProps) {
   return <Runner {...props} line={useServerLine(props.attempt)} />;
+}
+
+// M27 (EXM-09, J1): nothing can be answered any more, and the page has something left to do by itself. Without a
+// connection that may be long, so it says what is on this device alone.
+export function TimeOver({
+  title = 'Time is over.',
+  owes,
+  offline,
+}: {
+  title?: string;
+  owes: boolean;
+  offline: boolean;
+}) {
+  return (
+    <main className="grid min-h-dvh place-items-center p-4">
+      <div className="surface grid max-w-md justify-items-center gap-3 p-6 text-center">
+        <h1 className="font-display text-xl">{title}</h1>
+        <p className="text-sm text-balance" role="status">
+          {!owes && offline && 'All your answers have reached us, and your test is handed in by itself.'}
+          {!owes && !offline && 'Your test is being handed in.'}
+          {owes && !offline && 'Your last answers are being sent. Keep this page open.'}
+          {owes && offline && (
+            <>
+              Your last answers are still on this <ThisDevice />. They are sent as soon as there is a connection. Keep
+              this page open.
+            </>
+          )}
+        </p>
+        {(owes || !offline) && (
+          <p className="text-muted-foreground flex items-center gap-2 text-xs">
+            <CircleNotchIcon className="size-4 animate-spin motion-reduce:animate-none" />
+            {offline ? 'Looking for a connection…' : 'One moment…'}
+          </p>
+        )}
+      </div>
+    </main>
+  );
 }
 
 // TP-07 ("Runner A", M04b decision 5): one question at a time on a page of its own. Sections are tabs (a "no going
@@ -811,22 +882,30 @@ export function Runner({ attempt, prompts, seconds, passages, serverNow, line }:
     else void moveTo(to, index);
   }
 
-  // Once only: the Submit button and the timer may both get here.
-  const handing = useRef(false);
-  async function handIn() {
+  // Once only: the Submit button and the timer may both get here. M27 (J1): what the timer began is taken back when the
+  // teacher gave minutes meanwhile; only the student's own hand-in is final.
+  const handing = useRef<'student' | 'time' | null>(null);
+  async function handIn(by: 'student' | 'time') {
     if (handing.current) return;
-    handing.current = true;
+    handing.current = by;
     noteTime();
     await line.flush();
+    if (handing.current !== by) return;
     proctor.stop();
     setHandingIn(true);
-    startTransition(line.handIn);
+    startTransition(() => line.handIn(by === 'time'));
   }
 
   const timeUp = remaining !== null && remaining <= 0;
-  const onTimeUp = useEffectEvent(() => void handIn());
+  const onTimeUp = useEffectEvent(() => void handIn('time'));
+  const onMoreTime = useEffectEvent(() => {
+    if (handing.current !== 'time') return;
+    handing.current = null;
+    setHandingIn(false);
+  });
   useEffect(() => {
     if (timeUp) onTimeUp();
+    else onMoreTime();
   }, [timeUp]);
 
   // A timed section that runs out moves on to the next section, or to the review page after the last.
@@ -850,7 +929,7 @@ export function Runner({ attempt, prompts, seconds, passages, serverNow, line }:
   }, [sectionUp]);
 
   // The question now shown starts its clock (once the clock has its first reading).
-  const shownId = view === 'question' && now > 0 ? (item?.id ?? null) : null;
+  const shownId = view === 'question' && now > 0 && !timeUp ? (item?.id ?? null) : null;
   const onShown = useEffectEvent((id: string | null) => {
     shown.current = id && item ? { item, at: now } : null;
   });
@@ -915,6 +994,8 @@ export function Runner({ attempt, prompts, seconds, passages, serverNow, line }:
       </div>
     );
   }
+
+  if (timeUp) return <TimeOver owes={line.owes} offline={line.status === 'offline'} />;
 
   const timer = (
     <span
@@ -1468,7 +1549,7 @@ export function Runner({ attempt, prompts, seconds, passages, serverNow, line }:
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogCancel>Keep working</AlertDialogCancel>
-                <AlertDialogAction onClick={() => void handIn()}>Hand in</AlertDialogAction>
+                <AlertDialogAction onClick={() => void handIn('student')}>Hand in</AlertDialogAction>
               </AlertDialogFooter>
             </>
           )}

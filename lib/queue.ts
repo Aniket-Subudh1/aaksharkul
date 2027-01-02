@@ -46,6 +46,7 @@ import type {
   PushSend,
   PackPaperJob,
   ReleaseFilesJob,
+  DecideLateJob,
   RemarkJob,
   ReminderJob,
   RunInviteJob,
@@ -114,6 +115,7 @@ type ComputeData =
   | GradeCodeJob
   | TestStatsJob
   | RemarkJob
+  | DecideLateJob
   | PackPaperJob
   | TakenOutJob
   | SeriesSummaryJob
@@ -554,6 +556,11 @@ export async function queueRemark(job: RemarkJob): Promise<void> {
     computeQueue(),
     `remark-${job.assessmentId}`,
   );
+}
+
+// M27 (EXM-09): decide the late answers of a test's other hand-ins as the first few were.
+export async function queueDecideLate(job: DecideLateJob): Promise<void> {
+  await computeQueue().add('decideLate', job, { jobId: `late-${job.assessmentId}-${job.at}` });
 }
 
 // M20c (EXM-01): pack a test's paper for the edge and tell its room the rules, at publishing and after each change to a

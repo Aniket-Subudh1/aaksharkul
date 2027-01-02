@@ -18,7 +18,8 @@ import { hasModule, requireModule, viewerHas } from '@/lib/auth/modules';
 import { cacheTags } from '@/lib/cache-tags';
 import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
-import { correctionFor, extraMinOf, SAVE_GRACE_MS, windowsOf } from '@/lib/data/attempts';
+import { correctionFor, extraMinOf, SAVE_GRACE_MS, totalOf, windowsOf } from '@/lib/data/attempts';
+import { marksLocked, WAITING, withLate } from '@/lib/data/late-answers';
 import {
   bankTopics,
   readPapers,
@@ -49,6 +50,7 @@ import {
   countedScore,
   endedIn,
   lengthened,
+  sectionOpen,
   sectionStanding,
   standing,
   startCheck,
@@ -88,6 +90,7 @@ import {
   type Difficulty,
   type DrawFrom,
   type ItemType,
+  type LateRule,
   type ProctorEvent,
   type RunStatus,
   type TestFileKind,
@@ -794,6 +797,7 @@ export type Builder = {
   aiReady: boolean;
   assessment: AssessmentSummary & {
     status: AssessmentDoc['status'];
+    lateAnswers: LateRule;
     countsToward: string | null;
     instructions: RichTextDoc | null;
     items: TeacherItem[];
@@ -909,6 +913,7 @@ export async function getBuilder(assessmentId: string): Promise<Builder> {
     assessment: {
       ...summaryOf({ ...doc, questions: questionsOf(doc) }, new Date()),
       status: doc.status,
+      lateAnswers: doc.lateAnswers ?? 'ask',
       countsToward: doc.countsToward ?? null,
       instructions: docOf(doc.instructions),
       items,
@@ -1121,6 +1126,7 @@ export type AssessmentPage =
   | { view: 'staff'; canTeach: boolean; path: string }
   | {
       view: 'student';
+      viewerId: string;
       path: string;
       assessment: StudentAssessment;
       state: DisplayState;
@@ -1144,6 +1150,8 @@ export type AssessmentPage =
         late: boolean;
         autoSubmitted: boolean;
         endedBy: 'warnings' | 'teacher' | null;
+        // M27 (EXM-09): how many answers came after the end, and whether they count; `counted` is null until decided.
+        lateAnswers: { answers: number; arrivedAt: Date; counted: boolean | null; reason: string } | null;
       }[];
       // The counted attempt's marks per question of its own paper, once results are published (T5).
       result: MyResult | null;
@@ -1169,6 +1177,7 @@ export async function getAssessmentPage(assessmentId: string): Promise<Assessmen
       endedBy: 1,
       deadlineAt: 1,
       chanceId: 1,
+      lateAnswers: 1,
     },
   )
     .sort({ attemptNo: 1 })
@@ -1269,6 +1278,7 @@ export async function getAssessmentPage(assessmentId: string): Promise<Assessmen
   }
   return {
     view: 'student',
+    viewerId,
     path,
     assessment,
     state: stateOf(doc, now),
@@ -1290,6 +1300,7 @@ export async function getAssessmentPage(assessmentId: string): Promise<Assessmen
               doc.pack.sha256,
               doc.pack.pool,
               rules.release,
+              doc.lateAnswers,
             ].join(),
             opensAt: atEdge.window.opensAt,
           }
@@ -1302,6 +1313,14 @@ export async function getAssessmentPage(assessmentId: string): Promise<Assessmen
       late: s.late,
       autoSubmitted: s.autoSubmitted,
       endedBy: s.endedBy ?? null,
+      lateAnswers: s.lateAnswers
+        ? {
+            answers: Object.keys(s.lateAnswers.answers).length,
+            arrivedAt: s.lateAnswers.arrivedAt,
+            counted: s.lateAnswers.open ? null : (s.lateAnswers.decision?.counted ?? null),
+            reason: s.lateAnswers.open ? '' : (s.lateAnswers.decision?.reason ?? ''),
+          }
+        : null,
     })),
     result,
   };
@@ -1448,12 +1467,21 @@ export async function getPreviewAttempt(assessmentId: string): Promise<AttemptDT
   };
 }
 
-export type HandInFilter = { status?: 'to_grade' | 'graded' | 'in_progress'; late?: boolean; q?: string };
+// `waiting`: with late answers nobody has decided on (M27, EXM-09).
+export type HandInFilter = {
+  status?: 'to_grade' | 'graded' | 'in_progress';
+  late?: boolean;
+  waiting?: boolean;
+  q?: string;
+};
 
 export type HandIns = {
   canTeach: boolean;
   // M14: publishing the results; false for a teaching assistant.
   canPublish: boolean;
+  // M27 (EXM-09): students with late answers nobody has decided on, and whether the viewer may: not while marks are locked.
+  waiting: number;
+  canDecide: boolean;
   path: string;
   assessment: {
     id: string;
@@ -1477,6 +1505,7 @@ export type HandIns = {
     warnings: number;
     // TP-11: an answer alike another hand-in's.
     similar: boolean;
+    waits: boolean;
     total: number | null;
     // M05 T6 (LAB-03), on an assessment with code questions: runs of the sample tests, each question's best run added
     // up, and the code questions' marks once all are marked.
@@ -1544,9 +1573,10 @@ export async function listSubmissions(assessmentId: string, filter: HandInFilter
     assessmentId: doc._id,
     status: { $in: filter.status ? STATUS_OF[filter.status] : ['submitted', 'graded'] },
     ...(filter.late === undefined ? {} : { late: filter.late }),
+    ...(filter.waiting ? WAITING : {}),
     ...(students ? { studentId: { $in: students.map((s) => s._id) } } : {}),
   };
-  const [docs, total, statuses, late, enrolled, out] = await Promise.all([
+  const [docs, total, statuses, late, enrolled, out, waiting, locked] = await Promise.all([
     Submission.find(query, {
       studentId: 1,
       attemptNo: 1,
@@ -1557,6 +1587,7 @@ export async function listSubmissions(assessmentId: string, filter: HandInFilter
       endedBy: 1,
       total: 1,
       similar: 1,
+      'lateAnswers.open': 1,
       ...(codeItems.length > 0 ? { runs: 1, scores: 1 } : {}),
     })
       .sort({ submittedAt: 1, _id: 1 })
@@ -1571,6 +1602,8 @@ export async function listSubmissions(assessmentId: string, filter: HandInFilter
     Submission.countDocuments({ assessmentId: doc._id, status: { $in: ['submitted', 'graded'] }, late: true }),
     offeringId ? Enrollment.countDocuments({ offeringId, status: 'active' }) : countTakers(doc),
     sittingsNow(doc),
+    Submission.distinct('studentId', { assessmentId: doc._id, ...WAITING, status: { $in: ['submitted', 'graded'] } }),
+    marksLocked(doc.offeringId),
   ]);
   const [users, warned] = await Promise.all([
     Membership.find(
@@ -1590,6 +1623,8 @@ export async function listSubmissions(assessmentId: string, filter: HandInFilter
   return {
     canTeach: access === 'manage',
     canPublish: access === 'manage' && (await releases(offeringId)),
+    waiting: waiting.length,
+    canDecide: access === 'manage' && !locked,
     path: assessmentPath(offeringId, assessmentId),
     assessment: {
       id: String(doc._id),
@@ -1618,6 +1653,7 @@ export async function listSubmissions(assessmentId: string, filter: HandInFilter
         endedBy: d.endedBy ?? null,
         warnings: warningsOf.get(String(d._id)) ?? 0,
         similar: d.similar.length > 0,
+        waits: d.lateAnswers?.open ?? false,
         total: d.total ?? null,
         code: codeItems.length > 0 ? codeActivity(codeItems, d.runs ?? [], d.scores) : null,
       };
@@ -1634,7 +1670,35 @@ export async function listSubmissions(assessmentId: string, filter: HandInFilter
   };
 }
 
+// M27 (EXM-09): the answers of one hand-in that came after the end, beside what they would replace.
+export type LateView = {
+  // The last that came before the end, or for a test taken through our own server, when its page was last heard from;
+  // null when nothing was. Then the first and the newest that came after it.
+  heardAt: Date | null;
+  bySaves: boolean;
+  arrivedAt: Date;
+  newestAt: Date;
+  // Something in them waits for a decision, also when there was one before they came.
+  open: boolean;
+  // `by` is null when the test's own rule decided.
+  decision: { counted: boolean; at: Date; by: string | null; reason: string } | null;
+  canDecide: boolean;
+  questions: {
+    itemId: string;
+    number: number;
+    // The section whose own time was over before the test was.
+    section: string | null;
+    before: { answer: AnswerValue; marks: number | null };
+    late: { answer: AnswerValue; marks: number | null };
+  }[];
+  // Their marks without them and with them, of the questions that are marked; and those that then are not.
+  without: number;
+  with: number;
+  unmarked: number[];
+};
+
 export type GradingView = {
+  late: LateView | null;
   path: string;
   canGrade: boolean;
   // TP-10 (Q-56): whether "Suggest marks with AI" is offered.
@@ -1647,6 +1711,8 @@ export type GradingView = {
     id: string;
     attemptNo: number;
     status: 'in_progress' | 'submitted' | 'graded';
+    // When late answers were last decided on: marks given to the answers before that are refused (`gradeSubmission`).
+    lateAt: number | null;
     // M05 T6 (LAB-03): with submittedAt, how long the attempt took.
     startedAt: Date;
     submittedAt: Date | null;
@@ -1689,6 +1755,74 @@ export type GradingView = {
   // M04 decision 5: the next hand-in waiting for marks, after this one in the order they came in, else the first.
   nextToGradeId: string | null;
 };
+
+async function lateOf(
+  doc: AssessmentRead,
+  attempt: NonNullable<Awaited<ReturnType<typeof readSubmission>>>,
+  canDecide: boolean,
+): Promise<LateView | null> {
+  const late = attempt.lateAnswers;
+  if (!late || !attempt.submittedAt) return null;
+  const { paper, submittedAt } = attempt;
+  const [without, counted] = [false, true].map((counts) => withLate(attempt, late, paper, doc, counts));
+  const marked = ({ scores }: typeof counted) =>
+    totalOf(
+      paper.filter((item) => scores[String(item._id)]),
+      scores,
+      doc.proctoring,
+      attempt.proctor,
+    ) ?? 0;
+  const decider = late.decision?.by ? await User.findById(late.decision.by, { name: 1 }).lean() : null;
+  return {
+    heardAt: late.heardAt > attempt.startedAt ? late.heardAt : null,
+    bySaves: attempt.via === 'edge',
+    arrivedAt: late.arrivedAt,
+    newestAt: late.newestAt,
+    open: late.open,
+    decision: late.decision
+      ? {
+          counted: late.decision.counted,
+          at: late.decision.at,
+          by: late.decision.by ? (decider?.name ?? 'Someone') : null,
+          reason: late.decision.reason,
+        }
+      : null,
+    canDecide,
+    questions: paper.flatMap((item, i) => {
+      const itemId = String(item._id);
+      if (!(itemId in late.answers)) return [];
+      const section = doc.sections.find((one) => one._id.equals(item.sectionId ?? ''));
+      const visit = section && attempt.visits.find((one) => one.sectionId.equals(section._id));
+      const rule = section && { id: String(section._id), durationMin: section.durationMin ?? null, locked: false };
+      const closed =
+        rule &&
+        visit &&
+        !sectionOpen(
+          rule,
+          { sectionId: rule.id, startedAt: visit.startedAt, closedAt: null },
+          submittedAt,
+          // The test's own end is no end of a section's.
+          new Date(submittedAt.getTime() + 1),
+        );
+      const side = (one: typeof counted) => ({
+        answer: answerOf(item.type, one.answers[itemId]),
+        marks: one.scores[itemId]?.marks ?? null,
+      });
+      return [
+        {
+          itemId,
+          number: i + 1,
+          section: closed ? section.title : null,
+          before: side(without),
+          late: side(counted),
+        },
+      ];
+    }),
+    without: marked(without),
+    with: marked(counted),
+    unmarked: paper.flatMap((item, i) => (counted.scores[String(item._id)] ? [] : [i + 1])),
+  };
+}
 
 // T6: one hand-in with the key beside each answer, for whoever teaches or oversees the class.
 export async function getSubmissionForGrading(assessmentId: string, submissionId: string): Promise<GradingView> {
@@ -1742,6 +1876,7 @@ export async function getSubmissionForGrading(assessmentId: string, submissionId
   const studentOf = new Map(others.map((o) => [String(o._id), String(o.studentId)]));
   const held = attempt.proctor;
   return {
+    late: await lateOf(doc, attempt, access === 'manage' && !locked),
     path: assessmentPath(offeringId, assessmentId),
     // M20b (TST-03): a helper marks too.
     canGrade: (access === 'manage' || access === 'help') && !locked,
@@ -1753,6 +1888,7 @@ export async function getSubmissionForGrading(assessmentId: string, submissionId
       id: String(attempt._id),
       attemptNo: attempt.attemptNo,
       status: attempt.status,
+      lateAt: attempt.lateAnswers?.decision?.at.getTime() ?? null,
       startedAt: attempt.startedAt,
       submittedAt: attempt.submittedAt ?? null,
       late: attempt.late,

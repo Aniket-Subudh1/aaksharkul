@@ -9,6 +9,7 @@ import {
   packKey,
   isOurCall,
   isOver,
+  lateAnswers,
   newSheet,
   newest,
   openSection,
@@ -18,11 +19,13 @@ import {
   signCall,
   signTicket,
   spend,
+  takeLate,
   termsFor,
 } from './sitting';
 import {
   SittingMessage,
   type Change,
+  type Late,
   type RoomOpening,
   type Sheet,
   type Terms,
@@ -338,6 +341,17 @@ describe('sections', () => {
     expect(held).toEqual(taken ? {} : { [sent.itemId]: null });
   });
 
+  // M27: what its time shut out is for the teacher; what the student left for good, or never opened, is not.
+  it('name what came after their own time', () => {
+    expect(save(begun, [inB, inC], timed, at('10:20:15')).late).toEqual([inB]);
+    const answered = save(begun, [inB], timed).sheet;
+    const later = change(Q1, 2, 32, { sectionId: B });
+    expect(save(answered, [inB, later], timed, at('10:25')).late).toEqual([later]);
+    const left = openSection(answered, C, timed, at('11:00'), at('10:15'));
+    if (!left.ok) throw new Error(left.why);
+    expect(save(left.sheet, [later], timed, at('10:25')).late).toEqual([]);
+  });
+
   it('keep what they had once closed, also from a save that claims another section', () => {
     const answered = save(begun, [inB], timed).sheet;
     const moved = openSection(answered, C, timed, at('11:00'), at('10:15'));
@@ -364,6 +378,72 @@ describe('sections', () => {
       ok: false,
       why: 'section_gated',
     });
+  });
+});
+
+describe('after the end', () => {
+  const Q3 = id(13);
+  const sheet = save(newSheet(terms, at('10:00')), [change(Q1, 3, 31), change(Q2, 1, 31)]).sheet;
+  const take = (late: Late | null, changes: Change[], time: string) => {
+    const taken = takeLate(sheet, late, changes, at(time));
+    if (!taken) throw new Error('too big');
+    return taken.late;
+  };
+  const sent = [change(Q1, 3, 31), change(Q2, 2, 32), change(Q3, 1, 33)];
+  const first = take(null, sent, '11:07');
+
+  it('what is newer than the sheet stands beside it, with when it came', () => {
+    expect(first).toMatchObject({ at: at('11:07'), lastAt: at('11:07'), items: { [Q2]: { c: 2 }, [Q3]: { c: 1 } } });
+    expect(Object.keys(first?.items ?? {})).toEqual([Q2, Q3]);
+  });
+
+  it('the same once more, or something older, changes nothing', () => {
+    expect(take(first, sent, '11:08')).toBe(first);
+    expect(take(first, [change(Q1, 2, 32)], '11:09')).toBe(first);
+    expect(take(null, [change(Q1, 3, 32)], '11:09')).toBeNull();
+  });
+
+  it('a newer one takes the place of the late one before it', () => {
+    const next = take(first, [change(Q2, 4, 33)], '11:09');
+    expect(next).toMatchObject({ at: at('11:07'), lastAt: at('11:09'), items: { [Q2]: { c: 4 }, [Q3]: { c: 1 } } });
+  });
+
+  it('more than a paper can hold is not taken, nor any part of it', () => {
+    const many = Array.from({ length: 201 }, (_, n) => change(id(1000 + n), 1, 31));
+    expect(takeLate(sheet, null, many, at('11:07'))).toBeNull();
+    expect(takeLate(sheet, null, many.slice(1), at('11:07'))?.late?.at).toBe(at('11:07'));
+    const long = { type: 'text' as const, text: 'g'.repeat(2_000_000) };
+    expect(takeLate(sheet, null, [change(Q3, 1, null, { answer: long })], at('11:07'))).toBeNull();
+  });
+
+  it('only an answer that says something else counts as one', () => {
+    // The sheet: q1 = B, q2 = A, q3 empty. Late: q1 = B with a flag, q2 = C, q3 empty with 40 seconds more, q4 = D.
+    const [A, D] = [change(Q2, 1, 41), change(id(14), 1, 44)];
+    const before = save(newSheet(terms, at('10:00')), [change(Q1, 1, 42), A, change(Q3, 1, null)]).sheet;
+    const late = takeLate(
+      before,
+      null,
+      [change(Q1, 2, 42, { flagged: true }), change(Q2, 2, 43), change(Q3, 2, null, { spentSec: 40 }), D],
+      at('11:07'),
+    );
+    expect(lateAnswers(before, late?.late ?? null)).toEqual([Q2, D.itemId]);
+    expect(lateAnswers(before, null)).toEqual([]);
+  });
+
+  it('an empty answer of any kind is none, and emptying one is a change', () => {
+    const none = { type: 'msq' as const, optionIds: [] };
+    const blank = { type: 'fill_blank' as const, texts: ['', ''] };
+    const late = takeLate(
+      sheet,
+      null,
+      [change(Q1, 4, null), change(Q3, 1, null, { answer: none }), change(id(14), 1, null, { answer: blank })],
+      at('11:07'),
+    );
+    expect(lateAnswers(sheet, late?.late ?? null)).toEqual([Q1]);
+    const zero = { type: 'numeric' as const, value: 0 };
+    const wrong = { type: 'true_false' as const, truth: false };
+    const said = [change(Q3, 1, null, { answer: zero }), change(id(14), 1, null, { answer: wrong })];
+    expect(lateAnswers(sheet, take(null, said, '11:07'))).toEqual([Q3, id(14)]);
   });
 });
 

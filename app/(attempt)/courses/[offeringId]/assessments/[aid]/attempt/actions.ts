@@ -19,10 +19,11 @@ import {
 } from '@/lib/data/attempts';
 import { addEngagement } from '@/lib/data/engagement';
 import { runSamples } from '@/lib/data/code';
+import { decideByRule, keepLate } from '@/lib/data/late-answers';
 import { buildPaper, paperOf, type PaperItem } from '@/lib/data/papers';
 import { getSettings } from '@/lib/data/settings';
 import { rulesOf } from '@/lib/data/results';
-import { giveTicket } from '@/lib/data/sittings';
+import { AFTER_MS, giveTicket } from '@/lib/data/sittings';
 import { db, isDuplicateKey } from '@/lib/db';
 import {
   deadlineAt,
@@ -34,6 +35,7 @@ import {
   type Standing,
 } from '@/lib/domain/attempts';
 import { autoGrade } from '@/lib/domain/grading';
+import { sameAnswer } from '@/lib/domain/late-answers';
 import { connectionGap, recordEvent, sessionCheck } from '@/lib/domain/proctoring';
 import { assessmentPath } from '@/lib/domain/test-links';
 import { parseKey } from '@/lib/domain/uploads';
@@ -53,10 +55,12 @@ import {
   ProctorBeat,
   RunCode,
   SaveAnswer,
+  SendLateAnswers,
   StartAttempt,
-  SubmissionRef,
+  SubmitAttempt,
   type ProctorEvent,
 } from '@/lib/schemas/assessment';
+import { objectId } from '@/lib/schemas/common';
 import { workspaceInScope } from '@/lib/tenancy';
 
 // A course's students, and the candidates and LMS users a share link let into a standalone test (M04b).
@@ -93,6 +97,7 @@ async function startOf(viewer: Viewer, assessmentId: string) {
       minutes: 1,
       chances: 1,
       results: 1,
+      lateAnswers: 1,
       pack: 1,
       updatedAt: 1,
     },
@@ -222,6 +227,7 @@ export const sittingTicket = action({ input: AssessmentRef, can: 'member' }, asy
       timed: typeof assessment.durationMin === 'number',
       shared: (await session()).shared === true,
       atOnce: rulesOf(assessment).release === 'instant',
+      countsLate: assessment.lateAnswers === 'count',
     },
     now,
     packInMemory,
@@ -510,13 +516,22 @@ export const addSnapshot = action({ input: AddSnapshot, can: 'member' }, async (
   if (written.matchedCount === 0) throw new AppError('CONFLICT', 'No more snapshots are kept for this attempt.');
 });
 
-// T5: the student's Submit, or the runner's at 0:00 (handInAttempts marks that one as the timer's).
-export const submitAttempt = action({ input: SubmissionRef, can: 'member' }, async ({ submissionId }, viewer) => {
+// T5: the student's Submit, or the runner's at 0:00 (handInAttempts marks that one as the timer's). M27 (J1): a page
+// whose clock ran out without a connection has not heard of minutes given since: it is opened again, with them.
+export const submitAttempt = action({ input: SubmitAttempt, can: 'member' }, async (input, viewer) => {
+  const { submissionId, timeUp } = input;
   await db();
-  const attempt = await Submission.findOne({ _id: submissionId, studentId: viewer.id }, { assessmentId: 1 }).lean();
+  const attempt = await Submission.findOne(
+    { _id: submissionId, studentId: viewer.id },
+    { assessmentId: 1, status: 1, deadlineAt: 1 },
+  ).lean();
   if (!attempt) throw new AppError('NOT_FOUND', 'Attempt not found.');
   const { offeringId } = await requireTake(viewer, String(attempt.assessmentId));
   const handedAt = new Date();
+  const left = attempt.deadlineAt.getTime() - handedAt.getTime();
+  if (timeUp && attempt.status === 'in_progress' && left > SAVE_GRACE_MS) {
+    return { next: `${assessmentPath(offeringId, String(attempt.assessmentId))}/attempt` };
+  }
   await handInAttempts([submissionId], handedAt, null, papersInMemory(true));
   // T7b (§8.9, J13): on a shared computer handing in signs the browser out, so the next student signs in as
   // themselves; the sign-in page, which says the answers are in, opens as a page load.
@@ -525,6 +540,92 @@ export const submitAttempt = action({ input: SubmissionRef, can: 'member' }, asy
     return { next: `/login?handed=${handedAt.getTime()}` };
   }
   redirect(assessmentPath(offeringId, String(attempt.assessmentId)));
+});
+
+// M27 (EXM-09): whether a device's late answers are of whoever is signed in there, who alone is told that they arrived.
+export const isMe = action({ input: z.object({ userId: objectId }), can: 'account' }, ({ userId }, viewer) =>
+  Promise.resolve(userId === viewer.id),
+);
+
+// M27 (EXM-09): what a page could not save in time, for the teacher to decide on: after the hand-in, or while the
+// attempt runs for a section whose own time is over. A section its student left for good stays as they left it. Nobody's
+// beat says when the last save came, so `heardAt` is when the page was last heard from. Sent twice it changes nothing.
+export const sendLateAnswers = action({ input: SendLateAnswers, can: 'member' }, async (input, viewer) => {
+  const mine = { _id: input.submissionId, studentId: viewer.id, via: 'server' as const };
+  await db();
+  const found = await Submission.findOne(mine, { assessmentId: 1, status: 1, deadlineAt: 1 }).lean();
+  if (!found) throw new AppError('NOT_FOUND', 'Attempt not found.');
+  const assessmentId = String(found.assessmentId);
+  await requireTake(viewer, assessmentId);
+  await limit('late-answers', viewer.id, 60, 60_000);
+  const now = new Date();
+  if (found.status === 'in_progress' && isExpired(found, now)) {
+    await handInAttempts([input.submissionId], now, null, papersInMemory(true));
+  }
+  const [attempt, test] = await Promise.all([
+    Submission.findOne(mine, {
+      status: 1,
+      startedAt: 1,
+      submittedAt: 1,
+      deadlineAt: 1,
+      endedBy: 1,
+      paperId: 1,
+      paper: 1,
+      answers: 1,
+      visits: 1,
+      lateAnswers: 1,
+      'proctor.lastBeatAt': 1,
+    }).lean(),
+    Assessment.findById(assessmentId, { sections: 1, lateAnswers: 1 }).lean(),
+  ]);
+  if (!attempt || !test) throw new AppError('NOT_FOUND', 'Attempt not found.');
+  const handedInAt = attempt.status === 'in_progress' ? null : (attempt.submittedAt ?? now);
+  if (attempt.endedBy === 'warnings') throw new AppError('CLOSED', 'These answers were already handed in.');
+  if (handedInAt && now.getTime() > handedInAt.getTime() + AFTER_MS) {
+    throw new AppError('CLOSED', 'Your last answers came too late to be kept. Tell your teacher.');
+  }
+  const timedOut = new Set(
+    attempt.visits
+      .filter(({ sectionId, startedAt, closedAt }) => {
+        const section = test.sections.find((s) => s._id.equals(sectionId));
+        const rule = section && {
+          id: String(section._id),
+          durationMin: section.durationMin ?? null,
+          locked: section.locked,
+        };
+        const visit = { sectionId: String(sectionId), startedAt, closedAt: closedAt ?? null };
+        return rule && !visit.closedAt && !sectionOpen(rule, visit, now, attempt.deadlineAt);
+      })
+      .map((visit) => String(visit.sectionId)),
+  );
+  const [paper] = await paperOf([attempt], papersInMemory(true));
+  const old = attempt.lateAnswers;
+  const late = Object.fromEntries(Object.entries(old?.answers ?? {}).map(([id, { answer }]) => [id, { answer }]));
+  let taken = 0;
+  for (const { itemId, answer } of input.answers) {
+    const item = paper.find((one) => String(one._id) === itemId);
+    if (item?.type !== answer.type || !(handedInAt || timedOut.has(String(item.sectionId)))) continue;
+    const stored = storedAnswer(item, answer, { assessmentId, userId: viewer.id });
+    const before = old?.before?.[itemId];
+    taken += 1;
+    if (sameAnswer(stored, before ? before.answer : attempt.answers?.[itemId])) delete late[itemId];
+    else late[itemId] = { answer: stored };
+  }
+  const answers = Object.keys(late).length;
+  const arrivedAt = old?.arrivedAt ?? now;
+  if (taken > 0 && (answers > 0 || old)) {
+    const heardAt = old?.heardAt ?? attempt.proctor?.lastBeatAt ?? attempt.startedAt;
+    const heard = handedInAt && handedInAt < heardAt ? handedInAt : heardAt;
+    await keepLate(attempt, answers > 0 ? { heardAt: heard, arrivedAt, newestAt: now, answers: late } : undefined);
+    if (handedInAt) await decideByRule(assessmentId, [input.submissionId], now, papersInMemory(true));
+  }
+  return {
+    handedInAt: handedInAt?.getTime() ?? null,
+    // None while the attempt runs: every section named is still open, or was left for good.
+    taken,
+    late: answers > 0 ? { at: arrivedAt.getTime(), answers } : null,
+    countsLate: test.lateAnswers === 'count',
+  };
 });
 
 // M20c: the same for a test handed in at the edge, which our server hears of later than the device does.

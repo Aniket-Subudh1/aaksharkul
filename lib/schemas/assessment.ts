@@ -69,20 +69,42 @@ export const MODE_ITEM_TYPES: Record<AssessmentMode, readonly ItemType[]> = {
 export const DIFFICULTIES = ['easy', 'medium', 'hard'] as const;
 export type Difficulty = (typeof DIFFICULTIES)[number];
 
+// M27 (EXM-09): what a test does with answers that came after the end and that nobody has decided on.
+export const LATE_RULES = ['ask', 'count'] as const;
+export type LateRule = (typeof LATE_RULES)[number];
+
 // The typical settings of each mode (the milestone's table): the New assessment dialog asks only for the type, title and
 // window, and the builder's Settings change the rest (A-107).
 export const MODE_DEFAULTS: Record<
   AssessmentMode,
-  { durationMin: number | null; attemptsAllowed: number; shuffleItems: boolean; shuffleOptions: boolean }
+  {
+    durationMin: number | null;
+    attemptsAllowed: number;
+    shuffleItems: boolean;
+    shuffleOptions: boolean;
+    lateAnswers: LateRule;
+  }
 > = {
-  quiz: { durationMin: 30, attemptsAllowed: 1, shuffleItems: true, shuffleOptions: true },
-  written_test: { durationMin: 60, attemptsAllowed: 1, shuffleItems: false, shuffleOptions: false },
-  assignment: { durationMin: null, attemptsAllowed: 1, shuffleItems: false, shuffleOptions: false },
-  learning_record: { durationMin: null, attemptsAllowed: 1, shuffleItems: false, shuffleOptions: false },
-  lab_record: { durationMin: null, attemptsAllowed: 1, shuffleItems: false, shuffleOptions: false },
-  coding_test: { durationMin: 90, attemptsAllowed: 1, shuffleItems: false, shuffleOptions: false },
-  lab_test: { durationMin: 120, attemptsAllowed: 1, shuffleItems: false, shuffleOptions: false },
-  coding_competition: { durationMin: 120, attemptsAllowed: 1, shuffleItems: false, shuffleOptions: false },
+  quiz: { durationMin: 30, attemptsAllowed: 1, shuffleItems: true, shuffleOptions: true, lateAnswers: 'count' },
+  written_test: { durationMin: 60, attemptsAllowed: 1, shuffleItems: false, shuffleOptions: false, lateAnswers: 'ask' },
+  assignment: { durationMin: null, attemptsAllowed: 1, shuffleItems: false, shuffleOptions: false, lateAnswers: 'ask' },
+  learning_record: {
+    durationMin: null,
+    attemptsAllowed: 1,
+    shuffleItems: false,
+    shuffleOptions: false,
+    lateAnswers: 'ask',
+  },
+  lab_record: { durationMin: null, attemptsAllowed: 1, shuffleItems: false, shuffleOptions: false, lateAnswers: 'ask' },
+  coding_test: { durationMin: 90, attemptsAllowed: 1, shuffleItems: false, shuffleOptions: false, lateAnswers: 'ask' },
+  lab_test: { durationMin: 120, attemptsAllowed: 1, shuffleItems: false, shuffleOptions: false, lateAnswers: 'ask' },
+  coding_competition: {
+    durationMin: 120,
+    attemptsAllowed: 1,
+    shuffleItems: false,
+    shuffleOptions: false,
+    lateAnswers: 'ask',
+  },
 };
 
 export const ASSESSMENT_STATUSES = ['draft', 'published', 'results_published'] as const;
@@ -177,7 +199,8 @@ export const CreateAssessment = z
   })
   .refine(closesAfterOpening, closing);
 
-// While students have attempts, only the title and dates are read: the other fields are disabled, so they do not post.
+// While students have attempts, only the title, the dates and the rule for late answers are read: the other fields are
+// disabled, so they do not post.
 export const UpdateAssessmentSettings = z
   .object({
     assessmentId: objectId,
@@ -197,6 +220,7 @@ export const UpdateAssessmentSettings = z
     attemptPolicy: z.enum(ATTEMPT_POLICIES).default('best'),
     shuffleItems: z.stringbool().default(false),
     shuffleOptions: z.stringbool().default(false),
+    lateAnswers: z.enum(LATE_RULES).optional(),
     countsToward,
   })
   .refine(closesAfterOpening, closing)
@@ -654,6 +678,29 @@ export const SaveAnswer = z.object({
   spentSec: z.number().int().min(0).max(ASSESSMENT_LIMITS.spentSec).default(0),
 });
 export const SubmissionRef = z.object({ submissionId: objectId });
+// `timeUp`: the page's clock hands in, not the student (M27).
+export const SubmitAttempt = SubmissionRef.extend({ timeUp: z.boolean().default(false) });
+// M27 (EXM-09): late answers, decided for one attempt (`reason` when that changes a decision) or for everyone who waits;
+// and those of a test taken through our server, which its page sends again once it has a connection.
+export const DecideLate = z.object({
+  ...SubmissionRef.shape,
+  counted: z.stringbool(),
+  // When the newest of the late answers on the page came: no later one is decided on unseen.
+  seenAt: z.coerce.number().int().min(0),
+  reason: z
+    .string()
+    .trim()
+    .max(ASSESSMENT_LIMITS.reason, `Use at most ${ASSESSMENT_LIMITS.reason} characters.`)
+    .default(''),
+});
+export const DecideAllLate = z.object({ assessmentId: objectId, counted: z.stringbool() });
+export const SendLateAnswers = z.object({
+  ...SubmissionRef.shape,
+  answers: z
+    .array(z.object({ itemId: objectId, answer: Answer }))
+    .min(1)
+    .max(ASSESSMENT_LIMITS.items),
+});
 // M20 (SMP-13): a teacher's own answers to their test, marked and not kept.
 export const GradePreview = z.object({
   assessmentId: objectId,
@@ -915,6 +962,8 @@ export const certificateCode = z.string().regex(/^[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-
 export const GradeSubmission = z
   .object({
     ...SubmissionRef.shape,
+    // M27 (EXM-09): when its late answers were last decided on, as the page had it.
+    lateAt: z.coerce.number().int().optional(),
     'item[]': z.array(objectId).min(1).max(ASSESSMENT_LIMITS.items),
     'marks[]': list(z.string().trim().max(20), ASSESSMENT_LIMITS.items),
     'comment[]': list(

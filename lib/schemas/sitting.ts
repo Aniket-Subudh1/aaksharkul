@@ -146,6 +146,8 @@ export const Kit = z.object({
   timed: z.boolean(),
   shared: z.boolean(),
   atOnce: z.boolean(),
+  // M27 (EXM-09): the test counts late answers by itself. A kit from before M27 does not say.
+  countsLate: z.boolean().default(false),
 });
 export type Kit = z.output<typeof Kit>;
 
@@ -209,7 +211,10 @@ export type Permission = Pick<RoomOpening, 'at' | 'paper'> & {
 
 // Checked here and kept as the device sent it: our server reads it with `Answer` when it is handed in, as it reads a
 // save that comes to it directly.
-const SentAnswer = z.custom<z.input<typeof Answer>>((value) => Answer.safeParse(value).success, 'Invalid answer');
+export const SentAnswer = z.custom<z.input<typeof Answer>>(
+  (value) => Answer.safeParse(value).success,
+  'Invalid answer',
+);
 
 // A question as the student has left it. `c` goes up by one each time the device changes it. `spentSec` is the time on
 // the question in all, so a change sent twice adds nothing. The section is the device's word for it: the service does
@@ -222,8 +227,13 @@ const Held = z.object({
   spentSec: z.int().min(0).max(SITTING_LIMITS.spentSec),
 });
 export type Held = z.output<typeof Held>;
-// What a device writes down of the answers it still owes (`draftOf`), read back after a reload.
-export const Draft = z.record(id, Held);
+// What a device writes down of the answers it still owes (`draftOf`), and all that is needed to send them from any page
+// (M27, EXM-09): who sends, where to and until when, and what a line about them names.
+export const Owed = z.object({
+  ...Kit.pick({ ticket: true, socket: true, notAfter: true, title: true, path: true, shared: true }).shape,
+  items: z.record(id, Held),
+});
+export type Owed = z.output<typeof Owed>;
 export const Change = Held.extend({ itemId: id });
 export type Change = z.output<typeof Change>;
 
@@ -235,12 +245,17 @@ export type Paging = z.output<typeof Paging>;
 export const Sheet = Paging.extend({ items: z.record(id, Held), lastItemId: id.nullable() });
 export type Sheet = z.output<typeof Sheet>;
 
+// M27 (EXM-09): what came once the test was over, or for a section whose time was, as the device had it. It stands
+// beside the sheet and never in it. `at` and `lastAt` are when the first and the newest of it came.
+const Late = z.object({ at: ms, lastAt: ms, items: z.record(id, Held) });
+export type Late = z.output<typeof Late>;
+
 export const HANDED_BY = ['student', 'deadline', 'teacher'] as const;
 const HandedIn = z.object({ handedInAt: ms, by: z.enum(HANDED_BY) });
 export type HandedIn = z.output<typeof HandedIn>;
 
-// The sealed sheet, as it is stored once in the bucket, and the notice of it on the queue. `paper` is the one this
-// student was given, also when the test was packed again after they started.
+// The sealed sheet, as it is stored in the bucket, and the notice of it on the queue: once, and again with what came
+// late. `paper` is the one this student was given, also when the test was packed again after they started.
 export const SealedSheet = z.object({
   v: z.literal(1),
   ...Ticket.omit({ v: true, givenAt: true, notAfter: true }).shape,
@@ -250,6 +265,9 @@ export const SealedSheet = z.object({
   paper: PaperNames,
   ...HandedIn.shape,
   ...Sheet.shape,
+  // When the last change before the end came; the start, if none did. A sheet from before M27 names neither.
+  heardAt: ms.optional(),
+  late: Late.nullable().default(null),
 });
 export type SealedSheet = z.output<typeof SealedSheet>;
 export const HandIn = z.object({
@@ -298,6 +316,8 @@ export type Refusal = (typeof REFUSALS)[number];
 // unasked, when the teacher gave minutes or sent a message.
 // `held` names the questions of a save that were not taken, each with what the sheet keeps instead (null: nothing), so
 // "Saved" is never shown over an answer the sheet does not have.
+// M27 (EXM-09): a save that comes after the end is answered by `handed-in` with its number: all of it is kept. `late`
+// says when the first of them came, and how many answers say something else than the sheet.
 export const SittingReply = z.discriminatedUnion('t', [
   z.object({
     t: z.literal('started'),
@@ -312,7 +332,12 @@ export const SittingReply = z.discriminatedUnion('t', [
   z.object({ t: z.literal('saved'), n: z.int(), held: z.record(id, Held.nullable()) }),
   z.object({ t: z.literal('section'), ...Paging.shape }),
   z.object({ t: z.literal('told'), now: ms, deadlineAt: ms, messages: Messages }),
-  z.object({ t: z.literal('handed-in'), ...HandedIn.shape }),
+  z.object({
+    t: z.literal('handed-in'),
+    ...HandedIn.shape,
+    n: z.int().optional(),
+    late: z.object({ at: ms, answers: z.int() }).nullable().default(null),
+  }),
   z.object({ t: z.literal('refused'), why: z.enum(REFUSALS), n: z.int().optional(), opensAt: ms.optional() }),
 ]);
 export type SittingReply = z.output<typeof SittingReply>;

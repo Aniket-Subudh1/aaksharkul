@@ -103,6 +103,7 @@ import {
   ActivityDayJob,
   PackPaperJob,
   TakenOutJob,
+  DecideLateJob,
   RemarkJob,
   ReminderJob,
   SeriesSummaryJob,
@@ -141,6 +142,7 @@ import { runInvite } from '@/worker/jobs/run-invite';
 import { seatStudents, termClasses } from '@/worker/jobs/classes';
 import { packPaper } from '@/worker/jobs/pack-paper';
 import { takenOut } from '@/worker/jobs/taken-out';
+import { decideLateJob } from '@/worker/jobs/late-answers';
 import { remark } from '@/worker/jobs/remark';
 import { findReminders, reminderCheck, reminderDigest } from '@/worker/jobs/reminders';
 import { seriesSummary } from '@/worker/jobs/series-summary';
@@ -158,6 +160,7 @@ type ComputeData =
   | GradeCodeJob
   | TestStatsJob
   | RemarkJob
+  | DecideLateJob
   | SeriesSummaryJob
   | MoveRecordsJob
   | ActivityDayJob
@@ -1110,6 +1113,7 @@ async function runIn(job: Job<ComputeData, void, ComputeName>): Promise<void> {
   if (job.name === 'gradeCode') return gradeCode(GradeCodeJob.parse(job.data));
   if (job.name === 'testStats') return testStats(TestStatsJob.parse(job.data));
   if (job.name === 'remark') return remark(RemarkJob.parse(job.data), new Date());
+  if (job.name === 'decideLate') return decideLateJob(DecideLateJob.parse(job.data));
   if (job.name === 'packPaper') return packPaper(PackPaperJob.parse(job.data));
   if (job.name === 'takenOut') return takenOut(TakenOutJob.parse(job.data));
   if (job.name === 'seriesSummary') return seriesSummary(SeriesSummaryJob.parse(job.data), new Date());

@@ -58,9 +58,9 @@ export async function readPack(test: InWorkspace, names: PaperNames): Promise<Pa
   };
 }
 
-// How long after its test closes a ticket still opens a sitting: for a device that comes back to hand in, also when
-// minutes were given since. It begins nothing by then.
-const AFTER_MS = 24 * 60 * 60_000;
+// How long after its test closes a ticket still opens a sitting: for a device that comes back with answers it could not
+// send (M27, EXM-09). It begins nothing by then.
+export const AFTER_MS = 7 * 24 * 60 * 60_000;
 // The checks before a ticket read who the person is some moments before it is given; someone taken out just then must
 // not begin with it.
 const CHECKED_MS = 5_000;
@@ -72,7 +72,7 @@ const CHECKED_MS = 5_000;
 export async function giveTicket(
   test: InWorkspace & { pack: Packed | null | undefined },
   who: Pick<Ticket, 'studentId' | 'attemptNo' | 'chanceId'> & { closesAt: number },
-  about: Pick<Kit, 'title' | 'path' | 'takerName' | 'timed' | 'shared' | 'atOnce'>,
+  about: Pick<Kit, 'title' | 'path' | 'takerName' | 'timed' | 'shared' | 'atOnce' | 'countsLate'>,
   now: Date,
   planOf: typeof readPack,
   read: PaperReader,

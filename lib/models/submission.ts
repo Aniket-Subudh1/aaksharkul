@@ -57,27 +57,82 @@ const answerSchema = new Schema(
   { _id: false },
 );
 
+// What a question's score is, without what a correction makes of it.
+const plainScore = {
+  // Negative only for an objective question answered wrongly with negative marks (M04b).
+  marks: { type: Number, required: true, min: -1000 },
+  criteria: {
+    type: [
+      {
+        _id: false,
+        criterionId: { type: Schema.Types.ObjectId, required: true },
+        marks: { type: Number, required: true, min: 0 },
+      },
+    ],
+    default: undefined,
+  },
+  // 'auto' for a question the server marked, otherwise the grader's user id.
+  by: { type: String, required: true },
+  comment: { type: String, trim: true, maxlength: ASSESSMENT_LIMITS.comment },
+};
+
 const scoreSchema = new Schema(
   {
-    // Negative only for an objective question answered wrongly with negative marks (M04b).
-    marks: { type: Number, required: true, min: -1000 },
-    criteria: {
-      type: [
-        {
-          _id: false,
-          criterionId: { type: Schema.Types.ObjectId, required: true },
-          marks: { type: Number, required: true, min: 0 },
-        },
-      ],
-      default: undefined,
-    },
-    // 'auto' for a question the server marked, otherwise the grader's user id.
-    by: { type: String, required: true },
-    comment: { type: String, trim: true, maxlength: ASSESSMENT_LIMITS.comment },
+    ...plainScore,
     // M20b (TST-04): set while a correction of the test decides this question's marks: what it had without one
     // (`marks` null: it was not marked yet), so that taking the correction back gives exactly that again.
     was: {
       type: new Schema({ marks: { type: Number, default: null }, by: { type: String, default: null } }, { _id: false }),
+      default: undefined,
+    },
+  },
+  { _id: false },
+);
+
+// M27 (EXM-09): what came after the end of the test, or after the time of its section, and was not taken into
+// `answers`. `open`: a decision is waited for; it is again when more came after one. While these answers count they
+// stand in `answers` and `scores`, and `before` holds what stood there (lib/domain/late-answers.ts). `answers` has at
+// most the paper's questions; null is a question that was emptied; `score` is what a person gave a late answer, kept
+// while it is left out. Without `decision.by` the test's own rule decided (`lateRule`).
+const lateSchema = new Schema(
+  {
+    // When the last answer before the end came, and the first and the newest after it.
+    heardAt: { type: Date, required: true },
+    arrivedAt: { type: Date, required: true },
+    newestAt: { type: Date, required: true },
+    open: { type: Boolean, required: true },
+    answers: {
+      type: Map,
+      of: new Schema(
+        {
+          answer: { type: answerSchema, default: null },
+          score: { type: new Schema(plainScore, { _id: false }), default: undefined },
+        },
+        { _id: false },
+      ),
+      required: true,
+    },
+    before: {
+      type: Map,
+      of: new Schema(
+        {
+          answer: { type: answerSchema, default: null },
+          score: { type: new Schema(plainScore, { _id: false }), default: null },
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
+    decision: {
+      type: new Schema(
+        {
+          counted: { type: Boolean, required: true },
+          at: { type: Date, required: true },
+          by: { type: Schema.Types.ObjectId, default: null },
+          reason: { type: String, trim: true, maxlength: ASSESSMENT_LIMITS.reason, default: '' },
+        },
+        { _id: false },
+      ),
       default: undefined,
     },
   },
@@ -191,6 +246,7 @@ const submissionSchema = new Schema(
     currentSectionId: { type: Schema.Types.ObjectId, default: null },
     proctor: { type: proctorSchema, default: () => ({}) },
     scores: { type: Map, of: scoreSchema, default: {} },
+    lateAnswers: { type: lateSchema, default: undefined },
     // TP-09 (LAB-03): each run of a code question's visible tests, the newest 200; a question's runs are counted
     // against its run limit (at most ASSESSMENT_LIMITS.codeItems × runLimit = 150, so none is lost to the slice).
     runs: {
@@ -252,6 +308,11 @@ submissionSchema.index({ assessmentId: 1, studentId: 1, attemptNo: 1 }, { unique
 submissionSchema.index({ offeringId: 1, studentId: 1 });
 // Counts per status, and the hand-ins list in the order they came in.
 submissionSchema.index({ assessmentId: 1, status: 1, submittedAt: 1 });
+// M27 (EXM-09): a test's hand-ins whose late answers wait for a decision, the first to come first.
+submissionSchema.index(
+  { assessmentId: 1, 'lateAnswers.arrivedAt': 1 },
+  { partialFilterExpression: { 'lateAnswers.open': true } },
+);
 // The hourly sweep's expired attempts.
 submissionSchema.index({ status: 1, deadlineAt: 1 });
 // The public certificate check (/v/<code>, M04b). M19b: a range, never `$type`, which the planner cannot match to an

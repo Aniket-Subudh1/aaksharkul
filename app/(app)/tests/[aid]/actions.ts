@@ -7,6 +7,7 @@ import { requireManage } from '@/lib/auth/access';
 import { writeAudit } from '@/lib/audit';
 import type { StoredCorrection } from '@/lib/data/attempts';
 import { correctable, correctionEffect, storedCorrection } from '@/lib/data/corrections';
+import { decideLate as decideOn, decideWaiting, LATE_PAGE, WAITING } from '@/lib/data/late-answers';
 import { assertUnlocked } from '@/lib/data/offerings';
 import { recountMarks } from '@/lib/data/questions';
 import { sittingsOut } from '@/lib/data/sittings';
@@ -18,9 +19,9 @@ import { AppError } from '@/lib/errors';
 import { Assessment } from '@/lib/models/assessment';
 import { Group } from '@/lib/models/group';
 import { Submission } from '@/lib/models/submission';
-import { queuePack, queueRemark, queueTestChance } from '@/lib/queue';
+import { queueDecideLate, queuePack, queueRemark, queueTestChance } from '@/lib/queue';
 import { limit } from '@/lib/rate-limit';
-import { ASSESSMENT_LIMITS, CorrectItem, ItemRef } from '@/lib/schemas/assessment';
+import { ASSESSMENT_LIMITS, CorrectItem, DecideAllLate, DecideLate, ItemRef } from '@/lib/schemas/assessment';
 import { ChanceRef, GiveChance } from '@/lib/schemas/tests';
 
 const DAY = 86_400_000;
@@ -117,6 +118,49 @@ export const takeBackCorrection = action({ input: ItemRef, can: 'member' }, asyn
   refresh();
 });
 
+// M27 (EXM-09): a student's answers that came after the end count, or are left out: the whole of them, by whoever
+// manages the test and while marks are not locked. To change a decision takes a reason, which the student reads.
+export const decideLate = action({ input: DecideLate, can: 'member' }, async (input, viewer) => {
+  const { submissionId, counted, reason } = input;
+  await db();
+  const attempt = await Submission.findById(submissionId, { assessmentId: 1, lateAnswers: 1 }).lean();
+  if (!attempt) throw new AppError('NOT_FOUND', 'Hand-in not found.');
+  const assessmentId = String(attempt.assessmentId);
+  const { offeringId } = await requireManage(viewer, assessmentId);
+  await assertUnlocked(offeringId);
+  const { open, decision } = attempt.lateAnswers ?? {};
+  if (decision && !open) {
+    if (decision.counted === counted) return refresh();
+    if (reason.length < 3) {
+      throw new AppError('VALIDATION', 'This was decided already. Reload the page, and say why you change it.', {
+        reason: ['Say why, in a few words.'],
+      });
+    }
+  }
+  const seen = { newestAt: new Date(input.seenAt), decidedAt: decision?.at ?? null };
+  await decideOn(assessmentId, submissionId, seen, { counted, by: viewer.id, reason }, new Date());
+  refresh();
+});
+
+// The same for everyone who waits: the first page of them now, the others by the worker.
+export const decideAllLate = action({ input: DecideAllLate, can: 'member' }, async (input, viewer) => {
+  const { assessmentId, counted } = input;
+  const { offeringId } = await requireManage(viewer, assessmentId);
+  await assertUnlocked(offeringId);
+  await limit('late-decide', assessmentId, 20, DAY);
+  const now = new Date();
+  await db();
+  const waiting = await Submission.countDocuments({ assessmentId, ...WAITING, status: { $ne: 'in_progress' } });
+  await decideWaiting(assessmentId, { counted, by: viewer.id, reason: '' }, now);
+  const later = Math.max(0, waiting - LATE_PAGE);
+  if (later > 0) await queueDecideLate({ assessmentId, actorId: viewer.id, counted, at: now.getTime() });
+  refresh();
+  const done = `${Math.min(waiting, LATE_PAGE)} ${waiting === 1 ? 'hand-in' : 'hand-ins'}`;
+  return {
+    message: `${counted ? 'Late answers counted' : 'Late answers left out'} for ${done}.${later > 0 ? ` The other ${later} follow in a minute.` : ''}`,
+  };
+});
+
 // M20b (TST-06): one more attempt at a test for the groups and people named, in a time of its own: someone who was
 // ill, a hall that lost power. For whoever manages the test; a course's, only while its marks are not locked, as the
 // attempt may change them. Groups and people are this workspace's, found by the query. The attempt counts by the
@@ -191,7 +235,9 @@ export const giveChance = action({ input: GiveChance, can: 'member' }, async (in
 });
 
 // J4 step 2: what putting a question right would change, before it is done. Nothing is written.
-export const previewCorrection = action({ input: CorrectItem, can: 'member' }, async (input) => correctionEffect(input));
+export const previewCorrection = action({ input: CorrectItem, can: 'member' }, async (input) =>
+  correctionEffect(input),
+);
 
 // A second chance taken back, while nobody has started under it: what someone did in it is theirs.
 export const takeBackChance = action({ input: ChanceRef, can: 'member' }, async (input, viewer) => {

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { ForgetTests } from '@/components/forget-tests';
 import { Lockup, PoweredBy } from '@/components/lockup';
+import { OwedAnswers } from '@/components/owed-answers';
 import { SchoolArt } from '@/components/school-art';
 import { Skeleton } from '@/components/ui/skeleton';
 import { BRAND } from '@/lib/schemas/common';
@@ -41,6 +42,7 @@ export function AuthScreen({
   return (
     <div data-wide className={GRID}>
       <ForgetTests />
+      <OwedAnswers />
       <div className={`bg-brand-soft relative overflow-hidden lg:h-auto ${strip}`}>
         <div className="absolute top-4 left-5 z-10 flex items-center gap-2.5 lg:top-10 lg:left-12">
           <Lockup

@@ -50,6 +50,8 @@ export const createTest = action({ input: CreateTest, can: 'tests.create' }, asy
       opensAt: parseIstLocal(input.opensAt),
       closesAt: parseIstLocal(input.closesAt),
       ...MODE_DEFAULTS[input.mode],
+      // M27 (EXM-09): only a course's quiz counts late answers without asking.
+      lateAnswers: 'ask',
       createdBy: viewer.id,
     },
   ]);

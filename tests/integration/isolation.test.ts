@@ -37,6 +37,7 @@ import * as integrations from '@/lib/data/integrations';
 import * as internalMarks from '@/lib/data/internal-marks';
 import * as invitations from '@/lib/data/invitations';
 import * as join from '@/lib/data/join';
+import * as lateAnswers from '@/lib/data/late-answers';
 import * as learning from '@/lib/data/learning';
 import * as lessonQuestions from '@/lib/data/lesson-questions';
 import * as listings from '@/lib/data/listings';
@@ -876,6 +877,29 @@ const TABLE: Record<string, Entry> = {
   },
   'internal-marks.recomputeInternalMarks': {
     b: (c) => internalMarks.recomputeInternalMarks(id(c.B.offering), new Date()),
+  },
+  'late-answers.keepLate': {
+    b: (c) => {
+      const at = new Date();
+      const late = { heardAt: at, arrivedAt: at, newestAt: at, answers: { [id(c.B.assessment)]: { answer: null } } };
+      return lateAnswers.keepLate({ _id: c.B.submission._id }, late);
+    },
+  },
+  'late-answers.withLate': { skip: pure },
+  'late-answers.decideLate': {
+    b: (c) => {
+      const seen = { newestAt: new Date(), decidedAt: null };
+      const decision = { counted: true, by: id(c.shared), reason: '' };
+      return lateAnswers.decideLate(id(c.B.assessment), id(c.B.submission), seen, decision, new Date());
+    },
+  },
+  'late-answers.decideWaiting': {
+    b: (c) =>
+      lateAnswers.decideWaiting(id(c.B.assessment), { counted: true, by: id(c.shared), reason: '' }, new Date()),
+  },
+  'late-answers.marksLocked': { b: (c) => lateAnswers.marksLocked(c.B.offering._id) },
+  'late-answers.decideByRule': {
+    b: (c) => lateAnswers.decideByRule(id(c.B.assessment), [id(c.B.submission)], new Date()),
   },
   'learning.lessonCounts': {
     a: (c) => learning.lessonCounts([c.A.offering._id], id(c.A.student)),
@@ -1718,6 +1742,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   'internal-marks': internalMarks,
   invitations,
   join,
+  'late-answers': lateAnswers,
   learning,
   'lesson-questions': lessonQuestions,
   listings,

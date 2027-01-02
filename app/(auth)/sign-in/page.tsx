@@ -15,7 +15,8 @@ import { addressClosed, hostSchool, leadsToAddress, movedTo, requestHost } from 
 import { codesBusy, pendingCode } from '@/lib/auth/learner-sign-in';
 import { getViewer, lostAccess } from '@/lib/auth/session';
 import { env } from '@/lib/env';
-import { formatTime } from '@/lib/format';
+import { formatLate, formatTime, lateDecides } from '@/lib/format';
+import { ASSESSMENT_LIMITS } from '@/lib/schemas/assessment';
 import { NextPath } from '@/lib/schemas/auth';
 
 // M19 T7b (§7.10, J9, J10, J14): `/login` at a workspace's address. One thing at a time, each step an address of its
@@ -37,6 +38,10 @@ const Steps = z.object({
   otp: z.string().max(40).optional().catch(undefined),
   id: z.string().max(0).optional().catch(undefined),
   handed: z.coerce.number().int().positive().optional().catch(undefined),
+  // M27 (EXM-09): when its first late answer came, how many did, and whether the test counts them by itself.
+  late: z.coerce.number().int().positive().optional().catch(undefined),
+  answers: z.coerce.number().int().positive().max(ASSESSMENT_LIMITS.items).optional().catch(undefined),
+  counts: z.string().max(0).optional().catch(undefined),
   next: NextPath.optional().catch(undefined),
 });
 
@@ -70,16 +75,13 @@ async function SignIn({ searchParams }: { searchParams: PageProps<'/sign-in'>['s
   // and the page asked for: a code's e-mail sent before the domain was connected still ends at its box.
   if (school.domain && school.domain !== place.host) {
     const asked = Steps.parse(await searchParams);
-    const step = new URLSearchParams({
-      ...(asked.otp && { otp: asked.otp }),
-      ...(asked.id !== undefined && { id: '' }),
-      ...(asked.handed && { handed: String(asked.handed) }),
-      ...(asked.next && { next: asked.next }),
-    });
+    const step = new URLSearchParams(
+      Object.entries(asked).flatMap(([name, value]) => (value === undefined ? [] : [[name, String(value)]])),
+    );
     permanentRedirect(workspaceUrl(school, step.size > 0 ? `/login?${step}` : '/login'));
   }
   if (await lostAccess(school)) redirect('/not-a-member');
-  const { otp, id, handed, next } = Steps.parse(await searchParams);
+  const { otp, id, handed, late, answers, counts, next } = Steps.parse(await searchParams);
   if (await getViewer()) redirect(next ?? '/home');
   const keep = (step: string) => `/login${step}${next ? `${step ? '&' : '?'}next=${encodeURIComponent(next)}` : ''}`;
   const pending = otp ? await pendingCode(school, otp) : null;
@@ -87,7 +89,11 @@ async function SignIn({ searchParams }: { searchParams: PageProps<'/sign-in'>['s
     <AuthScreen school={school} words={['Learn with', `${host(school.name)}.`]}>
       {handed && (
         <p className="bg-brand-soft rounded-xl px-4 py-3 text-sm leading-relaxed">
-          Your answers are in, at {formatTime(new Date(handed))}. You are signed out of this computer.
+          Your answers are in, at {formatTime(new Date(handed))}.{' '}
+          {late &&
+            answers &&
+            `${formatLate({ at: late, answers }, handed)} ${lateDecides(counts !== undefined, answers)} `}
+          You are signed out of this computer.
         </p>
       )}
       {pending ? (

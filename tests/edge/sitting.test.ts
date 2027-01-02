@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createTestHarness, unstable_readConfig } from 'wrangler';
 import { drawSections } from '@/lib/domain/papers';
-import { paperFile, partOf, permissionFor, signCall, signTicket } from '@/lib/domain/sitting';
+import { paperFile, partOf, permissionFor, signCall, signTicket, termsFor } from '@/lib/domain/sitting';
 import {
   Begun,
   HandIn,
@@ -262,7 +262,7 @@ describe.concurrent('a sitting', () => {
     expect(Object.keys((await device.start()).items)).toEqual([q1, q2]);
   });
 
-  it('is handed in by the student: sealed in the bucket, told on the queue, closed everywhere', async () => {
+  it('is handed in by the student: sealed in the bucket, told on the queue, and on every device', async () => {
     const test = sitTest();
     await test.open({ minutes: 5 });
     const student = test.student();
@@ -271,11 +271,11 @@ describe.concurrent('a sitting', () => {
     await laptop.start();
     const q1 = id();
     await phone.say(save(1, change(q1, 1))).hear('saved');
+    const sentAt = Date.now();
     await phone.say(save(2, change(q1, 2, other))).hear('saved');
     phone.say({ t: 'hand-in' });
     const { handedInAt } = await phone.hear('handed-in');
-    expect(await laptop.hear('handed-in')).toEqual({ t: 'handed-in', handedInAt, by: 'student' });
-    await Promise.all([phone.closed, laptop.closed]);
+    expect(await laptop.hear('handed-in')).toEqual({ t: 'handed-in', handedInAt, by: 'student', late: null });
 
     const notice = await handIn(student.submissionId);
     const { workspaceId, assessmentId, submissionId, studentId } = student;
@@ -291,7 +291,9 @@ describe.concurrent('a sitting', () => {
     expect(notice.sheetKey).toMatch(
       new RegExp(`^${workspaceId}/sheets/${assessmentId}/${submissionId}-[a-f0-9]{64}.json$`),
     );
-    expect(await sheetAt(notice.sheetKey)).toEqual({
+    const sealed = await sheetAt(notice.sheetKey);
+    expect(sealed.heardAt).toBeGreaterThanOrEqual(sentAt);
+    expect(sealed).toEqual({
       v: 1,
       workspaceId,
       assessmentId,
@@ -311,13 +313,67 @@ describe.concurrent('a sitting', () => {
       lastItemId: q1,
       visits: [],
       currentSectionId: null,
+      heardAt: sealed.heardAt,
+      late: null,
     });
     await until(async () => (await test.counts()).handedIn === 1);
-    // Whoever comes back learns that it is over, and changes nothing.
-    const late = await student.device();
-    expect(await late.say({ t: 'start', agree: true }).hear('handed-in')).toMatchObject({ handedInAt });
-    expect(await late.say(save(3, change(q1, 3))).hear('handed-in')).toMatchObject({ handedInAt });
+    // Whoever comes back learns that it is over; what they send is what the sheet has, and nothing is written again.
+    const later = await student.device();
+    expect(await later.say({ t: 'start', agree: true }).hear('handed-in')).toMatchObject({ handedInAt });
+    const same = await later.say(save(3, change(q1, 2, other))).hear('handed-in');
+    expect(same).toEqual({ t: 'handed-in', handedInAt, by: 'student', n: 3, late: null });
+    await pause(6_000);
     expect(await notices(submissionId)).toHaveLength(1);
+  });
+
+  it('keeps what comes after the hand-in beside the sheet, and delivers both', async () => {
+    const test = sitTest();
+    await test.open();
+    const student = test.student();
+    const device = await student.device();
+    await device.start();
+    const [q1, q2, q3] = [id(), id(), id()];
+    await device.say(save(1, change(q1, 1))).hear('saved');
+    device.say({ t: 'hand-in' });
+    await device.hear('handed-in');
+    const first = await sheetAt((await handIn(student.submissionId)).sheetKey);
+
+    // Question 1 as the sheet has it, question 2 answered, and question 3 only looked at.
+    const sent = [change(q1, 1), change(q2, 1, other), change(q3, 1, option, { answer: null })];
+    const told = await device.say(save(2, ...sent)).hear('handed-in');
+    expect(told).toMatchObject({ n: 2, late: { answers: 1 }, handedInAt: first.handedInAt });
+    // Once more, as after a lost answer: nothing is added.
+    expect(await device.say(save(3, ...sent)).hear('handed-in')).toEqual({ ...told, n: 3 });
+    const both = await until(async () => {
+      const sheets = await Promise.all((await notices(student.submissionId)).map((n) => sheetAt(n.sheetKey)));
+      return sheets.find((sheet) => sheet.late);
+    });
+    expect({ ...both, late: null }).toEqual(first);
+    expect(both.late).toMatchObject({ at: told.late?.at, lastAt: told.late?.at });
+    expect(both.late?.items).toEqual({
+      [q2]: { c: 1, sectionId: null, answer: { type: 'mcq', optionId: other }, flagged: false, spentSec: 5 },
+      [q3]: { c: 1, sectionId: null, answer: null, flagged: false, spentSec: 5 },
+    });
+    expect(await test.counts()).toEqual({ started: 1, answering: 0, handedIn: 1 });
+    // Another device, or this one after a reload, hears the same.
+    const laptop = await student.device();
+    expect(await laptop.say({ t: 'start', agree: false }).hear('handed-in')).toEqual({ ...told, n: undefined });
+  });
+
+  it('delivers what came late while the sheet was on its way', async () => {
+    const test = sitTest();
+    await test.open();
+    const student = test.student();
+    const device = await student.device();
+    await device.start();
+    const q1 = id();
+    device.say({ t: 'hand-in' }).say(save(1, change(q1, 1)));
+    await device.hear('handed-in');
+    expect(await device.hear('handed-in')).toMatchObject({ n: 1, late: { answers: 1 } });
+    await until(async () => {
+      const sheets = await Promise.all((await notices(student.submissionId)).map((n) => sheetAt(n.sheetKey)));
+      return sheets.some((sheet) => sheet.late?.items[q1]);
+    });
   });
 
   it('hands itself in at its deadline, with nobody there', async () => {
@@ -347,7 +403,28 @@ describe.concurrent('a sitting', () => {
     await device.hear('told');
     await device.say(save(1, change(id(), 1))).hear('saved');
     await pause(5_500);
-    expect(await device.say(save(2, change(id(), 1))).hear('refused')).toMatchObject({ why: 'over', n: 2 });
+    const owed = change(id(), 1);
+    expect(await device.say(save(2, owed)).hear('refused')).toMatchObject({ why: 'over', n: 2 });
+    // The same once it is sealed: kept, beside the sheet.
+    await until(async () => (await notices(student.submissionId)).at(0), 30_000);
+    await device.hear('handed-in');
+    expect(await device.say(save(3, owed)).hear('handed-in')).toMatchObject({ n: 3, late: { answers: 1 } });
+  });
+
+  it('takes late answers for as long as its ticket is good', async () => {
+    const test = sitTest();
+    await test.open();
+    const student = test.student();
+    const device = await student.device();
+    await device.start();
+    device.say({ t: 'hand-in' });
+    await device.hear('handed-in');
+    const day = 24 * 60 * MINUTE;
+    const on = (from: number, notAfter: number) =>
+      signTicket({ ...student.ticket, givenAt: Date.now() - from, notAfter }, KEY);
+    const sixth = await Device.connect(kept, await on(6 * day, Date.now() + day));
+    expect(await sixth.say(save(1, change(id(), 1))).hear('handed-in')).toMatchObject({ late: { answers: 1 } });
+    await expect(Device.connect(kept, await on(8 * day, Date.now() - day))).rejects.toThrow('refused');
   });
 });
 
@@ -651,15 +728,56 @@ describe.concurrent('a room', () => {
     // Everyone had been given minutes, which an end does not wait for.
     const endedAt = Date.now() - 1_000;
     await test.open({ ...test.window(endedAt - 60 * MINUTE, endedAt, endedAt), minutes: 10 });
+    // The device hears the new end, sends what it owes, and hands in.
+    expect(await device.hear('told')).toMatchObject({ deadlineAt: endedAt });
+    const q2 = id();
+    await device.say(save(2, change(q2, 1))).hear('saved');
+    device.say({ t: 'hand-in' });
     const { handedInAt, by } = await device.hear('handed-in');
     expect(by).toBe('teacher');
     expect(handedInAt).toBe(endedAt);
-    await device.closed;
     const late = await dev.device();
     expect(await late.say({ t: 'start', agree: true }).hear('refused')).toMatchObject({ why: 'closed' });
     const notice = await handIn(riya.submissionId);
     expect(notice).toMatchObject({ handedInAt, by: 'teacher' });
-    expect(Object.keys((await sheetAt(notice.sheetKey)).items)).toEqual([q1]);
+    expect(Object.keys((await sheetAt(notice.sheetKey)).items)).toEqual([q1, q2]);
+  });
+
+  it('hands in whoever does not hear that it was ended', async () => {
+    const test = sitTest();
+    await test.open();
+    const student = test.student();
+    const device = await student.device();
+    await device.start();
+    device.leave();
+    const endedAt = Date.now();
+    await test.open(test.window(endedAt - 60 * MINUTE, endedAt, endedAt));
+    const notice = await until(async () => (await notices(student.submissionId)).at(0), 30_000);
+    expect(notice).toMatchObject({ handedInAt: endedAt, by: 'teacher' });
+  });
+
+  it('keeps an answer to a section whose time ran out beside the sheet', async () => {
+    const test = sitTest();
+    const physics = id();
+    const sections = [{ id: physics, durationMin: 20, locked: true }];
+    await test.open({ sections });
+    const student = test.student();
+    const device = await student.device();
+    await device.start();
+    const q1 = id();
+    await device.say(save(1, change(q1, 1, option, { sectionId: physics }))).hear('saved');
+    // Its time is made to have run out before it began: the clock itself is tested with the rules.
+    const { SITTING } = await kept.getWorker<EdgeEnv>().getEnv();
+    const terms = termsFor(test.opening(), student);
+    if (!terms) throw new Error('no terms');
+    await SITTING.getByName(student.submissionId).retime({ ...terms, sections: [{ ...sections[0], durationMin: -1 }] });
+    await device.hear('told');
+    const owed = change(q1, 2, other, { sectionId: physics });
+    expect(await device.say(save(2, owed)).hear('saved')).toMatchObject({ held: { [q1]: { c: 1 } } });
+    device.say({ t: 'hand-in' });
+    expect(await device.hear('handed-in')).toMatchObject({ late: { answers: 1 } });
+    const sheet = await sheetAt((await handIn(student.submissionId)).sheetKey);
+    expect([sheet.items[q1].c, sheet.late?.items[q1].c]).toEqual([1, 2]);
   });
 
   it('gives sections their own time and order', async () => {

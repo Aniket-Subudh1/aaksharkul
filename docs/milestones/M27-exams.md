@@ -361,16 +361,16 @@ A number in brackets is what has to be typed, as in every milestone since M20 (R
 1. Riya writes a test on her phone. At 10:52 the network goes. The page says "No connection. Your answers are kept on this phone." and lets her go on.
 2. At 11:00 the time is over, on the phone too. The page closes the questions and says: "Time is over. Your last answers are still on this phone. They are sent as soon as there is a connection. Keep this page open." It names no number: only the service can say which of them it has.
 3. At 11:07 the network is back. The phone sends them by itself, and the page says: "Handed in at 11:00. 4 answers reached us at 11:07, after the end. Your teacher decides whether they count." The phone forgets its copy only now, once the service has said that it has them.
-4. If she closed the page meanwhile, they are sent the next time any page of Aaksharkul is open on that phone with a connection, the sign-in page among them, for as long as the service takes late answers (seven days). There is nothing to press. A line at the foot of the page says that they have reached her teacher.
+4. If she closed the page meanwhile, they are sent the next time any page of Aaksharkul is open on that phone with a connection, the sign-in page among them, for as long as the service takes late answers (seven days). There is nothing to press. A short message of the app says that they have reached her teacher.
 5. If her teacher gave more minutes while she was away, the questions come back when the phone hears of it, with what is left of them.
-6. She is told when the teacher has decided, in the app and by e-mail like any other change of a mark.
+6. She is told when the teacher has decided, in the app and on her phone like any other change of a mark.
 
 Typed: nothing. In a practice test, where the teacher chose "Count them", step 3 ends: "Late answers count in this test, unless the right answers were already out."
 
 ### J2 · The teacher decides on late answers (EXM-09, Part 1)
 
 1. The hand-ins list shows a line above it: "3 students have answers that came after the end." with **Look at them**.
-2. One of them, opened, begins with: "Came after the end (4). Their last answer before the end came at 10:52. These came at 11:07, 7 minutes after it. The page takes no answers once time is over, but nobody can prove when they were written." Below, each question with what stood before, what came late, and the marks with and without them: **62 → 66**.
+2. One of them, opened, begins with: "Came after the end (4). Their last answer before the end came at 10:52. These 4 came at 11:07, 7 minutes after the end. Nobody can prove when they were written. The page takes no answers once time is over, but a clever person could get round it." Below, each question with what stood before, what came late, and the marks with and without them: **62 → 66**.
 3. **Count these answers** or **Leave them out**. Either can be changed later with a reason. From the list, **Count all** and **Leave all out** do the same for everyone who still waits, after a question that says how many. There is no Undo: the students are told at once, so a second thought is a change with its reason, like any other change of a mark.
 
 Typed: nothing (a reason only when a decision is changed).
@@ -515,7 +515,7 @@ While the late answers count, they stand in `answers` and `scores`, and what was
 
 Index (new): `{ assessmentId: 1, 'lateAnswers.arrivedAt': 1 }`, partial, where `lateAnswers.open` is true: the line above the hand-ins list, and its filter.
 
-**`assessments`** (changed): `lateAnswers`: `'ask'` (default) or `'count'` (the default of a quiz inside a course). It may be changed while the test runs; a change touches only what nobody has decided.
+**`assessments`** (changed): `lateAnswers`: `'ask'` (default) or `'count'` (the default of a quiz inside a course). It may be changed while the test runs; a change holds for what comes after it, and what already waits is decided by a person.
 
 There is already a field `late` on an attempt: a hand-in after the closing time where the teacher allows that. It stays what it is.
 
@@ -748,25 +748,26 @@ The owner, 2 January 2027, while Part 1 was being built: "we should have our own
 - *No connection while writing:* as today, "No connection. Your answers are kept on this phone."
 - *Time over with answers still here:* the questions close. Heading "Time is over." Under it: "Your last answers are still on this phone. They are sent as soon as there is a connection. Keep this page open." A small line shows that it is trying. No button: there is nothing to press. When the phone hears that more minutes were given, the questions come back.
 - *Handed in with late answers:* "Handed in at 11:00" · "4 answers reached us at 11:07, after the end. Your teacher decides whether they count." or, when the test counts them by itself, "… Late answers count in this test, unless the right answers were already out." Main button as today (**Back to the test**). On a shared computer the sign-out waits until nothing is owed, and the sign-in page then says the same.
-- *A change that came after its section's time:* "The time for that section is over. Your last change there goes to your teacher, who decides whether it counts." (Today: "… was not kept.")
+- *A change that came after its section's time:* "The time for that section is over. Your last change there goes to your teacher, who decides whether it counts." A section the student left for good before its time was over stays as it was left, and the page says so.
+- *The seven days are over, or the service no longer knows the attempt:* "Your last 2 answers could not be sent. Show this page to your teacher."
 
-**Every other page, the sign-in page among them:** answers still on the device are sent in silence. A short line at the foot of the page, the app's own, then says "4 answers of Unit test 3 reached your teacher." Only the student whose answers they are sees it, and nobody on a shared computer.
+**Every other page, the sign-in page among them:** answers still on the device are sent in silence. A short message, the app's own, then says "4 answers of Unit test 3 reached your teacher." Only the student whose answers they are sees it, and nobody on a shared computer.
 
-**The test's own page**, for its student: while the device holds answers, "Your last answers are still on this phone. They are sent as soon as there is a connection." Once they are here: "4 answers came after the end. Your teacher has not decided yet.", "… They count." or "… They do not count.", with the reason if there is one. When the seven days are over: "Your last answers could not be sent in time. Show this page to your teacher." with the questions' numbers, and **Delete them from this phone**, which asks first (UX-27).
+**The test's own page**, for its student: while the device holds answers and has no connection, "Your last answers are still on this phone. They are sent as soon as there is a connection." With one they are on their way, and there is nothing to say. Once they are here: "4 answers came after the end. Your teacher has not decided yet.", "… They count." or "… They do not count.", with the reason if there is one. When the seven days are over: "Your last 2 answers could not be sent in time. Show this page to your teacher." with **Delete them**, which asks first (UX-27).
 
-**The hand-ins list** (UX-12), for whoever manages the test: above the list, one line: "3 students have answers that came after the end." with **Look at them** (a third choice of the filter "Late", in the list's address: UX-14), **Count all** and **Leave all out**. Both ask first, name how many and say that the students are told at once (UX-27). A row that waits carries a small badge, "Came after the end".
+**The hand-ins list** (UX-12), for whoever manages the test: above the list, one line: "3 students have answers that came after the end." with **Look at them** (a third choice of the filter "Late", "Came after the end", in the list's address: UX-14), **Count all** and **Leave all out**. Both ask first, name how many and say that the students are told at once (UX-27). A row that waits carries a small badge, "Came after the end".
 
 **One student's hand-in**, the page that opens from the row as today: a section "Came after the end (4)" is the first thing on it while nobody has decided, and a closed one afterwards.
 
-- "Their last answer before the end came at 10:52. 4 answers came at 11:07, 7 minutes after the end." If none came before: "Nothing came before the end."
-- "Nobody can prove when they were written: the page takes no answers once time is over, but a clever person could get round it."
+- "Their last answer before the end came at 10:52. These 4 came at 11:07, 7 minutes after the end.", and ", the last at 11:09" when they came over a minute or more. If none came before: "Nothing came before the end." A test our own server took knows only when the page was last heard from: "Their device was last heard from at 10:52."
+- "Nobody can prove when they were written. The page takes no answers once time is over, but a clever person could get round it."
 - One row for each question: its number, "Before", "Came late", and what it changes in marks. A written answer opens in place. An answer to a section whose time was over earlier says "after Section A's time".
-- The sum, large: **62 → 66**. With a written answer among them: "66, and question 30 waits to be marked".
-- Buttons **Count these answers** and **Leave them out**; neither is the main one, since neither is the usual answer (UX-25: the page's main button stays what it is today). After a decision: "Counted by Asha Nair on 1 January, 11:40" with **Change**, which asks for a reason (one text area, required). When more came after it: "2 more came at 11:30", and the same two buttons again.
+- The sum, large: **62 → 66**. With a written answer among them: "Not in these marks: question 30, still to be marked."
+- Buttons **Count these answers** and **Leave them out**; neither is the main one, since neither is the usual answer (UX-25: the page's main button stays what it is today). After a decision: "Counted by Asha Nair on 1 January, 11:40" with **Change**, which asks for a reason (one text area, required). Where the test's own rule decided: "Counted by the test's own rule on …". When more came after it: "More came at 11:30, after that.", and the same two buttons again.
 - While the class's marks are locked there are no buttons: "Marks for this course are locked."
 - A test's helper reads all this and does not decide.
 
-**The test's settings**, in "While they take it": "Answers that arrive after the end" as two radio buttons (UX-15): "Ask me" (filled in), "Count them". Help line: "A phone can lose its connection in the last minutes. Its answers arrive later."
+**The test's settings**, in "While they take it": "Answers that arrive after the end" as two radio buttons (UX-15): "Ask me" (filled in), "Count them". Help line: "A phone can lose its connection in the last minutes. Its answers arrive later." It can be changed once students have started, as the title and the dates can, and holds for what comes after the change: what waits already is decided by a person. The page behind shows it as "Answers after the end".
 
 ### 7.2 The question sheet (Part 2)
 
@@ -877,21 +878,21 @@ Every function checks the session, the permission in the workspace and the right
 
 ### 8.1 Late answers (Part 1)
 
-**What is wrong today.** When the exam service says "handed in", the page throws away what it still owes (`finish`, `app/(attempt)/take/take.tsx`), and the service refuses whatever comes later. Both are changed, and the page trusts only what the service names.
+**What is wrong today.** When the exam service says "handed in", the page throws away what it still owes (`finish`, `app/(attempt)/take/take.tsx`), and the service refuses whatever comes later. Both are changed, and the page trusts only what the service names. (Built on 2 Jan 2027, T1; "today" below is the day before.)
 
 **The service** (`edge/sitting.ts`, rules in `lib/domain/sitting.ts`):
 
 1. Each save that changes the sheet also writes `heardAt`. No extra write: the sheet is one value.
 2. A `save` that comes once the sheet is sealed is no longer answered and dropped: what is newer than the sheet, by the counter each answer already has, is kept beside it in `late` (§10.1). No new kind of message: a phone that was away sends what it owes, as always.
-3. A newer answer for a section whose time is over goes into `late` the same way. The reply stays `saved`, and `held` names what the sheet has, as today.
+3. A newer answer for a section whose time is over goes into `late` the same way; one for a section the student left for good does not. The reply stays `saved`, and `held` names what the sheet has, as today.
 4. The reply `handed-in` gains two fields. `n` is the number of the save it answers, so the device crosses off exactly what it sent, with the function it has (`saved`). `late` says when they came and how many of them differ from the sheet, or is null; the worker counts with the same function, so the student and the teacher read the same number.
 5. Late answers wait five seconds for more of them, then the whole sheet is delivered again: a new file, named by its new contents, and a new notice. After the first such delivery the wait is a minute, so nobody can make us write files without end. What comes while a delivery is on its way starts another. There is one way of handing in, not two. The sealed part never changes.
 6. **End for everyone** becomes what it says: the end, moved to now. Today every sheet is sealed in that same moment, and the last seconds of typing are lost. Now the devices hear the new end, send what they owe and hand in by themselves, in a second or two; a device that does not answer is sealed after the usual grace of 15 seconds, spread over 20 more.
-7. The service no longer closes the sockets at the end: the page closes its own when nothing is owed. The ticket stays good for seven days after the test's last moment (`AFTER_MS`, `lib/data/sittings.ts`), one day today; the sitting itself is kept for 30 days as it is. One that is gone by then answers that it never began, and the device says that the answers could not be sent in time.
+7. The service no longer closes the sockets at the end: the page closes its own when nothing is owed. The kit says whether the test counts late answers by itself (`countsLate`), so the page finds the right words without asking. The ticket stays good for seven days after the test's last moment (`AFTER_MS`, `lib/data/sittings.ts`), one day today; the sitting itself is kept for 30 days as it is. One that is gone by then answers that it never began, and the device says that the answers could not be sent in time.
 
 **The page** (`take.tsx`, `lib/domain/outbox.ts`): a test is finished on a device when it is handed in **and** nothing is owed. Until then the page connects again with growing pauses and sends. Only then does it empty its copy, forget the attempt, and sign out a shared computer. At its own deadline, without a connection, it closes the questions by the last time the service told it. Today a phone that was away then hands in as soon as it is back, even if minutes were given meanwhile; from now on only the student's own **Hand in** is final, and a later end opens the questions again.
 
-**Every other page** (`components/owed-answers.tsx`, in the app's shell and on the sign-in screens, loaded only where a copy is there): sends once when the page opens and when the connection returns. It deletes a copy only if it is still the one that was sent, so a test that is open in another tab loses nothing.
+**Every other page** (`components/owed-answers.tsx`, in the app's shell and on the sign-in screens, loaded only where a copy is there): sends once when the page opens, when the connection returns and when the page is looked at again, and every 30 seconds while something could not be sent. A test that is open in another tab sends for itself: its page holds a lock of the browser with the copy's name, and nobody else touches that copy. What a page of our own server's road could not send (`lms-attempt-…`) goes the same way, once its student is signed in.
 
 **The worker** (`worker/jobs/ingest-sittings.ts`): a notice for an attempt we have already, whose sheet has newer late answers than ours, writes `lateAnswers` with the same checks as any answer. Twice or out of order, the newest `lastAt` stands, also between two notices of one attempt read together. When the test counts late answers by itself (§10.1) it applies them there and then. Late answers that come after somebody decided open the decision again and say so.
 
@@ -901,14 +902,15 @@ Once all sheets of a test are in, its queue is no longer read every five seconds
 
 | Action | Input | Does |
 |---|---|---|
-| `decideLate` | the submission, counted or not, a reason when it changes an earlier decision | lays the late answers over what stood before, or takes them off, in one transaction that is tried again when a marker saved meanwhile (as `remark` does); marks by the pure functions, with the test's corrections; a written answer that changed waits to be marked, unless a person marked it before; a code answer is run again; writes `submission.late_counted` or `submission.late_left` to the audit log with the total before and after; tells the student |
-| `decideAllLate` | the test, counted or not | the same for everyone undecided: 50 at once, the rest in the worker |
+| `decideLate` | the submission, counted or not, a reason when it changes an earlier decision; when the newest answer on the screen came, so that nobody decides on answers they have not seen | lays the late answers over what stood before, or takes them off, in one transaction that is tried again when a marker saved meanwhile (as `remark` does); marks by the pure functions, with the test's corrections; a written answer that changed waits to be marked, unless a person marked it before; a code answer is run again; writes `submission.late_counted` or `submission.late_left` to the audit log with the total before and after (where the test's own rule decided, the line names whoever made the test and says `byRule`); tells the student |
+| `decideAllLate` | the test, counted or not | the same for everyone undecided: 50 at once, the rest in the worker (`compute/decideLate`) |
+| `gradeSubmission`, as it was | now also when the newest decision on the screen was made | refuses marks given on a page that was opened before late answers were decided on, and asks for the page to be loaded again |
 
 - Results already published change at once, as with a correction, and figures, ranks, internal marks and outcomes are worked out again by the jobs that exist (`queueTestStats`, `queueInternalMarks`, `queueAttainment`).
 - A student reads their marks in that message only where results are out. Before that it says only whether the answers count.
 - While the class's marks are locked, neither a person nor the test's own rule can count late answers; they wait, and the page says why (law 7).
 
-**A test still taken through our own server** (camera, files, code; until Part 4): the same page idea in `components/assessment-runner.tsx`: what the server refused because time was over goes to one action, `sendLateAnswers`, which writes the same field. It is deleted with that road.
+**A test still taken through our own server** (camera, files, code; until Part 4): the same page idea in `components/assessment-runner.tsx`: what the server refused because time was over goes to one action, `sendLateAnswers`, which writes the same field and refuses after seven days, or where warnings ended the attempt. `submitAttempt` is told when the clock hands in and not the student (`timeUp`), and does nothing when the end moved on meanwhile. All of it is deleted with that road.
 
 ### 8.2 A small paper (Part 1)
 
@@ -1034,7 +1036,7 @@ No service for proctoring, for reading handwriting, for marking or for OMR; no C
 
 Pure functions in `lib/domain/`, each with its vectors in the test beside it. The vectors here were worked out by hand or by a short script kept with the research, and go into the tests as they stand.
 
-### 10.1 Late answers — `lib/domain/sitting.ts`, `lib/domain/outbox.ts`, `lib/domain/late-answers.ts`
+### 10.1 Late answers — `lib/domain/sitting.ts`, `lib/domain/late-answers.ts`
 
 Each answer carries a counter that goes up by one with every change on the device. Higher wins, everywhere.
 
@@ -1559,7 +1561,7 @@ Seven parts, each live by itself and in this order; within a part the order is a
 | # | Task | Files | Done when | Size | Commit |
 |---|---|---|---|---|---|
 | T0 | The documents | this file, `docs/00-START-HERE.md`, `docs/01-PRODUCT.md` (D41, §10.2, §11, §12.9), `docs/PROGRESS.md` | the documents agree with each other | S | `M27(docs): exams, from the lost answer to the sold series` |
-| T1 | **Late answers** (EXM-09) | first a browser test that fails today (`tests/e2e/sitting.spec.ts`); `lib/schemas/sitting.ts`, `lib/domain/{sitting,outbox,late-answers}.ts`, `edge/sitting.ts`, `app/(attempt)/take/take.tsx`, `components/{owed-answers,edge-sitting,forget-tests,hand-ins,grading-view,assessment-overview,assessment-builder,assessment-runner}.tsx`, `components/device-store.ts`, `worker/jobs/ingest-sittings.ts`, `lib/models/{submission,assessment}.ts`, `lib/data/{late-answers,sittings,assessments}.ts`, the tests' actions, 02 §12.5, 03 §6.4, M20c §8, §10 and §11 (its list for the student app too) | AC-M27-01 to 03 | M | `M27(sittings): answers made without a connection reach the teacher` |
+| T1 | **Late answers** (EXM-09) | first a browser test that fails today (`tests/e2e/sitting.spec.ts`); `lib/schemas/sitting.ts`, `lib/domain/{sitting,late-answers}.ts`, `edge/sitting.ts`, `app/(attempt)/take/take.tsx`, `components/{owed-answers,edge-sitting,hand-ins,grading-view,assessment-overview,assessment-builder,assessment-runner}.tsx`, `components/device-store.ts`, `worker/jobs/{ingest-sittings,late-answers,compute}.ts`, `lib/models/{submission,assessment}.ts`, `lib/data/{late-answers,sittings,assessments}.ts`, the tests' actions, 02 §12.5, 03 §6.4, M20c §8, §10 and §11 (its list for the student app too) | AC-M27-01 to 03 | M | `M27(sittings): answers made without a connection reach the teacher` |
 | T2 | **A small paper** (EXM-10): compressed before it is locked; the weight said at publishing | `lib/domain/pack.ts`, `lib/domain/sitting.ts`, `lib/schemas/sitting.ts`, `worker/jobs/pack-paper.ts`, `components/edge-sitting.tsx`, `lib/data/sittings.ts` | AC-M27-04 | S | `M27(pack): a paper is compressed before it is locked` |
 | T3 | **No mark replaced in silence; the model answer beside the answer** (first half of WRT-05) | the grading action and `components/grading-view.tsx`, after the pattern of `components/marks-form.tsx` | AC-M27-05 | S | `M27(grading): a second marker sees the first one's marks` |
 | T4 | **Indian scripts on paper** (RES-05) | `worker/pdf.ts`, `lib/domain/test-files.ts`, the Noto fonts as files, 03 §1 (their licence) | AC-M27-06 | S | `M27(files): Hindi and eight more scripts on every PDF` |
