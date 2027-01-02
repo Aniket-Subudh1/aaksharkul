@@ -554,6 +554,8 @@ test('a question under a lesson, a notice to a group, and the course and a test 
   await moduleBox.getByRole('button', { name: 'Add module' }).click();
   await expect(moduleBox).toBeHidden();
   await teacher.locator('h3 a[href*="?module="]').filter({ hasText: unit }).click();
+  // Until it is open, the one "Add a link" on the page is the button of the module open before it.
+  await expect(teacher.locator('h3 a[aria-expanded=true]')).toContainText(unit);
   await teacher.getByRole('link', { name: 'Add a link' }).click();
   const linkBox = teacher.getByRole('dialog', { name: 'Add a link' });
   await linkBox.getByRole('textbox', { name: 'Link' }).fill('https://example.com/pointers');

@@ -781,7 +781,7 @@ describe('files made from the results (TP-12)', () => {
     await requestTestFile(form(xlsx));
     const again = await madeFile({ ...xlsx, submissionId: null }, sheet.file.madeAt ?? undefined);
     expect(again.key).not.toBe(sheet.key);
-    expect(deleted).toContain(sheet.key);
+    await expect.poll(() => deleted).toContain(sheet.key);
     expect((await get(sheet.key)).status).toBe(404);
   }, 60_000);
 });

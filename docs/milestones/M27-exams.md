@@ -1604,7 +1604,7 @@ Seven parts, each live by itself and in this order; within a part the order is a
 | T6 | **Small faults of questions:** the brief of the AI by class and language; publishing warns of an empty section, equal options and no explanation; "All of the above" stays last; new ids for old ordering and matching questions nobody has answered | `lib/integrations/ai.ts`, `lib/data/assessments.ts`, `lib/domain/{papers,questions}.ts`, a script in `scripts/` | the vectors of §10.3 that need no sheet pass; the script's dry run is shown to the owner | M | `M27(questions): what publishing should have said` |
 | T7 | **Two keys instead of one** (§9.2) | `lib/env.ts`, `lib/integrations/edge.ts`, `lib/domain/sitting.ts`, `edge/`, `infra/README.md`, M20c §11 | a paper packed before the change opens after it; the service holds nothing that makes a paper's key | M | `M27(edge): the papers' key stays with our server` |
 | T8 | **Nothing kept for ever** (first half of HON-06) | `worker/jobs/compute.ts`, `lib/data/past-files.ts`, `scripts/past-files.ts`, 03 §5.10 | AC-M27-08; the list of what would go is shown to the owner before the first run | S | `M27(retention): papers, sheets and pictures have an end` |
-| T9 | The part as a whole: 100 starts locally, the walk, the documents | `tests/load/exam-start.js`, `docs/PROGRESS.md` | §15's Part 1 green | S | `M27(tests): part 1 in a browser and under load` |
+| T9 | The part as a whole: 100 starts locally, some of them away at the end, the walk, the documents | `tests/load/{exam-start,exam-answers}.js`, `tests/load/exam-check.ts`, `tests/e2e/{simple-course,batches,admin-structure}.spec.ts`, `tests/integration/results.test.ts`, `docs/PROGRESS.md` | §15's Part 1 green | S | `M27(tests): part 1 in a browser and under load` |
 
 ### Part 2 · The question sheet
 
@@ -1812,6 +1812,8 @@ For the owner, on the live site, part by part. Each line says what to do and wha
 - [ ] As the teacher, open the hand-ins. → the line above the list; the student's page with before, late and the change in marks. **Count these answers**, then **Change** to leave them out. → the marks go up and come back.
 - [ ] Set a second test to "Count them" and do the same. → counted without asking.
 - [ ] Open a scorecard of a student with a Hindi name. → every letter right.
+- [ ] Open one hand-in in two browsers, as two teachers. Give question 3 other marks in each and save both. → the second is shown the first one's marks and chooses; nothing is saved before.
+- [ ] In a draft, give a question two options that read the same, and leave a section empty. Press **Publish**. → it says both, and which questions have no explanation.
 
 **Part 2**
 - [ ] **New test**, type ten questions without touching the mouse. Close the tab in the middle of the last. Open it again. → all there.

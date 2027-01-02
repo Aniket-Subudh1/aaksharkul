@@ -38,7 +38,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M24 University pack | In progress: T0 to T13 built and live | Started 30 Dec 2026 on a plan the owner approved that day (D38), in three parts, each live by itself: a university and its term set up (T0 to T5), marks by its own rules (T6 to T9), outcomes, the survey and files (T10 to T13). Part 1, T0 to T5, is live since 31 Dec 2026 (`dcd9164`), its screens as the owner approved them; the walk of the milestone's §17 is his. Part 2, T6 to T9, is live since the same day (`5bc22f0`), its screens as he approved them too, and its part of that walk is his. Part 3, T10 to T13, is live since that evening (`61e5cdd`), its screens as he approved them (§3, M24 T13), and its part of the walk is his |
 | M25 Own domain and site builder | In progress | Started 31 Dec 2026 on a plan the owner approved that evening (D40), after the milestone of mid-December was read against the code: everything comes straight from our own server, and nothing goes through Cloudflare. Three parts, each live by itself: shared and found, for every workspace (T1 to T4), live since 31 Dec 2026 (`4ff2958`); a workspace's own domain (T5 to T11): its data, its looks and its screens (T6 to T11) live since 1 Jan 2027 (`3f0a5bf`, then `56efa9c` that evening with what the one review found) with the add-on off everywhere; since that evening the main server lets other names in and the bucket answers a page of any origin (T5's first step; M25 Q3, Q4). Open in this part: one certificate for every address (T5's second step) and a real domain connected on the live site (AC-M25-07); a scorecard and a certificate in the workspace's own name (M25 Q5) are live since `6b181bf`; the landing page (T12 to T15), three templates and a full-screen editor, is live since 1 Jan 2027, 22:14 IST (`6b181bf`). All of the milestone's code is built; the owner's walk of §17 is open. Mail from a workspace's own domain waits for the mail service of M26 |
 | M26 Hardening and launch | In progress: part 1 | Split in two by the owner on 29 Dec 2026 (D35). Part 1, ready to sell (M26 §3.4), comes before M24: P0, P2 and P4 to P8 done and live that day (`ac177ce`). P1 and P3 (copies) wait for the first real customer, on the owner's word; P9 (mail from our domain) and the monitor for his consoles; P10 (the load night) for his word and a larger database plan; P11 is the walk of Gate A |
-| M27 Exams | In progress: T1 to T8 built, not live | Started 2 Jan 2027 on the owner's answers of the evening before (D41): seven parts, each live by itself. The milestone is complete. T1, answers made without a connection, built on his word of 2 Jan 2027 ("build this only and deploy"). T2 to T8, the smaller faults found while the whole of tests was read, built the same day on his "Start building and keep everything optimal". The question sheet (T10) drawn and approved that day too. Next: part 1 as a whole (T9), its push with his yes, then part 2. Nothing is bought, rented or load-tested at 50,000 before customers come |
+| M27 Exams | In progress: part 1 (T1 to T9) built, not live | Started 2 Jan 2027 on the owner's answers of the evening before (D41): seven parts, each live by itself. The milestone is complete. T1, answers made without a connection, built on his word of 2 Jan 2027 ("build this only and deploy"). T2 to T8, the smaller faults found while the whole of tests was read, built the same day on his "Start building and keep everything optimal". The question sheet (T10) drawn and approved that day too. Part 1 as a whole (T9) checked: the browser suite, the integration suite and 100 students under load. Next: its push with his yes, then part 2. Nothing is bought, rented or load-tested at 50,000 before customers come |
 
 ## 3. Open questions
 
@@ -7677,3 +7677,31 @@ Found when part 1 was read once as a whole: T1 (late answers) and T8 (the clean-
 **Not done** — nothing. **Assumptions** — none new. **Open questions** — none new.
 
 **Verification** — `npx vitest run --project integration retention.test`: 7 pass. With the old function the new case fails, and both files are gone.
+
+### 2027-01-02 · M27/T9, part 1 as a whole · Claude Code
+
+**Changed**
+
+- `tests/load/exam-start.js`, `tests/load/exam-answers.js`: two in a hundred give their last five answers without a connection and come back 2 to 30 seconds after their time is over, as a phone in a dead corner does. `tests/load/exam-check.ts` compares their late answers with the database too.
+- `tests/e2e/batches.spec.ts`, `tests/e2e/admin-structure.spec.ts`: each leaves the shared data as the specs after it expect. Run before them on one database, they made `catalog` and `home` fail.
+- `tests/e2e/simple-course.spec.ts`: waits until the new module is open before it adds a lesson. On a slow moment the lesson went into the module open before it, and the test waited five minutes for a button that could not come.
+- `tests/integration/results.test.ts`: waits for a file's deletion, which comes after the record says "ready".
+- Documents: `03-ENGINEERING.md` §7.5, `milestones/M27-exams.md` (T9, and two lines more in §17), `00-START-HERE.md`, this file.
+
+**Not done**
+
+- Late answers from two devices of one student are checked in the service's own tests, not in a browser.
+- The scorecard in Hindi, Odia and Tamil looked at by the owner: his walk (§17).
+- 5,000 or 50,000 at once, and a load on Cloudflare itself: U1 to U6, when customers come. The run here was on one laptop.
+- Two classes of one course, batch and section in two terms read alike on Home. Only a course given twice to the same batch could do that; seen in `home.spec.ts` and left.
+
+**Assumptions** — none new. **Open questions** — none new (M27 Q6 and Q7 wait for the owner, §3).
+
+**Verification**
+
+- *Whole browser suite*, 137 tests in 35 files, on the build of T1 to T8: 134 pass and 3 fail, each for the order or the speed of the tests (above), none for the app. With the three put right, `admin-structure`, `batches`, `catalog` and `home` in that order on one database: 16 pass; `simple-course`: 7 pass. The cause of the last was proved by slowing the module's opening alone: the old test fails the same way, the new one passes. The servers wrote no error. `ux` is among them: 19 kinds of account, every screen at both sizes.
+- *Whole integration suite*: 1,634 pass and 1 fails (`results`, above); put right, its file passes, 11. `retention` has one case more since (the entry above).
+- *100 students* on the exam service run locally, our own server stopped for five minutes in the middle: all 100 start, the slowest in 12 ms; 5,990 answers saved (95 in 100 within 4 ms) and 10 late; every answer, late answer and mark as it should be, nobody missing or written twice; `exam-check.ts` ends with 0.
+- *Each commit of part 1 by itself*, in an export of its own: `npm run check` and `npm run test:edge` pass. `npm run check:bundle` finds no secret in what a browser is sent.
+- *On the live data, reading only, with the owner's word, once*: `new-question-ids.ts` finds no old question and `past-files.ts` no file past its time, so neither has anything to do there.
+- Part 1 was read once more as one change against the rules of `AGENTS.md`; it gave the fix of the entry above.

@@ -108,7 +108,8 @@ test('admin makes a course’s classes for two sections at once and a student of
   await choose(dialog, 'Course', 'DEMO1014 · Gender, Human Rights and Ethics · 1.5-0-1.5');
   await expect(dialog.getByRole('checkbox', { name: 'Section A' })).toBeChecked();
   await expect(dialog.getByRole('checkbox', { name: 'Section B' })).toBeChecked();
-  await dialog.getByRole('checkbox', { name: 'Lipika Das' }).check();
+  // Whose Home no other spec reads: home.spec.ts counts the classes of faculty2.
+  await dialog.getByRole('checkbox', { name: 'Debasis Rath' }).check();
   // The course has project credits, so the project question appears.
   await dialog.getByRole('radio', { name: 'Task tracker' }).check();
   await dialog.getByRole('button', { name: 'Make the class' }).click();

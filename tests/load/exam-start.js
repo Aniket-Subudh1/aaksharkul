@@ -4,14 +4,15 @@ import { SharedArray } from 'k6/data';
 import exec from 'k6/execution';
 import { Counter, Trend } from 'k6/metrics';
 import { WebSocket } from 'k6/websockets';
-import { answerAt } from './exam-answers.js';
+import { answerAt, AWAY, isAway } from './exam-answers.js';
 
 // M20c T8 (EXM-07, AC-M20c-04, -08, -10): a test at the edge. Every student gets their ticket and the locked paper
 // before it opens, as a phone does, and then all press Start within one second. Each gives 60 answers over about six
 // minutes and hands in; 2 in 100 never do, and their deadline does it. 30 in 100 lose their connection once or twice,
-// just after an answer was sent, and 1 in 100 for two minutes. It passes if every start is answered within two seconds
-// from an open connection, 95 in 100 saves within 500 ms, and nothing fails; then exam-check.ts compares every answer
-// with the database.
+// just after an answer was sent, and 1 in 100 for two minutes. 2 in 100 give their last five answers without a
+// connection and come back up to half a minute after their time is over (M27): those must be taken as late answers. It
+// passes if every start is answered within two seconds from an open connection, 95 in 100 saves within 500 ms, and
+// nothing fails; then exam-check.ts compares every answer with the database.
 //
 //   1. A copy of the service, with a queue and a bucket of its own (infra/README.md, "The edge service"): never the ones
 //      a real test uses. `EDGE_*`, `CLOUDFLARE_*` and `S3_*` in the environment of steps 2 and 3 name them.
@@ -62,6 +63,7 @@ const answered = new Counter('answers_saved');
 const cut = new Counter('connections_cut');
 const lost = new Counter('connections_lost');
 const handedIn = new Counter('handed_in');
+const late = new Counter('answers_late');
 
 const until = (time) => new Promise((done) => setTimeout(done, Math.max(0, time - Date.now())));
 const wait = (ms) => until(Date.now() + ms);
@@ -211,10 +213,26 @@ export default async function sit() {
   starting.add(Date.now() - pressed);
   said = Date.now();
 
+  async function sendOwed() {
+    while (owed.size > 0 && Date.now() < started.deadlineAt) {
+      await until(backAt);
+      if (!line) await rejoin(false);
+      if (line) await save(SAVES + 1);
+    }
+    check(owed, { 'every answer was saved in the end': (left) => left.size === 0 });
+  }
+
+  const away = isAway(student);
   const cuts = cutsOf();
   const pace = EVERY * 1_000 * (0.9 + Math.random() * 0.2);
   for (let step = 0; step < SAVES; step += 1) {
     await until(pressed + (step + 1) * pace);
+    if (away && step === SAVES - AWAY) {
+      await sendOwed();
+      if (line) line.end();
+      line = null;
+      backAt = Infinity;
+    }
     const { question, option } = answerAt(student, step);
     const { id, options: choices } = questions[question];
     sheet.set(id, { c: (sheet.get(id)?.c ?? 0) + 1, answer: { type: 'mcq', optionId: choices[option] } });
@@ -231,12 +249,23 @@ export default async function sit() {
       backAt = Date.now() + gap;
     }
   }
-  while (owed.size > 0 && Date.now() < started.deadlineAt) {
-    await until(backAt);
-    if (!line) await rejoin(false);
-    if (line) await save(SAVES + 1);
+  if (away) {
+    await until(started.deadlineAt + 2_000 + Math.random() * 28_000);
+    let told = null;
+    for (let tries = 0; told?.t !== 'handed-in' && tries < 20; tries += 1) {
+      await wait(tries * 500);
+      const back = await connect(url);
+      if (!back) continue;
+      const over = await back.ask({ t: 'start', agree: false });
+      if (over?.t === 'handed-in') told = await back.ask({ t: 'save', n: SAVES + 2, changes: changes() });
+      back.end();
+    }
+    const taken = told?.late?.answers ?? 0;
+    check(taken, { 'the last answers were taken as late': (answers) => answers === AWAY });
+    late.add(taken);
+    return;
   }
-  check(owed, { 'every answer was saved in the end': (left) => left.size === 0 });
+  await sendOwed();
   if (student % 50 === 0) {
     if (line) line.end();
     return;

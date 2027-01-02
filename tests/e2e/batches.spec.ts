@@ -21,6 +21,14 @@ async function owner(browser: Browser): Promise<Page> {
   return page;
 }
 
+// Back to the university, where the other specs expect faculty2 to start.
+test.afterAll(async ({ browser }) => {
+  const page = await signedInPage(browser, 'faculty2@seed.example.test');
+  await page.goto('/switch?w=demo-university');
+  await expect(page.getByRole('button', { name: 'Demo University Workspace' })).toBeVisible();
+  await page.context().close();
+});
+
 // A course with its first batch, published, and one lesson in it.
 async function course(page: Page, title: string): Promise<string> {
   await page.goto('/courses');
